@@ -56,3 +56,15 @@ stays clear.
 
 Not yet tried on a car. Build needs your own oap-sdk (see the kit notes); `python3 kit/tools/build.py --preview-only harry_hud`
 then `node kit/tools/preview.js dist/harry_hud` runs it on a PC with demo data.
+
+## Harry HUD Widgets (apps/harry_hudwidgets)
+
+A fork of **HUD Widgets** from [bimmer-lab/apps](https://github.com/bimmer-lab/apps) (MIT, copyright 2026 bimmer-lab;
+licence in `apps/harry_hudwidgets/LICENSE.bimmer-lab`, upstream notices in its `NOTICE`), taken at its version 0.15.10.
+Changes so far, only so it can sit beside the original: id `harry_hudwidgets`, title "Harry HUD Widgets", loggingId
+`OAH3`, and the cluster-render claim id in `shared/hud.js`. `kit/tools/build.py` got upstream's `"shared"` support
+(app.json lists `.js` files from `shared/` that ship next to the app's own code).
+
+Needs the **cluster-render** tool from the Store (0.5.1 or newer). Only one app draws on the HUD at a time, so turn
+off the original HUD Widgets, the HUD lyrics app and Redline's HUD before using it. Not yet tried on a car; it builds
+as an offline preview and every file loads (`python3 kit/tools/build.py --preview-only harry_hudwidgets`).
