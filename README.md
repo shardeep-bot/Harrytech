@@ -68,3 +68,9 @@ Changes so far, only so it can sit beside the original: id `harry_hudwidgets`, t
 Needs the **cluster-render** tool from the Store (0.5.1 or newer). Only one app draws on the HUD at a time, so turn
 off the original HUD Widgets, the HUD lyrics app and Redline's HUD before using it. Not yet tried on a car; it builds
 as an offline preview and every file loads (`python3 kit/tools/build.py --preview-only harry_hudwidgets`).
+
+**Look of Harry HUD Widgets:** BMW's own look. It starts on the **Classic** theme (white, with amber and red only for
+warnings) and holiday editions are **off**. The type is Barlow, the closest clean sans in the upstream repo to BMW's own
+HUD type; BMW's typeface (BMW Type Next) is proprietary and is not in this repo. The Retro layout keeps its amber
+seven-segment type, and Cruise and Retro keep their own colours, as upstream. The M and Night themes are still in the
+menu.

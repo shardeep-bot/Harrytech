@@ -391,7 +391,7 @@
       "key": "hudTheme",
       "label": "Theme",
       "type": "choice",
-      "default": "auto",
+      "default": "classic",
       "options": [
         [
           "auto",
@@ -888,7 +888,7 @@
       "key": "holiday",
       "label": "Holiday editions",
       "type": "choice",
-      "default": "auto",
+      "default": "off",
       "options": [
         [
           "auto",
