@@ -352,30 +352,6 @@ function describe(m) {
  */
 const GIVE_WAY_MS = 15000;
 const BACK_MS = 60000;
-/**
- * The route's own numbers (read only, nothing but numbers and kinds, never a street or a place): per event its kind,
- * the distance to the destination, its travelTime and travelTimeDelay; from a reply also the car's distances
- * (currentDistances). Used for km / minutes left on the HUD and the app screen.
- */
-function routeNumbers(body, kind) {
-    const n = (x) => (typeof x === 'number' && isFinite(x) ? x : null);
-    return { k: kind || '?', dtd: n(body.distanceToDestination), tt: n(body.travelTime), ttd: n(body.travelTimeDelay) };
-}
-function routeOfReply(reply) {
-    const out = { items: [], final: null, next: null };
-    if (!isObj(reply)) return out;
-    const v = Array.isArray(reply.viewContent) ? reply.viewContent[0] : null;
-    (v && Array.isArray(v.eventsInView) ? v.eventsInView : []).forEach((e) => {
-        const body = e && isObj(e.maneuver) ? e.maneuver : e, u = unionOf(body);
-        if (u && isObj(u.body)) out.items.push(routeNumbers(u.body, u.kind));
-    });
-    if (isObj(reply.currentDistances)) {
-        const f = Number(reply.currentDistances.carDistanceToFinalDestination), nx = Number(reply.currentDistances.carDistanceToNextDestination);
-        out.final = isFinite(f) ? f : null; out.next = isFinite(nx) ? nx : null;
-    }
-    return out;
-}
-
 /** A clock that never jumps (the head unit's time is set from GPS, backwards or forwards): ms. */
 function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
 
@@ -386,7 +362,6 @@ function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
 function Tracker() {
     const route = { state: null, provider: null, carplay: false, aa: false, since: null, sureSince: -Infinity, resetAt: -Infinity, sureSeen: false };
     let turn = null, turnAt = 0, dart = null, dartAt = 0, lanes = null, lanesAt = -Infinity, lastErr = null;
-    let rinfo = null, rinfoAt = -Infinity;
     // the last readable turn (giving way counts from it), the last reply of any kind, the current turn's identity
     let lastTurnAt = -Infinity, lastDataAt = -Infinity, turnKey = '';
     // given way for this route; when the directions were last asked for (coming back on after a pause restarts the count)
@@ -432,10 +407,7 @@ function Tracker() {
             // by name or number (the catalog's ProjectedModeGuidingProvider); something else kept as it came
             else if (src === 'guidance' && name === 'guidingProvider') route.provider = v === null || v === undefined ? null : enumOf('ProjectedModeGuidingProvider', v) || String(v);
             else if (name === 'projectedGuidanceActive') route[src === 'carplay' ? 'carplay' : 'aa'] = v === true;
-            else if (name === 'conclusiveDart') {
-                dart = decodeDart(v); dartAt = now; seen(dart, now);
-                try { const u = isObj(v) && isObj(v.maneuver) ? unionOf(v.maneuver) : null; if (u && isObj(u.body)) { rinfo = { items: [routeNumbers(u.body, u.kind)], final: null, next: null, src: 'dart' }; rinfoAt = now; } } catch (e) { /* no numbers */ }
-            }
+            else if (name === 'conclusiveDart') { dart = decodeDart(v); dartAt = now; seen(dart, now); }
             else if (name === 'currentLaneGuiding') { lanes = decodeLanes(v); lanesAt = now; }
             if (routeSure(route)) route.sureSeen = true;
             // the phone named as the provider says it isn't guiding (CarPlay can stay the provider after a cancel,
@@ -465,7 +437,6 @@ function Tracker() {
             const r = decodeEvents(reply);
             if (!r.ok) { lastErr = r.error; return r; }
             lastErr = null; lastDataAt = now;
-            try { rinfo = Object.assign(routeOfReply(reply), { src: 'events' }); rinfoAt = now; } catch (e) { /* no numbers */ }
             turn = r.events[0] ? Object.assign({}, r.events[0], { then: staleThen(r.uids) ? null : thenOf(r.events[0], r.events[1]) }) : null; turnAt = now;
             seen(turn, now);
             return r;
@@ -473,8 +444,6 @@ function Tracker() {
         /** The query failed (timeout, refused): the old turn just goes stale. */
         failed(err) { lastErr = String(err); },
         routing: routing,
-        /** The route's numbers from the last reply or dart (null when older than 15 s). */
-        routeInfo(now) { return rinfo && now - rinfoAt <= 15000 ? rinfo : null; },
         /** The next turn, with its lanes, or null. Phone turns first, then BMW's own. */
         current(now) {
             // BMW's own turn is only sent when it changes (standing at the lights it doesn't): fresh while its
@@ -631,7 +600,7 @@ function probe(ctx, note, tap, opts) {
  */
 function start(ctx, log, opts) {
     const T = Tracker();
-    let lastLine = '', lastErrNote = null, lastRouteLog = -Infinity, routeLogs = 0;
+    let lastLine = '', lastErrNote = null;
     const note = (s) => { try { if (log) log.info('directions: ' + s); } catch (e) { /* no log */ } };
     const tap = (src, name, v, askedAt) => {
         try {
@@ -661,17 +630,6 @@ function start(ctx, log, opts) {
             } catch (e) { return { show: null, giveWay: false }; }
         },
         routing: () => T.routing(),
-        /** The route's numbers (see routeNumbers); one log line about every 20 s while there are some (30 at most). */
-        route() {
-            try {
-                const r = T.routeInfo(mono());
-                if (r && mono() - lastRouteLog > 20000 && routeLogs < 30) {
-                    lastRouteLog = mono(); routeLogs++;
-                    note('route numbers (' + r.src + '): ' + r.items.slice(0, 4).map((i) => i.k + ' dtd=' + i.dtd + ' tt=' + i.tt + ' ttd=' + i.ttd).join('; ') + (r.final !== null ? ' final=' + r.final : ''));
-                }
-                return r;
-            } catch (e) { return null; }
-        },
         stop() { P.stop(); },
     };
 }
