@@ -108,3 +108,13 @@ Cross-checked against other read-only xDrive apps: xDrive Studio (alexp50/bmw-ap
 valid 1..10000; transfer case front torque raw x 0.25, signed). HT xDrive also reads the transfer case's state word (bytes 9-10 of the same reply,
 0x20 / 0x21 = all-wheel drive, 0xE8 = rear-wheel drive, as the xDrive remover (mazzahaker/idrive8-features) and xDrive Control (inotbarnacle/iDriveDeck)
 decode it) and shows it under the car. HT xDrive itself never writes: those two apps do (they switch xDrive off) and are not part of it.
+
+## HT xDrive Off (writes to the car)
+
+`apps/ht_xdrive_off` is the only app here that **writes** to the car, and it is a separate app so HT HUD Widgets and HT xDrive stay read-only. It sends one request, `2E DB E1 00` to the stability control unit (DSC, 0x29): the xDrive front drive is switched off (rear-wheel drive) until the ignition is cycled. There is no "on" command; switching the ignition off and on brings xDrive back.
+
+- It sends only when all of these hold right now, and checks them again before every request: DSC 0F2510 and transfer case LMV 0F29E0 (the only versions the write was reported on, read in the last 30 s), xDrive currently on, ignition state 7 (diagnostic mode, Start button three times without the brake), engine under 50 rpm, speed 0, parking brake applied, selector in P.
+- Two presses of the button within 6 s, in the same visit of the screen. If the DSC answers "not in this session" it asks for the extended session (`10 03`) once and repeats the write once.
+- `kit/runtime/xdrive-off.js` is the link: it accepts exactly five requests (three reads, the write, and `10 03`) and throws on anything else. `node kit/tools/test_xdrive_off.js` checks that.
+- The frames come from the public descriptions of mazzahaker_xdrive_remover (GPL-3.0) and xDrive Control (iDriveDeck); the code is written independently, not copied.
+- It is untested on a real car. On other unit versions it refuses and shows what it found.

@@ -1,0 +1,96 @@
+{
+  "id": "ht_xdrive_off",
+  "title": "HT xDrive Off",
+  "description": "WRITES TO THE CAR: switches the xDrive front drive off (rear-wheel drive) until the ignition is cycled, for the unit versions it is known on. Parked only, two presses. Separate from HT xDrive, which only reads.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAH5",
+  "iconGlyph": "gauge",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "idrive7-renderd": "2.1.15"
+  },
+  "signals": {
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {},
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs",
+      "statusHandBrake": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "rs",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "VehicleCondition": "s"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "HT xDrive Off",
+      "buttons": [
+        [
+          "BTN_ACTION",
+          "Front drive OFF"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "config": {
+    "xdriveOff": {
+      "comment": "One write: 2E DB E1 00 to the DSC (0x29), LMV_FUNKTION off until the ignition is cycled. Only on DSC 0F2510 + LMV 0F29E0. Frames as described by mazzahaker_xdrive_remover (GPL-3.0) and xDrive Control; code written independently."
+    }
+  },
+  "settings": [
+    {
+      "key": "theme",
+      "label": "Colour theme",
+      "type": "choice",
+      "default": "m_tricolour",
+      "options": [
+        [
+          "m_red",
+          "M Red"
+        ],
+        [
+          "m_tricolour",
+          "M Tricolour"
+        ],
+        [
+          "ice",
+          "Ice White"
+        ],
+        [
+          "amber",
+          "Night Amber"
+        ]
+      ]
+    },
+    {
+      "key": "renderer",
+      "label": "Renderer",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "GPU 60 fps (default)"
+        ],
+        [
+          "software",
+          "Software"
+        ]
+      ]
+    }
+  ]
+}
