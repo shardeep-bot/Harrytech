@@ -103,3 +103,8 @@ Sources (the first with data wins): the transfer case's front axle torque (LMV 0
 reads it, MIT) against engine torque x gear ratio; else the car's own split, `BasicDataSet` `valueDistributionLongitudinalTorqueRearAxisFrontAxis`
 (% to the rear axle). Nm and power per axle are estimates from the DME's engine torque (a plug-in hybrid's electric motor is not in it, and no
 drivetrain losses are taken off); the split is the car's or the transfer case's own.
+
+Cross-checked against other read-only xDrive apps: xDrive Studio (alexp50/bmw-apps) reads the same two sources with the same scaling (split raw x 0.01,
+valid 1..10000; transfer case front torque raw x 0.25, signed). HT xDrive also reads the transfer case's state word (bytes 9-10 of the same reply,
+0x20 / 0x21 = all-wheel drive, 0xE8 = rear-wheel drive, as the xDrive remover (mazzahaker/idrive8-features) and xDrive Control (inotbarnacle/iDriveDeck)
+decode it) and shows it under the car. HT xDrive itself never writes: those two apps do (they switch xDrive off) and are not part of it.

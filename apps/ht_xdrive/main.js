@@ -29,7 +29,7 @@ mgu.run({
         const cfg = Object.assign({ front: [], gearRatios: [5.0, 3.2, 2.143, 1.72, 1.313, 1.0, 0.823, 0.64] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
 
         /* ---------- the car's own split (BasicDataSet), with the car signals ---------- */
-        const live = { splitRear: null, splitAt: 0, lmvFront: null, lmvAt: 0 };
+        const live = { splitRear: null, splitAt: 0, lmvFront: null, lmvAt: 0, lmvQual: null, lmvQualAt: 0 };
         let splitLogged = 0;
         const extra = {
             'de.bmw.infrastructure.analytics.BasicDataSet': {
@@ -38,7 +38,7 @@ mgu.run({
                     const q = v && v.qualifierValueDistributionLongitudinalTorqueRearAxisFrontAxis;
                     if (splitLogged < 6 && raw !== undefined) { splitLogged++; log.info('raw torque split [value, qualifier]: ' + JSON.stringify([raw, q])); }
                     // 65535 / 0: the car does not fill the field
-                    const pct = isNum(raw) && raw !== 65535 && SPLIT_OK(q) ? raw * 0.01 : null;
+                    const pct = isNum(raw) && raw > 0 && raw <= 10000 && SPLIT_OK(q) ? raw * 0.01 : null;      // 0 and 65535: the car does not fill it
                     if (isNum(pct) && pct > 0 && pct <= 100) { live.splitRear = pct; live.splitAt = Date.now(); }
                 },
             },
@@ -46,7 +46,7 @@ mgu.run({
         const car = new Car(ctx, ['speed', 'rpm', 'gear', 'torque'], extra);
 
         /* ---------- the transfer case: front axle torque (read-only UDS 22), only while this screen shows ---------- */
-        let lastFrame = 0, lmvBusy = false, lmvFails = 0, lmvTry = 0;
+        let lastFrame = 0, lmvBusy = false, lmvFails = 0, lmvTry = 0, qualTry = 0;
         let rd = null;
         try {
             const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -67,6 +67,14 @@ mgu.run({
                 rd.read(c).then((v) => {
                     if (isNum(v)) { live.lmvFront = v; live.lmvAt = Date.now(); if (lmvFails >= 5) log.info('transfer case answers again'); lmvFails = 0; }
                     else if (++lmvFails === 5) log.info('transfer case gives no front torque (' + ((rd.raws[rd.key(c)] || {}).why || '?') + '); asked every 15 s, the car\'s own split is used');
+                    // the transfer case's own state word (bytes 9-10 of the same reply), every 2 s: 0x20 / 0x21 = all-wheel drive,
+                    // 0xE8 = rear-wheel drive (front clutch open), as xDrive Control / the xDrive remover read it (mazzahaker, iDriveDeck)
+                    if (isNum(v) && Date.now() - qualTry > 2000) {
+                        qualTry = Date.now();
+                        return rd.read({ ecu: 25, did: 'DB32', at: 6, bytes: 2, factor: 1, min: 0, max: 65535, timeoutMs: 600, diagOpts: DIAG }).then((q) => {
+                            if (isNum(q)) { if (q !== live.lmvQual) log.info('transfer case state word: 0x' + q.toString(16)); live.lmvQual = q; live.lmvQualAt = Date.now(); }
+                        });
+                    }
                 }).catch((e) => { lmvFails++; log.info('transfer case: ' + (e && e.message || e)); }).then(() => { lmvBusy = false; });
             } catch (e) { lmvBusy = false; log.warn('transfer case timer: ' + e); }
         }, 400);
@@ -87,7 +95,9 @@ mgu.run({
             }
             const ratio = isNum(gear) && gear >= 1 && gear <= cfg.gearRatios.length ? cfg.gearRatios[gear - 1] : null;
             const total = isNum(tq) && ratio ? Math.max(0, tq * ratio) : null;         // Nm out of the gearbox (an estimate)
-            const out = { rearPct: null, frontNm: null, rearNm: null, frontKw: null, rearKw: null, from: '' };
+            const q = !d.demo && live.lmvQual !== null && now - live.lmvQualAt < 6000 ? live.lmvQual : null;
+            const mode = q === 0x20 || q === 0x21 ? 'AWD' : q === 0xe8 ? 'RWD (front clutch open)' : q !== null ? 'state 0x' + q.toString(16) : d.demo ? 'AWD' : '';
+            const out = { rearPct: null, frontNm: null, rearNm: null, frontKw: null, rearKw: null, from: '', mode };
             if (lmv !== null && total !== null && total > 50) {
                 const front = Math.max(0, Math.min(total, lmv));
                 out.frontNm = front; out.rearNm = total - front; out.rearPct = out.rearNm / total * 100;
@@ -175,7 +185,7 @@ mgu.run({
             cv.text('REAR', 48, g.rAxle - 22, 22, t.dim, { font: 'bold', spacing: 2 });
             cv.text(isNum(fp) ? Math.round(fp) + '%' : '--', 520, g.fAxle - 22, 40, isNum(fp) ? t.accent : t.dim, { font: 'num', align: 'right' });
             cv.text(isNum(rp) ? Math.round(rp) + '%' : '--', 520, g.rAxle - 22, 40, isNum(rp) ? t.accent2 : t.dim, { font: 'num', align: 'right' });
-            cv.text(a.from ? 'from ' + a.from : 'no split data yet', 284, 496, 20, t.dim, { align: 'center' });
+            cv.text((a.mode ? 'xDrive: ' + a.mode + '  ·  ' : '') + (a.from ? 'from ' + a.from : 'no split data yet'), 284, 496, 20, t.dim, { align: 'center' });
         }
 
         function axleBlock(cv, t, y, label, color, nm, kw, peakNm, peakKw) {
