@@ -114,10 +114,33 @@ function strip(cv, d) {
     for (let i = 0; i < n; i++) { box(c0 - 5 - (i + 1) * step, i < rg, GREEN); box(c0 + 5 + i * step, i < dr, CELL); }
 }
 
+/** The slip alert: replaces the picture for a few seconds. A top view of the car with each wheel's speed; the wheels that differ in red. */
+function drawSlip(cv, s) {
+    const B = { align: 'left', font: 'bold', literal: true }, C = { align: 'center', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true };
+    const RD = PLAIN ? WHITE : '#FF2D3C';
+    cv.text(s.title, 14, 44, 28, RD, B);
+    cv.text(s.sub, 14, 80, 20, WHITE, B);
+    const secs = Math.max(0, Math.ceil((s.until - Date.now()) / 1000));
+    cv.text(secs + ' s', 14, 176, 22, AMBER, B);
+    const rect = (x, y, w, h, col, t) => { cv.line(x, y, x + w, y, t, col); cv.line(x + w, y, x + w, y + h, t, col); cv.line(x + w, y + h, x, y + h, t, col); cv.line(x, y + h, x, y, t, col); };
+    rect(358, 18, 52, 160, WHITE, 2);                       // the car's body
+    const pos = { FL: [270, 22], FR: [418, 22], RL: [270, 108], RR: [418, 108] };
+    Object.keys(pos).forEach((k) => {
+        const bad = s.bad.indexOf(k) >= 0, col = bad ? RD : WHITE, x = pos[k][0], y = pos[k][1];
+        rect(x, y, 70, 66, col, bad ? 5 : 2);
+        cv.text(String(s.wheels[k]), x + 35, y + 36, 32, col, C);
+        cv.text(k, x + 35, y + 58, 15, col, C);
+    });
+    cv.text('CAR', 550, 60, 16, WHITE, R);
+    cv.text(String(s.car), 550, 90, 28, WHITE, R);
+    cv.text('km/h', 550, 112, 15, WHITE, R);
+}
+
 function drawHud(cv, d, o) {
     o = o || {};
     useTheme(o.theme);
     const show = o.show || {};
+    if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
     if (show.strip !== false) strip(cv, d);
     if (show.rpm !== false) revBar(cv, d, o);
     // the top row: warm-up left, the hybrid battery and 12 V in the middle, what drives the car right

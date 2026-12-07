@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
   "description": "Head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, E for the engine / electric drive, warm-up, hybrid battery, 12 V, turn-by-turn directions and a misfire alert",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -77,6 +77,14 @@
     "de.bmw.infrastructure.analytics.BasicDataSet": {
       "_optional": "gearbox oil temperature (when the gearbox unit has none), for the warm-up state",
       "basicDataSet": "s"
+    },
+    "de.bmw.powertrain.Powertrain": {
+      "_optional": "the four wheel speeds, for the wheel slip alert",
+      "ActualValueRPMWheel": "rs"
+    },
+    "de.bmw.chassis.SteeringAngle": {
+      "_optional": "the steering wheel angle, to allow for bends in the slip alert",
+      "ActualSteeringAngleDriver": "rs"
     }
   },
   "screens": [
@@ -286,6 +294,12 @@
       "default": true
     },
     {
+      "key": "showSlip",
+      "label": "Wheel slip alert (10 s, which wheels)",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "showElectric",
       "label": "Electric motor in torque and power",
       "type": "bool",
@@ -356,7 +370,8 @@
     "gearbox_oil.js",
     "nav.js",
     "hud_nav.js",
-    "misfire.js"
+    "misfire.js",
+    "slip.js"
   ],
   "config": {
     "engine": {

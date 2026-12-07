@@ -20,6 +20,7 @@ const Draw = require('./hud-draw');
 const { Battery12 } = require('./battery12');
 const { Gearbox } = require('./gearbox_oil');
 const { Misfire } = require('./misfire');
+const { WheelSlip } = require('./slip');
 const Nav = require('./nav');
 const NavPic = require('./hud_nav');
 
@@ -53,7 +54,19 @@ function startHud(ctx) {
         const EL_NM = (cfg.electric || {}).maxNm || 265, EL_KW = (cfg.electric || {}).maxKw || 82;     // the electric motor's own peaks (X5 xDrive45e)
         const TQ_MAX = eng.torqueNm || 870, PW_MAX = eng.powerKw || 391.5, HOLD_MS = eng.holdMs || 5000;
         let batSeen = 0;
+        let slip = null;
+        try { slip = new WheelSlip({ log }); } catch (e) { log.info('wheel slip off: ' + (e && e.message || e)); }
         const extra = {
+            'de.bmw.powertrain.Powertrain': {
+                ActualValueRPMWheel: (v) => { if (slip && settings.get('showSlip') !== false) slip.feed(v); },
+            },
+            'de.bmw.chassis.SteeringAngle': {
+                ActualSteeringAngleDriver: (v) => {          // steering wheel angle (scaling assumed, 0.04395 deg per bit, signed 16 bit): only widens the bend allowance
+                    const k = v && typeof v === 'object' ? Object.keys(v).find((x) => typeof v[x] === 'number') : null;
+                    const n = k ? v[k] : typeof v === 'number' ? v : null;
+                    if (slip && typeof n === 'number') slip.steer((n > 32767 ? n - 65536 : n) * 0.04395);
+                },
+            },
             'de.bmw.infotainment.misc.MDrive': {
                 dataDisplayGearbox: (v) => { const r = v && v.displayProgramGearbox; live.program = r === 'S_MINUS_PROGRAMM' || r === 1 ? 'S' : r === 'M_MINUS_PROGRAMM' || r === 2 ? 'M' : 'D'; },
             },
@@ -156,6 +169,7 @@ function startHud(ctx) {
             const ws = warmState(d);
             out.warm = ws.state; out.warmLate = ws.late;
             out.misfire = misfire ? misfire.alert(now) : null;
+            out.slip = slip && !d.demo && settings.get('showSlip') !== false ? slip.update(d.speed, now) : null;
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
@@ -168,7 +182,7 @@ function startHud(ctx) {
         const on = (k) => settings.get(k) !== false;
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
-            show: { rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'),
+            show: { rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'),
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
@@ -254,7 +268,7 @@ function startHud(ctx) {
         };
 
         const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
