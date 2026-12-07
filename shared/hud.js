@@ -348,6 +348,9 @@ const TILE_MAX = 14;       // half a flash: red, then the normal colour
 const MVIEW_RPM = 8000;            // the M view theme's rev scale: 0..8
 const MVIEW_SPEED = { us: 200, metric: 330 };
 const VDASH_RPM = 8000;            // the Vector theme's rev counter: 0..8
+const EFF_IF = 'de.bmw.infotainment.drivingexcitement.Efficiencytainment2';   // Harry: the cluster's eDRIVE needle
+const EDRIVE_FILE = '/tmp/mgu-edrive.json', EDRIVE_WANTED = '/tmp/mgu-edrive-wanted.json';   // eDrive's shared battery values (below)
+const NEEDLE_HOLD_MS = 30000, EDRIVE_FRESH_MS = 5000;
 const MEDIA_IF = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';   // the head unit's now playing (front)
 const MEDIA_TYPES = { 1: 'ARTIST', 2: 'ALBUM', 3: 'TITLE' };
 /** A song's text for the baked fonts: accents dropped, curly quotes and dashes made plain, the rest left out. */
@@ -549,6 +552,9 @@ class HudApp {
         this.drivePhev = null;           // a plug-in hybrid's 'hybrid' / 'electric' (phevSlotOf), else null
         this.phevSeen = false;           // the car sent a plug-in hybrid mode: the page shows In Hybrid / In Electric
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
+        this.evDrive = null; this.evRegen = null; this.evAt = 0;   // Harry: the eDRIVE needle, % of the electric drive / the recuperation (EFF_IF)
+        this.edrive = null;              // Harry: eDrive's shared file { t, kw, soc, rangeKm, limitOut, limitIn } while it is fresh
+        this.needsEv = false;            // a shown widget uses the battery's power, charge or range
         this.needsWarm = false;          // Harry: a shown widget uses the warm-up state (the gearbox unit is only asked then)
         this.gearbox = null;             // Harry: gearbox_oil.js
         this.holds = {};                 // Harry: peak-held torque / power (_raw torqueHoldPct, powerHoldPct)
@@ -653,9 +659,10 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc/.test(j);
+        this.needsHv = /hvSoc|evSoc|evLine/.test(j);
         this.needsFuel = /fuel/i.test(j);
         this.needsWarm = /warmState|warmWho/.test(j);
+        this.needsEv = /evDrive|evRegen|evKw|evLine|evSoc|evRange/.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
     sensorValue(sn) { return sn ? this._token(sn.tok) : '--'; }
@@ -843,6 +850,17 @@ class HudApp {
             playerMetadata: (v) => this._mediaFeed('meta', v),
             trackProgress: (v) => this._mediaFeed('progress', v),
         };
+        // Harry: the cluster's own eDRIVE needle (the electric drive and the recuperation as shares of their most), from eDrive's
+        // code (cauliflowermossgrape, MIT). Optional: a car without it just has no bar.
+        extra[EFF_IF] = {
+            statusPowerRelativHybrid: (v) => {
+                const find = (o) => (o && typeof o === 'object') ? ('displayActualValuePowerRelativeDrivingElectric' in o ? o : Object.keys(o).map((k) => find(o[k])).find(Boolean)) : null;
+                const n = find(v);
+                if (!n) return;
+                const dr = n.displayActualValuePowerRelativeDrivingElectric, rc = n.displayActualValuePowerRelativeRecuperation;
+                if (isNum(dr) && isNum(rc) && dr <= 254 && rc <= 254) { this.evDrive = dr; this.evRegen = rc; this.evAt = Date.now(); }
+            },
+        };
         this.car = new Car(this.ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], extra);
         // "Play demo": this.car becomes the show's stand-in (the car's own data unless the show plays)
         this.demo = new DemoShow(this.car, this._demoHooks(), this.log);
@@ -987,6 +1005,20 @@ class HudApp {
             // Harry: the gearbox oil temperature for the warm-up state, read-only, asked only while a shown widget wants it
             this.gearbox = new Gearbox(this.ctx, this.log, () => this.needsWarm && !this.car.data().demo).start();
         } catch (err) { this.log.info('gearbox oil off: ' + (err && err.message || err)); }
+        // Harry: eDrive (cauliflowermossgrape, in the default store) shares the battery's power (+ drive, - regen), charge and its learned
+        // electric range in /tmp/mgu-edrive.json while another app asks for them in /tmp/mgu-edrive-wanted.json (renewed each second,
+        // its documented hand-over, the one Cluster functions uses). Without eDrive nothing is there and the values stay empty.
+        let tick = 0;
+        this.edriveTimer = setInterval(() => this._guard('edrive file', () => {
+            if (!this.needsEv || this.car.data().demo) { this.edrive = null; return; }
+            if (tick++ % 2 === 0) {
+                try { require('fs').writeFileSync(EDRIVE_WANTED, JSON.stringify({ t: Date.now(), power: true, soc: true })); } catch (e) { /* no write: eDrive just sees no request */ }
+            }
+            try {
+                const o = JSON.parse(require('fs').readFileSync(EDRIVE_FILE, 'utf8'));
+                this.edrive = o && isNum(o.t) && Date.now() - o.t < EDRIVE_FRESH_MS ? o : null;
+            } catch (e) { this.edrive = null; }
+        }), 500);
         if (this.waze) { this.waze.start(); this._wazeWant(); }
         this.screen.start();
     }
@@ -1102,6 +1134,7 @@ class HudApp {
 
     stop() {
         if (this.gearbox) { try { this.gearbox.stop(); } catch (e) { /* stopping anyway */ } }
+        if (this.edriveTimer) { clearInterval(this.edriveTimer); this.edriveTimer = null; }
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -1741,6 +1774,15 @@ class HudApp {
             return this.car.data().demo ? 31 : null;
         }
         if (name === 'rpm' && isNum(this.rpmF)) return this.rpmF;
+        if (name === 'evDrive' || name === 'evRegen') {
+            // Harry: 0..100 % of the BMW eDRIVE needle (instant, as the cluster shows it); without a fresh needle, from eDrive's kW
+            const dem = this.car.data().demo;
+            if (dem) return name === 'evDrive' ? 38 : 0;
+            if (isNum(this.evDrive) && Date.now() - this.evAt < NEEDLE_HOLD_MS) return name === 'evDrive' ? this.evDrive : this.evRegen;
+            const ed = this.edrive;
+            if (ed && isNum(ed.kw)) return name === 'evDrive' ? Math.min(100, Math.max(0, ed.kw) / (ed.limitOut || 100) * 100) : Math.min(100, Math.max(0, -ed.kw) / (ed.limitIn || 60) * 100);
+            return null;
+        }
         if (name === 'hvSoc') return isNum(this.hvSoc) && Date.now() - this.hvSocAt < HV_STALE_MS ? this.hvSoc : this.car.data().demo ? 64 : null;
         if (name === 'fuel' || name === 'range' || name === 'ambient') {
             // the kit's demo drive has none of these: made-up but steady values while it runs
@@ -1833,9 +1875,17 @@ class HudApp {
             case 'nmHold': { const v = this._raw('torqueHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.torqueNm || 500))) : '--'; }
             case 'hpHold': { const v = this._raw('powerHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.powerKw || 285) * 1.341)) : '--'; }
             case 'warmState': return this._warmState();
+            case 'evKw': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0 ? '+' : e.kw < 0 ? '-' : '') + Math.abs(Math.round(e.kw)) : '--'; }
+            case 'evSoc': { const e = this.edrive, v = e && isNum(e.soc) ? e.soc : this._raw('hvSoc'); return isNum(v) ? String(Math.round(v)) : '--'; }
+            case 'evRange': { const e = this.edrive; return e && isNum(e.rangeKm) ? String(Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm)) : '--'; }
+            case 'evLine': {       // "62%  38 KM": the charge and eDrive's real electric range; nothing until one is known
+                const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc');
+                const km = e && isNum(e.rangeKm) ? Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm) : null;
+                return isNum(soc) ? Math.round(soc) + '%' + (km !== null ? '  ' + km + ' ' + (us ? 'MI' : 'KM') : '') : '';
+            }
             case 'warmWho': {      // each one not yet warm, coldest first, e.g. "GEARBOX 42°  OIL 71°"
                 const late = this._warmItems().filter((x) => x.v < x.warm).sort((p, q) => (q.warm - q.v) - (p.warm - p.v));
-                return late.map((x) => x.name + ' ' + fix(usT ? x.v * 9 / 5 + 32 : x.v, 0) + '°').join('  ');
+                return late.slice(0, 2).map((x) => x.name + ' ' + fix(usT ? x.v * 9 / 5 + 32 : x.v, 0) + '°').join('  ');
             }
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);
@@ -2021,7 +2071,7 @@ class HudApp {
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
             this._wazeWant();
-            this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false; this.needsWarm = false;
+            this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false; this.needsWarm = false; this.needsEv = false;
             this.log.info('off: nothing drawn, BMW\'s own ' + (this.target === 'panel' ? 'cluster' : 'HUD') + ' shows');
             return;
         }
@@ -2448,6 +2498,7 @@ class HudApp {
             c.uniform(ref, 'u_segs', [w.segments || 20]);
             c.uniform(ref, 'u_gap', [isNum(w.gap) ? w.gap : 4]);
             c.uniform(ref, 'u_vertical', [w.vertical ? 1 : 0]);
+            c.uniform(ref, 'u_reverse', [w.reverse ? 1 : 0]);        // Harry: fill from the right (a regen half)
             c.uniform(ref, 'u_c1', rgb(color(t, cs[0])));
             c.uniform(ref, 'u_c2', rgb(color(t, cs[1] || cs[0])));
             c.uniform(ref, 'u_c3', rgb(color(t, cs[2] || cs[1] || cs[0])));

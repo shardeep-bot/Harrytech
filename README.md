@@ -83,3 +83,10 @@ a line under it naming each one not yet warm and its temperature. The gearbox oi
 signal (`shared/gearbox_oil.js`, copied from cauliflowermossgrape's Warm-Up, MIT, licence in `LICENSE.cauliflowermossgrape`); a car that
 does not tell it is left out of the check. The values come from the engine
 unit's torque estimate and the rpm, not from a dyno, so check them against a pull before you trust the percentages.
+
+**Battery bar under the gear (Torque & power layout):** a Tesla-style centre-zero bar, green regen to the left and white
+consumption to the right, in 10 % cells, driven by the cluster's own eDRIVE needle (`Efficiencytainment2.statusPowerRelativHybrid`,
+the way eDrive reads it). Under it the battery charge and the electric range. The range (and kW) come from **eDrive** (cauliflowermossgrape,
+default store) through its shared file `/tmp/mgu-edrive.json`; this app asks for it each second in `/tmp/mgu-edrive-wanted.json`, the
+hand-over Cluster functions uses. Without eDrive running only the charge shows (from the battery unit, `hvSoc`). The meter shader got a
+`reverse` option for the regen half.

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "Torque & power",
-  "_about": "Harry's minimal HUD: torque (Nm) and power (HP) as thin bars at the top left, each as a share of the dyno peaks in app.json config.engine (870 Nm, 525 hp) and held at its highest for config.engine.holdMs (5 s) before falling back to the live value; the gear at the top middle; the engine's warm-up state at the top right (WARM only when oil and coolant are at 80 C and the gearbox oil at 60 C, the Warm-Up app's limits; COLD while one is more than 20 C under, else WARMING, and the line under it names each one not yet warm with its temperature; the gearbox is left out on a car that does not tell it). Kept inside the visible HUD, x 120..680, y 100..380, and clear of BMW's own speed at the bottom left. The numbers come from the engine control unit's torque estimate, not a dyno. The bars are green up to 60 %, amber from 60 to 85 % and red from 85 to 100 % of the dyno peak. Nothing is drawn behind them: on the HUD black is see-through glass. Each bar is 20 cells of 5 % (12 green, 5 amber, 3 red), like an audio level meter.",
+  "_about": "Harry's minimal HUD: torque (Nm) and power (HP) as thin bars at the top left, each as a share of the dyno peaks in app.json config.engine (870 Nm, 525 hp) and held at its highest for config.engine.holdMs (5 s) before falling back to the live value; the gear at the top middle; the engine's warm-up state at the top right (WARM only when oil and coolant are at 80 C and the gearbox oil at 60 C, the Warm-Up app's limits; COLD while one is more than 20 C under, else WARMING, and the line under it names each one not yet warm with its temperature; the gearbox is left out on a car that does not tell it). Kept inside the visible HUD, x 120..680, y 100..380, and clear of BMW's own speed at the bottom left. The numbers come from the engine control unit's torque estimate, not a dyno. The bars are green up to 60 %, amber from 60 to 85 % and red from 85 to 100 % of the dyno peak. Nothing is drawn behind them: on the HUD black is see-through glass. Each bar is 20 cells of 5 % (12 green, 5 amber, 3 red), like an audio level meter. Under the gear: a Tesla-style centre-zero bar (green regen to the left, white consumption to the right, 10 % cells) from the cluster's own eDRIVE needle, and the charge and electric range under it (eDrive's, when eDrive runs).",
   "widgets": [
     {
       "id": "tq_label",
@@ -175,9 +175,9 @@
       "id": "warm_who",
       "type": "text",
       "z": 10,
-      "x": 400,
+      "x": 490,
       "y": 140,
-      "w": 270,
+      "w": 180,
       "h": 17,
       "text": "{{warmWho}}",
       "font": "small",
@@ -185,6 +185,92 @@
       "align": "right",
       "spacing": 1,
       "colorBy": "warm",
+      "class": "overlay"
+    },
+    {
+      "id": "ev_regen",
+      "type": "meter",
+      "x": 318,
+      "y": 146,
+      "w": 80,
+      "h": 8,
+      "signal": "evRegen",
+      "min": 0,
+      "max": 100,
+      "segments": 10,
+      "gap": 2,
+      "reverse": true,
+      "colors": [
+        [
+          47,
+          210,
+          122,
+          255
+        ],
+        [
+          47,
+          210,
+          122,
+          255
+        ],
+        [
+          47,
+          210,
+          122,
+          255
+        ]
+      ],
+      "at": [
+        0.6,
+        0.85
+      ],
+      "trackColor": "track",
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "ev_drive",
+      "type": "meter",
+      "x": 402,
+      "y": 146,
+      "w": 80,
+      "h": 8,
+      "signal": "evDrive",
+      "min": 0,
+      "max": 100,
+      "segments": 10,
+      "gap": 2,
+      "colors": [
+        "fg",
+        "fg",
+        [
+          255,
+          194,
+          26,
+          255
+        ]
+      ],
+      "at": [
+        0.6,
+        0.85
+      ],
+      "trackColor": "track",
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "ev_line",
+      "type": "text",
+      "z": 10,
+      "x": 300,
+      "y": 160,
+      "w": 200,
+      "h": 17,
+      "text": "{{evLine}}",
+      "font": "small",
+      "color": "dim",
+      "align": "center",
+      "spacing": 1.5,
       "class": "overlay"
     }
   ]

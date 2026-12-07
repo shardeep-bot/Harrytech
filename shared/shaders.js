@@ -952,6 +952,7 @@ uniform float u_value;
 uniform float u_segs;
 uniform float u_gap;
 uniform float u_vertical;
+uniform float u_reverse;   // 1: segments count from the right edge (Harry's regen half)
 uniform vec3 u_c1;
 uniform vec3 u_c2;
 uniform vec3 u_c3;
@@ -963,7 +964,7 @@ uniform vec3 u_peakC;
 void main() {
     vec2 p = v_uv * u_size;
     float len = u_vertical > 0.5 ? u_size.y : u_size.x;
-    float x = u_vertical > 0.5 ? u_size.y - p.y : p.x;
+    float x = u_vertical > 0.5 ? u_size.y - p.y : (u_reverse > 0.5 ? u_size.x - p.x : p.x);
     float slot = (len + u_gap) / u_segs;
     float i = floor(x / slot);
     float fx = x - i * slot;

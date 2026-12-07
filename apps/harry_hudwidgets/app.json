@@ -122,6 +122,10 @@
     "de.bmw.infrastructure.analytics.BasicDataSet": {
       "_optional": "gearbox oil temperature (when the gearbox unit has none), for the warm-up state",
       "basicDataSet": "s"
+    },
+    "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
+      "_optional": "the cluster's eDRIVE needle (electric drive and recuperation), for the regen / consumption bar",
+      "statusPowerRelativHybrid": "s"
     }
   },
   "screens": [
