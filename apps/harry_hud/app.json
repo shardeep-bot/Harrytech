@@ -2,7 +2,7 @@
   "id": "harry_hud",
   "title": "HT HUD",
   "description": "M-style head-up display: rev rail, gear, speed, fuel, battery, torque and power, drawn without a filled background",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "vendor": "custom",
   "loggingId": "OAH2",
   "iconGlyph": "gauge",
