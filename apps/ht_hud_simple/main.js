@@ -22,6 +22,7 @@ const { Gearbox } = require('./gearbox_oil');
 const { Misfire } = require('./misfire');
 const { WheelSlip } = require('./slip');
 const { RearSteer } = require('./rear_steer');
+const RouteEta = require('./route_eta');
 const Nav = require('./nav');
 const NavPic = require('./hud_nav');
 
@@ -102,7 +103,8 @@ function startHud(ctx) {
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
-        let rear = null;
+        let rear = null, routeEta = null;
+        try { routeEta = RouteEta.start(ctx, log); } catch (e) { log.info('route eta off: ' + (e && e.message || e)); }
         try { rear = new RearSteer(ctx, log, () => clientVisible() && !isDemo() && settings.get('showRearSteer') !== false).start(); } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
         try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
         try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
@@ -178,16 +180,16 @@ function startHud(ctx) {
             // the route: km left from the first event's distance to the destination, minutes left from a destination event's
             // travelTime (seconds, when the car fills it in), arrival from the clock
             out.eta = null;
+            const car = routeEta && !d.demo ? routeEta.get() : null;             // the car's own arrival time, time left and distance (CarPlay or BMW)
             // average moving speed (km/h), a 5 minute running mean of the car's speed while it drives: for an estimate of the time left
             if (isN(d.speed) && !d.demo) {
                 if (d.speed > 15) { const dt = avgAt ? Math.min(5, (now - avgAt) / 1000) : 0; avgSpeed = avgSpeed === null ? d.speed : avgSpeed + (d.speed - avgSpeed) * (dt / 300); avgSecs += dt; }
                 avgAt = now;
             }
             try {
-                const r = directions && !d.demo ? directions.route() : null;
+                const r = directions && !d.demo ? directions.route() : null, eta = {};
                 if (r && r.items.length) {
                     const f = r.items[0], dest = r.items.find((i) => /destination/i.test(i.k) && i.tt > 0);
-                    const eta = {};
                     if (r.final > 0) eta.km = r.final >= 10000 ? Math.round(r.final / 1000) : (r.final / 1000).toFixed(1);
                     else if (f.dtd > 0) eta.km = f.dtd >= 10000 ? Math.round(f.dtd / 1000) : (f.dtd / 1000).toFixed(1);
                     if (dest && dest.tt >= 30 && dest.tt < 86400) {
@@ -205,8 +207,13 @@ function startHud(ctx) {
                             eta.arrive = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
                         }
                     }
-                    if (eta.km !== undefined || eta.min !== undefined) out.eta = eta;
                 }
+                if (car) {                                        // the car's own figures win over the estimate
+                    if (car.min !== null) { eta.min = car.min; eta.est = false; }
+                    if (car.arrival) { eta.arrive = ('0' + car.arrival.h).slice(-2) + ':' + ('0' + car.arrival.m).slice(-2); if (car.min !== null) eta.est = false; }
+                    if (car.km !== null && eta.km === undefined) eta.km = car.km >= 10 ? Math.round(car.km) : car.km.toFixed(1);
+                }
+                if (eta.km !== undefined || eta.min !== undefined || eta.arrive !== undefined) out.eta = eta;
             } catch (e) { out.eta = null; }
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
@@ -362,7 +369,7 @@ function startHud(ctx) {
                 return 'route (' + r.src + '): ' + r.items.slice(0, 3).map((i) => i.k.replace('Maneuver', '') + ' dist ' + i.dtd + ' time ' + i.tt + ' delay ' + i.ttd).join(' | ') + (r.final !== null ? '  final ' + r.final : '');
             } catch (e) { return 'route numbers: error'; }
         };
-        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
+        const diag = () => ({ arrival: routeEta ? routeEta.info() : 'arrival: off', wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
         return { mode, status, frameData, drawOpts, car, diag };
 }
 
@@ -390,6 +397,7 @@ mgu.run({
             c.text(g.wheels, 1020, 112, 17, t.text, { literal: true });
             if (g.rear) c.text(g.rear, 1020, 76, 20, t.text, { font: 'bold', literal: true });
             c.text(g.route, 1020, 148, 17, t.text, { literal: true });
+            c.text(g.arrival, 1020, 184, 17, t.text, { literal: true });
             const d = car.data();
             c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
