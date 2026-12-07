@@ -37,7 +37,7 @@ const SCALE_MAX = 8000, CELLS = 24, RED_FROM = 0.85;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
 // the rev bar: climbs from the bottom left, then runs flat to the right (picture pixels)
-const RAIL = [[14, 112], [52, 66], [68, 54], [88, 50], [274, 50]];
+const RAIL = [[14, 128], [66, 76], [88, 56], [112, 50], [224, 50]];
 const SEG = [];
 let TOTAL = 0;
 for (let i = 0; i + 1 < RAIL.length; i++) { const l = Math.hypot(RAIL[i + 1][0] - RAIL[i][0], RAIL[i + 1][1] - RAIL[i][1]); SEG.push(l); TOTAL += l; }
@@ -81,7 +81,7 @@ function revBar(cv, d, o) {
     }
     [2, 4, 6, 8].forEach((v) => {
         const p = at(v * 1000 / SCALE_MAX);
-        cv.text(String(v), Math.min(272, p.x), p.y + 20, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+        cv.text(String(v), Math.min(222, p.x), p.y + 20, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     });
 }
 
@@ -106,7 +106,7 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax) {
 
 /** The thin strip on top, in the left half: regen (green) left of its middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
 function strip(cv, d) {
-    const c0 = 142, w = 7.5, step = 9.2, n = 14;
+    const c0 = 119, w = 7.5, step = 9.2, n = 11;
     const rg = isNum(d.evRegen) ? Math.round(d.evRegen / 100 * n) : 0, dr = isNum(d.evDrive) ? Math.round(d.evDrive / 100 * n) : 0;
     const box = (x0, lit, col) => {
         const q = [[x0, 3], [x0 + w, 3], [x0 + w, 9], [x0, 9]];
@@ -147,15 +147,15 @@ function drawHud(cv, d, o) {
     // the top row: warm-up left, the hybrid battery and 12 V in the middle, what drives the car right
     const T = 31, B = { align: 'left', font: 'bold', literal: true };
     if (show.warm !== false && d.warm) cv.text(d.warm, 14, T, 13, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, B);
-    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? ' ' + d.kwh.toFixed(1) + ' kWh' : ''), 62, T, 13, WHITE, B);
-    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 180, T, 13, WHITE, B);
+    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? ' ' + d.kwh.toFixed(1) + ' kWh' : ''), 58, T, 13, WHITE, B);
+    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 172, T, 13, WHITE, B);
     if (show.source !== false && d.src) {
         // what drives the car, one letter: E in red = the engine, E in green = the electric motor, both = two letters.
         // The all-white theme has no colour for it: E (engine), EV (electric), E EV (both)
         const R = { align: 'right', font: 'bold', literal: true };
-        if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 274, T, 13, WHITE, R);
-        else if (d.src === 'HYBRID') { cv.text('E', 274, T, 13, '#3DFF93', R); cv.text('E', 260, T, 13, '#FF3B2F', R); }
-        else cv.text('E', 274, T, 13, d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93', R);
+        if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 346, T, 13, WHITE, R);
+        else if (d.src === 'HYBRID') { cv.text('E', 346, T, 13, '#3DFF93', R); cv.text('E', 332, T, 13, '#FF3B2F', R); }
+        else cv.text('E', 346, T, 13, d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93', R);
     }
     // while it is not warm: each part still behind its warm temperature, in the black space between the gear and the dials
     if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
@@ -169,8 +169,8 @@ function drawHud(cv, d, o) {
     if (show.gear !== false) cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
     if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 174], [14 + i * 22 + 20, 174], [14 + i * 22 + 20, 180], [14 + i * 22, 180]], c));
     // the two dials: torque and power, with the highest of this drive under each
-    if (show.torque !== false) dial(cv, 306, 48, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
-    if (show.power !== false) dial(cv, 306, 100, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
+    if (show.torque !== false) dial(cv, 262, 72, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
+    if (show.power !== false) dial(cv, 262, 132, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
     // the route: arrival time, minutes left and km left, top right (drawn when the car says them)
     if (show.eta !== false && d.eta) {
         const R2 = { align: 'right', font: 'bold', literal: true };
