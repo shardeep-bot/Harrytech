@@ -2,7 +2,7 @@
   "id": "harry_hudwidgets",
   "title": "Harry HUD Widgets",
   "description": "Gear, shift lights, boost, oil, coolant and intake temperatures, a G-meter, trip figures and the song playing on the windshield HUD, in Classic, M or Night themes",
-  "version": "0.15.10",
+  "version": "0.16.0",
   "vendor": "custom",
   "loggingId": "OAH3",
   "autostart": true,
