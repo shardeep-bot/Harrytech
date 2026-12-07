@@ -74,3 +74,9 @@ warnings) and holiday editions are **off**. The type is Barlow, the closest clea
 HUD type; BMW's typeface (BMW Type Next) is proprietary and is not in this repo. The Retro layout keeps its amber
 seven-segment type, and Cruise and Retro keep their own colours, as upstream. The M and Night themes are still in the
 menu.
+
+**Torque & power layout (Harry HUD Widgets):** the default layout. Torque (Nm) and power (HP) as thin bars at the top left,
+as a share of the dyno peaks in `app.json` `config.engine` (870 Nm, 525 hp = 391.5 kW; `holdMs` 5000), each held at its
+highest for 5 s before it falls back to the live value. The gear is at the top middle. The top right shows COLD (under 60 C),
+WARMING (until oil and coolant are both at 80 C, the Warm-Up app's limits) or WARM. The values come from the engine
+unit's torque estimate and the rpm, not from a dyno, so check them against a pull before you trust the percentages.

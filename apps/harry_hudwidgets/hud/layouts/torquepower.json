@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 2,
+  "name": "Torque & power",
+  "_about": "Harry's minimal HUD: torque (Nm) and power (HP) as thin bars at the top left, each as a share of the dyno peaks in app.json config.engine (870 Nm, 525 hp) and held at its highest for config.engine.holdMs (5 s) before falling back to the live value; the gear at the top middle; the engine's warm-up state at the top right (COLD under 60 C, WARMING until oil and coolant are both at 80 C, then WARM; the same limits as the Warm-Up app). Kept inside the visible HUD, x 120..680, y 100..380, and clear of BMW's own speed at the bottom left. The numbers come from the engine control unit's torque estimate, not a dyno.",
+  "widgets": [
+    {
+      "id": "tq_label",
+      "type": "text",
+      "z": 10,
+      "x": 140,
+      "y": 106,
+      "w": 100,
+      "h": 17,
+      "text": "TORQUE",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "class": "overlay",
+      "spacing": 1.5
+    },
+    {
+      "id": "tq_val",
+      "type": "text",
+      "z": 10,
+      "x": 230,
+      "y": 102,
+      "w": 100,
+      "h": 27,
+      "text": "{{nmHold}} NM",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay"
+    },
+    {
+      "id": "tq_bar",
+      "type": "meter",
+      "x": 140,
+      "y": 134,
+      "w": 190,
+      "h": 8,
+      "signal": "torqueHoldPct",
+      "min": 0,
+      "max": 100,
+      "segments": 40,
+      "gap": 1,
+      "colors": [
+        "fg",
+        "fg",
+        "hot"
+      ],
+      "at": [
+        0.9,
+        0.97
+      ],
+      "trackColor": "track",
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "pw_label",
+      "type": "text",
+      "z": 10,
+      "x": 140,
+      "y": 160,
+      "w": 100,
+      "h": 17,
+      "text": "POWER",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "class": "overlay",
+      "spacing": 1.5
+    },
+    {
+      "id": "pw_val",
+      "type": "text",
+      "z": 10,
+      "x": 230,
+      "y": 156,
+      "w": 100,
+      "h": 27,
+      "text": "{{hpHold}} HP",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay"
+    },
+    {
+      "id": "pw_bar",
+      "type": "meter",
+      "x": 140,
+      "y": 188,
+      "w": 190,
+      "h": 8,
+      "signal": "powerHoldPct",
+      "min": 0,
+      "max": 100,
+      "segments": 40,
+      "gap": 1,
+      "colors": [
+        "fg",
+        "fg",
+        "hot"
+      ],
+      "at": [
+        0.9,
+        0.97
+      ],
+      "trackColor": "track",
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "gear",
+      "type": "text",
+      "z": 10,
+      "x": 350,
+      "y": 102,
+      "w": 100,
+      "h": 33,
+      "text": "{{gear}}",
+      "font": "big",
+      "color": "fg",
+      "align": "center",
+      "class": "overlay",
+      "glow": true
+    },
+    {
+      "id": "warm",
+      "type": "text",
+      "z": 10,
+      "x": 470,
+      "y": 106,
+      "w": 200,
+      "h": 27,
+      "text": "{{warmState}}",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay",
+      "colorBy": "warm"
+    }
+  ]
+}

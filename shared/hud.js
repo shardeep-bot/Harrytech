@@ -548,6 +548,7 @@ class HudApp {
         this.drivePhev = null;           // a plug-in hybrid's 'hybrid' / 'electric' (phevSlotOf), else null
         this.phevSeen = false;           // the car sent a plug-in hybrid mode: the page shows In Hybrid / In Electric
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
+        this.holds = {};                 // Harry: peak-held torque / power (_raw torqueHoldPct, powerHoldPct)
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
         this.gradeMode = null;           // the same display for the shift grades: D / S / M, null while unknown
         this.fuelL = null; this.rangeKm = null; this.ambient = null;   // KombiIF tank / range, outside temperature
@@ -1613,6 +1614,16 @@ class HudApp {
         return kind === 'p' ? (rear ? 2.5 : 2.3) : (rear ? 27 : 24);
     }
 
+    /** Harry: COLD under 60 C (oil or coolant), WARMING until both are at 80 C (Warm-Up's "warm at" 80 / 80, Redline's
+     * cold guard 60), then WARM; '' while the car has sent neither. The gearbox oil is not read by this app. */
+    _warmState() {
+        const o = this._raw('oil'), c = this._raw('coolant');
+        const t = [o, c].filter(isNum);
+        if (!t.length) return '';
+        const lo = Math.min.apply(null, t);
+        return lo < 60 ? 'COLD' : lo < 80 ? 'WARMING' : 'WARM';
+    }
+
     /** Peak hold for a gauge: the highest value of the last `hold` ms (true: 3 s), as 0..1. */
     _peakHold(x, v, now, hold) {
         const ms = hold === true ? 3000 : hold;
@@ -1721,6 +1732,18 @@ class HudApp {
             if (name === 'range') return isNum(this.rangeKm) ? this.rangeKm : demo ? 368 : null;
             return isNum(this.ambient) ? this.ambient : demo ? 24 : null;
         }
+        if (name === 'torqueHoldPct' || name === 'powerHoldPct') {
+            // Harry: torque / power as % of config.engine's dyno peaks, from the crank torque (never the car's own sport
+            // %, which is of its own maximum), and the highest value held for config.engine.holdMs (5 s), then back to now
+            const e = this.config.engine || {}, d = this.car.data();
+            if (!isNum(d.torque)) return null;
+            const isP = name === 'powerHoldPct';
+            if (isP && !isNum(d.rpm)) return null;
+            const cur = isP ? Math.max(0, d.torque) * d.rpm / 9549 / (e.powerKw || 285) * 100 : Math.max(0, d.torque) / (e.torqueNm || 500) * 100;
+            const h = this.holds[name] || (this.holds[name] = { v: null, at: 0 }), nowMs = Date.now();
+            if (!isNum(h.v) || cur >= h.v || nowMs - h.at > (e.holdMs || 5000)) { h.v = cur; h.at = nowMs; }
+            return h.v;
+        }
         if (name === 'torquePct' || name === 'powerPct') {
             // the car's own sport display % while it sends one, else from the crank torque and app.json
             // config.engine's peaks (an M40i makes 500 Nm, 285 kW)
@@ -1787,6 +1810,9 @@ class HudApp {
             case 'runBest': { const v = this.runs.best[us ? 'us' : 'metric']; return v > 0 ? v.toFixed(2) : '-.--'; }
             case 'runState': return this.runs.word();
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
+            case 'nmHold': { const v = this._raw('torqueHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.torqueNm || 500))) : '--'; }
+            case 'hpHold': { const v = this._raw('powerHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.powerKw || 285) * 1.341)) : '--'; }
+            case 'warmState': return this._warmState();
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);
             case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }
@@ -2687,6 +2713,7 @@ class HudApp {
             let role = w.color || 'fg';
             if (w.colorBy === 'verdict' && this.score.last) role = VERDICT[this.score.last.verdict] || role;
             if (w.near && this._nearMark(w.near[0]) === w.near[1]) role = w.nearColor || 'fg';
+            if (w.colorBy === 'warm') { const ws = this._warmState(); role = ws === 'COLD' ? VERDICT.COLD : ws === 'WARMING' ? LIGHTS.yellow.concat([255]) : (w.color || 'fg'); }
             // a readout slot goes red / blue at the shift point only while it shows engine speed or the shift point
             const shiftish = !w.slot || ['rpm', 'shiftAt'].indexOf((this.slotSensor(this.activeName, w.slot, this.layoutSlots) || {}).id) >= 0;
             if ((w.hotWhen || w.coldWhen) && shiftish) {

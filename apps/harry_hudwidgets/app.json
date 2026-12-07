@@ -137,7 +137,7 @@
       "key": "hudLayout",
       "label": "Layout (when not by drive mode)",
       "type": "choice",
-      "default": "daily",
+      "default": "torquepower",
       "options": [
         [
           "off",
@@ -158,6 +158,10 @@
         [
           "minimal",
           "Minimal"
+        ],
+        [
+          "torquepower",
+          "Torque & power"
         ],
         [
           "shiftonly",
@@ -234,6 +238,10 @@
           "Minimal"
         ],
         [
+          "torquepower",
+          "Torque & power"
+        ],
+        [
           "shiftonly",
           "Shift only"
         ],
@@ -294,6 +302,10 @@
           "Minimal"
         ],
         [
+          "torquepower",
+          "Torque & power"
+        ],
+        [
           "shiftonly",
           "Shift only"
         ],
@@ -352,6 +364,10 @@
         [
           "minimal",
           "Minimal"
+        ],
+        [
+          "torquepower",
+          "Torque & power"
         ],
         [
           "shiftonly",
@@ -1185,6 +1201,11 @@
         }
       ]
     },
-    "tankLitres": 65
+    "tankLitres": 65,
+    "engine": {
+      "torqueNm": 870,
+      "powerKw": 391.5,
+      "holdMs": 5000
+    }
   }
 }
