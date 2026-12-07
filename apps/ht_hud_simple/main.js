@@ -347,15 +347,15 @@ mgu.run({
             c.fillRect(40, 150, IW * 1.6 + 40, IH * 1.6 + 40, '#000000');
             Draw.drawHud(shifted(c, 60, 170, 1.6), frameData(), drawOpts());
             const g = diag();
-            c.text(g.wheels, 40, 490, 20, t.text, { literal: true });
-            if (g.rear) c.text(g.rear, 40, 462, 22, t.text, { font: 'bold', literal: true });
+            c.text(g.wheels, 1020, 112, 17, t.text, { literal: true });
+            if (g.rear) c.text(g.rear, 1020, 76, 20, t.text, { font: 'bold', literal: true });
             if (g.scanOn) {
                 c.text('Control units: ' + g.scanState, 1020, 150, 22, t.text, { font: 'bold', literal: true });
                 g.units.slice(0, 52).forEach((u, i) => c.text(u, 1020 + (i % 4) * 145, 176 + Math.floor(i / 4) * 20, 16, t.dim, { literal: true }));
                 g.ids.slice(0, 12).forEach((u, i) => c.text(u, 1020 + (i % 2) * 290, 396 + Math.floor(i / 2) * 18, 15, t.text, { literal: true }));
             }
             const d = car.data();
-            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 515, 22, t.dim, { literal: true });
+            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
         });
     },
