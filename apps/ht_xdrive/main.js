@@ -13,12 +13,12 @@
  * Nothing here writes to the car: the diagnostic link is the kit's read-only one (only reads leave the head unit).
  */
 const mgu = require('./kit/mgu');
-const { withAlpha } = require('./kit/canvas');
 const G = require('./kit/gauges');
 const Car = require('./kit/car');
+const { drawScreen } = require('./screen');
 
 const W = 1600, H = 520;
-const SPLIT_STALE = 10000, LMV_STALE = 3000, TRACE_S = 120, KW_HP = 1.341;
+const SPLIT_STALE = 10000, LMV_STALE = 3000, IDLE_NEW_DRIVE = 10 * 60 * 1000;
 const SPLIT_OK = (q) => q === undefined || q === null || q === 2 || q === 10 ||
     q === 'SIGNALWERT_IST_GUELTIG' || q === 'SIGNALWERT_IST_GUELTIG__REKALIBRIERUNGSBEDARF';
 const isNum = G.isNum;
@@ -140,130 +140,44 @@ mgu.run({
             });
         }
 
-        /* ---------- peaks and the trace ---------- */
-        let P, trace = [];
-        const newPeaks = () => { P = { fNm: 0, rNm: 0, fKw: 0, rKw: 0, since: Date.now() }; };
-        newPeaks();
+        /* ---------- peaks and averages of this drive ---------- */
+        // a drive restarts with the button, or when the car has stood still for 10 minutes or more
+        let P;
+        const newDrive = (now) => {
+            P = { fNm: 0, rNm: 0, fKw: 0, rKw: 0, sFn: 0, nFn: 0, sRn: 0, nRn: 0, sFk: 0, nFk: 0, sRk: 0, nRk: 0, sPct: 0, nPct: 0, since: now, idleSince: null };
+        };
+        newDrive(Date.now());
         const sampleTimer = setInterval(() => {
             try {
-                const now = Date.now(), a = axles(now);
-                if (a.rearPct !== null) trace.push([now, a.rearPct]);
-                while (trace.length && now - trace[0][0] > TRACE_S * 1000) trace.shift();
-                if (isNum(a.frontNm)) P.fNm = Math.max(P.fNm, a.frontNm);
-                if (isNum(a.rearNm)) P.rNm = Math.max(P.rNm, a.rearNm);
-                if (isNum(a.frontKw)) P.fKw = Math.max(P.fKw, a.frontKw);
-                if (isNum(a.rearKw)) P.rKw = Math.max(P.rKw, a.rearKw);
+                const now = Date.now(), a = axles(now), d = car.data();
+                const moving = isNum(d.speed) && d.speed >= 1;
+                if (!moving) { if (P.idleSince === null) P.idleSince = now; }
+                else { if (P.idleSince !== null && now - P.idleSince >= IDLE_NEW_DRIVE) newDrive(now); P.idleSince = null; }
+                if (isNum(a.frontNm)) { P.fNm = Math.max(P.fNm, a.frontNm); P.sFn += a.frontNm; P.nFn++; }
+                if (isNum(a.rearNm)) { P.rNm = Math.max(P.rNm, a.rearNm); P.sRn += a.rearNm; P.nRn++; }
+                if (isNum(a.frontKw)) { P.fKw = Math.max(P.fKw, a.frontKw); P.sFk += a.frontKw; P.nFk++; }
+                if (isNum(a.rearKw)) { P.rKw = Math.max(P.rKw, a.rearKw); P.sRk += a.rearKw; P.nRk++; }
+                if (isNum(a.rearPct) && isNum(d.rpm) && d.rpm > 400) { P.sPct += a.rearPct; P.nPct++; }       // the split only counts with the engine running
             } catch (e) { log.warn('sample: ' + e); }
         }, 250);
         process.on('exit', () => clearInterval(sampleTimer));
 
         /* ---------- drawing ---------- */
-        const unit = () => settings.get('powerUnit');
-        const powerText = (kw) => {
-            if (!isNum(kw)) return ['--', ''];
-            const u = unit();
-            return u === 'hp' ? [String(Math.round(kw * KW_HP)), 'HP'] : [String(Math.round(kw)), 'kW'];
-        };
-
-        /** A top-down X5 G05 (4922 x 2004 mm, wheelbase 2975): drawn here from its measures, no BMW artwork. */
-        function carShape(cv, t, cx, top, len, a) {
-            const s = len / 4922, hw = 1002 * s;                               // half body width
-            const Y = (f) => top + f * len;
-            // half outline: [fraction of length, fraction of half width], front to rear
-            const half = [[0.000, 0.50], [0.012, 0.66], [0.035, 0.80], [0.075, 0.90], [0.130, 0.95], [0.210, 0.985], [0.300, 1.00],
-                [0.520, 1.00], [0.700, 1.00], [0.830, 0.985], [0.915, 0.95], [0.965, 0.86], [0.990, 0.74], [1.000, 0.60]];
-            const left = half.map(([f, w]) => [cx - w * hw, Y(f)]), right = half.map(([f, w]) => [cx + w * hw, Y(f)]).reverse();
-            const outline = left.concat(right);
-            // wheels: 285 mm wide, 800 mm across, track 1684 front / 1700 rear
-            const fAxle = Y(900 / 4922 * 1.0), rAxle = Y((900 + 2975) / 4922);
-            cv.fill(outline, withAlpha(t.panelTop, 1));
-            cv.stroke(outline.concat([outline[0]]), 3, withAlpha(t.dim, 0.9));
-            const wheel = (x, y) => { cv.roundRect(x - 142 * s, y - 400 * s, 285 * s, 800 * s, 6, withAlpha(t.bg, 0.95)); cv.strokeRoundRect(x - 142 * s, y - 400 * s, 285 * s, 800 * s, 6, 2, withAlpha(t.dim, 0.9)); };
-            [[fAxle, 1684], [rAxle, 1700]].forEach(([y, tr]) => { wheel(cx - tr / 2 * s, y); wheel(cx + tr / 2 * s, y); });
-            // glass and roof
-            const glass = (f0, f1, w0, w1) => cv.fill([[cx - w0 * hw, Y(f0)], [cx + w0 * hw, Y(f0)], [cx + w1 * hw, Y(f1)], [cx - w1 * hw, Y(f1)]], withAlpha(t.bg, 0.85));
-            glass(0.285, 0.375, 0.80, 0.86);                                   // windscreen
-            glass(0.835, 0.905, 0.80, 0.70);                                   // rear window
-            cv.strokeRoundRect(cx - 0.78 * hw, Y(0.40), 1.56 * hw, 0.42 * len, 14, 2, withAlpha(t.dim, 0.55));   // roof
-            // mirrors
-            cv.roundRect(cx - hw - 20 * s * 1.6, Y(0.30), 20 * s * 1.6, 70 * s * 1.6, 4, withAlpha(t.dim, 0.9));
-            cv.roundRect(cx + hw, Y(0.30), 20 * s * 1.6, 70 * s * 1.6, 4, withAlpha(t.dim, 0.9));
-            return { fAxle, rAxle, hw, s };
-        }
-
-        function drawCar(cv, t, a) {
-            G.panel(cv, t, 24, 44, 520, 468, null);
-            const cx = 284, top = 78, len = 372;
-            const g = carShape(cv, t, cx, top, len, a);
-            const maxW = 270;                                                  // a bar across the axle: its length is the axle's share
-            const col = (v, c) => (isNum(v) ? c : withAlpha(t.tick, 0.5));
-            const fp = isNum(a.rearPct) ? 100 - a.rearPct : null, rp = a.rearPct;
-            // the shaft between the axles, thicker the more torque goes through
-            const shaft = isNum(a.frontNm) || isNum(a.rearNm) ? 4 + Math.min(10, ((a.frontNm || 0) + (a.rearNm || 0)) / 250) : 4;
-            cv.line(cx, g.fAxle, cx, g.rAxle, shaft, withAlpha(t.dim, 0.8));
-            const bar = (y, v, c) => {
-                cv.line(cx - maxW / 2, y, cx + maxW / 2, y, 3, withAlpha(t.tick, 0.35));
-                if (isNum(v)) { const w = Math.max(6, maxW * v / 100); cv.roundRect(cx - w / 2, y - 11, w, 22, 11, c); }
-            };
-            bar(g.fAxle, fp, col(fp, t.accent));
-            bar(g.rAxle, rp, col(rp, t.accent2));
-            cv.text('FRONT', 48, g.fAxle - 22, 22, t.dim, { font: 'bold', spacing: 2 });
-            cv.text('REAR', 48, g.rAxle - 22, 22, t.dim, { font: 'bold', spacing: 2 });
-            cv.text(isNum(fp) ? Math.round(fp) + '%' : '--', 520, g.fAxle - 22, 40, isNum(fp) ? t.accent : t.dim, { font: 'num', align: 'right' });
-            cv.text(isNum(rp) ? Math.round(rp) + '%' : '--', 520, g.rAxle - 22, 40, isNum(rp) ? t.accent2 : t.dim, { font: 'num', align: 'right' });
-            cv.text((a.mode ? 'xDrive: ' + a.mode + '  ·  ' : '') + (a.from ? 'from ' + a.from : 'no split data yet'), 284, 484, 20, t.dim, { align: 'center' });
-            if (!a.from && !car.data().demo) {
-                const why = rd && cfg.front.length ? ((rd.raws[rd.key(cfg.front[0])] || {}).why || 'no answer yet') : 'not available';
-                cv.text('transfer case: ' + why + '  ·  car split: ' + (live.splitRawN ? 'last ' + live.splitRawLast : 'not sent'), 284, 508, 16, t.dim, { align: 'center' });
-            }
-        }
-
-        function axleBlock(cv, t, y, label, color, nm, kw, peakNm, peakKw) {
-            cv.text(label, 592, y + 26, 22, t.dim, { font: 'bold', spacing: 2 });
-            const [pv, pu] = powerText(kw);
-            const nmTxt = isNum(nm) ? String(Math.round(nm)) : '--';
-            const w1 = cv.text(nmTxt, 592, y + 96, 80, isNum(nm) ? t.text : t.dim, { font: 'num' });
-            cv.text('Nm', 600 + w1, y + 96, 28, t.dim);
-            const w2 = cv.text(pv, 592, y + 160, 56, isNum(kw) ? color : t.dim, { font: 'num' });
-            cv.text(pu, 600 + w2, y + 160, 28, t.dim);
-            if (unit() === 'both' && isNum(kw)) cv.text(Math.round(kw * KW_HP) + ' HP', 600 + w2 + 90, y + 160, 28, t.dim);
-            cv.text('peak ' + (peakNm > 0 ? Math.round(peakNm) + ' Nm' : '--') + (peakKw > 0 ? '   ' + powerText(peakKw).join(' ') : ''), 592, y + 190, 20, t.dim, { font: 'bold' });
-        }
-
-        function drawAxles(cv, t, a) {
-            G.panel(cv, t, 568, 44, 508, 468, 'Axles');
-            axleBlock(cv, t, 88, 'FRONT AXLE', t.accent, a.frontNm, a.frontKw, P.fNm, P.fKw);
-            cv.fillRect(592, 298, 460, 1, withAlpha(t.tick, 0.4));
-            axleBlock(cv, t, 306, 'REAR AXLE', t.accent2, a.rearNm, a.rearKw, P.rNm, P.rKw);
-        }
-
-        function drawTrace(cv, t) {
-            G.panel(cv, t, 1100, 44, 476, 468, 'Split, last 2 minutes');
-            const now = Date.now();
-            const rear = trace.map(([ts, v]) => [-(now - ts) / 1000, v]);
-            const front = trace.map(([ts, v]) => [-(now - ts) / 1000, 100 - v]);
-            G.chart(cv, t, 1116, 96, 444, 300, {
-                xMin: -TRACE_S, xMax: 0, xStep: 30, xFmt: (v) => (v === 0 ? 'now' : Math.round(v) + 's'),
-                yMin: 0, yMax: 100, yStep: 25, yFmt: (v) => v + '%',
-                series: [{ pts: front, color: 'accent', width: 3 }, { pts: rear, color: 'accent2', width: 3 }],
-                empty: 'waiting for split data',
-            });
-            cv.text('FRONT', 1132, 424, 20, t.accent, { font: 'bold', spacing: 1.5 });
-            cv.text('REAR', 1262, 424, 20, t.accent2, { font: 'bold', spacing: 1.5 });
-            const mins = Math.floor((now - P.since) / 60000);
-            cv.text('peaks since reset: ' + mins + ' min', 1132, 460, 20, t.dim);
-            cv.text('Nm and power are estimates from engine torque.', 1132, 488, 18, t.dim);
-        }
-
         async function render() {
             lastFrame = Date.now();
             const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), a = view(lastFrame);
-            drawCar(cv, t, a); drawAxles(cv, t, a); drawTrace(cv, t);
+            const status = (a.mode ? 'xDrive: ' + a.mode + '  \u00b7  ' : '') + (a.from ? 'from ' + a.from : 'no split data yet');
+            let note = '';
+            if (!a.from && !car.data().demo) {
+                const why = rd && cfg.front.length ? ((rd.raws[rd.key(cfg.front[0])] || {}).why || 'no answer yet') : 'not available';
+                note = 'transfer case: ' + why + '  \u00b7  car split: ' + (live.splitRawN ? 'last ' + live.splitRawLast : 'not sent');
+            }
+            drawScreen(cv, t, { a, P, unit: settings.get('powerUnit'), since: new Date(P.since), status, note }, W);
             G.frame(cv, t, ['xDrive'], 0, [car.data().demo && { text: 'DEMO' }]);
             await ui.image('MAIN_GFX', cv);
         }
 
-        const reset = () => { newPeaks(); trace = []; return render(); };
+        const reset = () => { newDrive(Date.now()); return render(); };
         ui.onClick('BTN_ACTION', reset);
         ctx.loop('MAIN', 10, render);
         render().then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
