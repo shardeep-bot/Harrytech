@@ -99,13 +99,16 @@ mgu.run({
             const q = !d.demo && live.lmvQual !== null && now - live.lmvQualAt < 6000 ? live.lmvQual : null;
             const mode = q === 0x20 || q === 0x21 ? 'AWD' : q === 0xe8 ? 'RWD (front clutch open)' : q !== null ? 'state 0x' + q.toString(16) : d.demo ? 'AWD' : '';
             const out = { rearPct: null, frontNm: null, rearNm: null, frontKw: null, rearKw: null, from: '', mode };
-            if (lmv !== null && total !== null && total > 50) {
+            // the plug-in hybrid's electric motor is not in the engine torque: with the engine off (or the front axle asking for more than the
+            // estimated total) the total is too small and the split would read 100 % front. Then only the transfer case's front torque is shown.
+            const totalOk = total !== null && total > 50 && isNum(rpm) && rpm > 400 && (lmv === null || lmv <= total * 1.05);
+            if (lmv !== null && totalOk) {
                 const front = Math.max(0, Math.min(total, lmv));
                 out.frontNm = front; out.rearNm = total - front; out.rearPct = out.rearNm / total * 100;
                 out.from = 'transfer case + engine torque';
             } else if (split !== null) {
                 out.rearPct = split;
-                if (total !== null) { out.frontNm = total * (100 - split) / 100; out.rearNm = total * split / 100; }
+                if (totalOk) { out.frontNm = total * (100 - split) / 100; out.rearNm = total * split / 100; }
                 out.from = d.demo ? 'demo' : 'the car\'s own split';
             } else if (lmv !== null) {
                 out.frontNm = Math.max(0, lmv); out.from = 'transfer case (front only)';
