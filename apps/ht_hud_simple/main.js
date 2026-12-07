@@ -59,7 +59,7 @@ function startHud(ctx) {
         try { slip = new WheelSlip({ log }); } catch (e) { log.info('wheel slip off: ' + (e && e.message || e)); }
         const extra = {
             'de.bmw.powertrain.Powertrain': {
-                ActualValueRPMWheel: (v) => { if (slip && settings.get('showSlip') !== false) slip.feed(v); },
+                ActualValueRPMWheel: (v) => { if (slip) slip.feed(v); },
             },
             'de.bmw.chassis.SteeringAngle': {
                 ActualSteeringAngleDriver: (v) => {          // steering wheel angle (scaling assumed, 0.04395 deg per bit, signed 16 bit): only widens the bend allowance
@@ -173,7 +173,7 @@ function startHud(ctx) {
             out.warm = ws.state; out.warmLate = ws.late;
             out.misfire = misfire ? misfire.alert(now) : null;
             { const ra = rear && !d.demo && settings.get('showRearSteer') !== false ? rear.angle() : null; out.rearDeg = ra && ra.valid === 1 ? ra.deg : null; }
-            out.slip = slip && !d.demo && settings.get('showSlip') !== false ? slip.update(d.speed, now) : null;
+            out.slip = slip && !d.demo && settings.get('showSlip') === true ? slip.update(d.speed, now) : null;
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras

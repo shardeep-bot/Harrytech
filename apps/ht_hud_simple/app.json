@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
   "description": "Head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, E for the engine / electric drive, warm-up, hybrid battery, 12 V, turn-by-turn directions and a misfire alert",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -295,9 +295,9 @@
     },
     {
       "key": "showSlip",
-      "label": "Wheel slip alert (10 s, which wheels)",
+      "label": "Wheel slip alert (10 s, which wheels) - experimental, off until the wheel speeds are decoded",
       "type": "bool",
-      "default": true
+      "default": false
     },
     {
       "key": "showRearSteer",
