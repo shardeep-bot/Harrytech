@@ -104,15 +104,15 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax) {
     if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx + 31, cy + 14, 13, WHITE, { align: 'left', font: 'bold', literal: true });
 }
 
-/** The two thin bands on top, in the left half: regen (green) above, electric drive below, from the cluster's eDRIVE needle; both fill from the left. */
+/** The thin strip on top, in the left half: regen (green) left of its middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
 function strip(cv, d) {
-    const x0 = 14, w = 7.4, step = 9.3, n = 28;
+    const c0 = 142, w = 7.5, step = 9.2, n = 14;
     const rg = isNum(d.evRegen) ? Math.round(d.evRegen / 100 * n) : 0, dr = isNum(d.evDrive) ? Math.round(d.evDrive / 100 * n) : 0;
-    const box = (x, y, lit, col) => {
-        const q = [[x, y], [x + w, y], [x + w, y + 6], [x, y + 6]];
+    const box = (x0, lit, col) => {
+        const q = [[x0, 3], [x0 + w, 3], [x0 + w, 9], [x0, 9]];
         if (lit) cv.quad(q, col); else cv.stroke(q.concat([q[0]]), 1.4, withAlpha(col, 0.5));
     };
-    for (let i = 0; i < n; i++) { box(x0 + i * step, 3, i < rg, GREEN); box(x0 + i * step, 12, i < dr, CELL); }
+    for (let i = 0; i < n; i++) { box(c0 - 5 - (i + 1) * step, i < rg, GREEN); box(c0 + 5 + i * step, i < dr, CELL); }
 }
 
 /** The slip alert: replaces the picture for a few seconds. A top view of the car with each wheel's speed; the wheels that differ in red. */
