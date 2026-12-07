@@ -2,7 +2,7 @@
   "id": "ht_eta",
   "title": "HT ETA Test",
   "description": "Test only: shows the arrival time, time left and distance that the car's guidance reports while a route runs (Apple Maps on CarPlay, or BMW navigation). Read-only; draws nothing on the HUD.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "vendor": "custom",
   "loggingId": "OAH7",
   "iconGlyph": "gauge",

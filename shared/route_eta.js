@@ -34,8 +34,8 @@ function decode(d) {
     const arrival = h !== null && m !== null && !date.invalid && !t.invalid && h < 24 && m < 60 ? { h: h, m: m } : null;
     const travel = num(d.travelTime), sec = travel !== null && travel !== NONE && travel > 0 && travel < 7 * 86400 ? travel : null;
     const fd = d.formattedDistance || {}, raw = num(fd.rawDistance), f = UNIT_M[enumName(fd.unit)];
-    // rawDistance is in the shown unit (the car's 12.4 mi = 12.4)
-    const km = raw !== null && raw > 0 && raw !== NONE && f ? raw * f / 1000 : null;
+    // rawDistance is in metres whatever the shown unit (2026-12-07, Apple Maps on CarPlay: 119973 for a 120 km route)
+    const km = raw !== null && raw > 0 && raw !== NONE ? raw / 1000 : null;
     if ((raw === 0 || fd.distance === '0') && !sec) return null;      // a finished route the phone has not cleared yet
     return arrival || sec || km ? { arrival: arrival, sec: sec, km: km } : null;
 }
@@ -98,17 +98,16 @@ function start(ctx, log) {
             try {
                 const r = pick();
                 if (!r) return null;
-                // the payload's hour is UTC until the phone sends its time zone (Maps on cluster's notes): with a time left, the
-                // arrival is the clock plus it
-                let arrival = r.arrival;
-                if (r.sec !== null) { const t = new Date(Date.now() + r.sec * 1000); arrival = { h: t.getHours(), m: t.getMinutes() }; }
+                // the car's own arrival hour as sent: with Apple Maps on CarPlay it is the local time (2026-12-07: 23:35 = BMW's flag
+                // time = 22:21 + 74 min) while the app's own Date is UTC (21:21), so Date plus the time left would be an hour off
+                const arrival = r.arrival;
                 return { src: r.src, arrival: arrival, payload: r.arrival, min: r.sec !== null ? Math.round(r.sec / 60) : null, km: r.km, age: r.age };
             } catch (e) { return null; }
         },
         info() {
             try {
                 const r = pick(), g = r ? this.get() : null, hm = (x) => (x ? ('0' + x.h).slice(-2) + ':' + ('0' + x.m).slice(-2) : '--'), c = new Date();
-                if (r) return 'arrival (' + r.src + '): ' + hm(g && g.arrival) + ' (car sent ' + hm(r.arrival) + ', clock ' + hm({ h: c.getHours(), m: c.getMinutes() }) + ')  left ' + (r.sec !== null ? Math.round(r.sec / 60) + ' min' : '--') + '  ' + (r.km !== null ? r.km.toFixed(1) + ' km' : '--');
+                if (r) return 'arrival (' + r.src + '): ' + hm(g && g.arrival) + ' (app clock ' + hm({ h: c.getHours(), m: c.getMinutes() }) + ' is UTC)  left ' + (r.sec !== null ? Math.round(r.sec / 60) + ' min' : '--') + '  ' + (r.km !== null ? r.km.toFixed(1) + ' km' : '--');
                 const seen = Object.keys(vals).filter((k) => fresh(k));
                 return 'arrival: none from the car' + (seen.length ? ' (got ' + seen.map((k) => k.split('.')[1]).join(', ') + ' without a time)' : ' (nothing sent)');
             } catch (e) { return 'arrival: error'; }

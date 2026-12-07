@@ -24,7 +24,7 @@ mgu.run({
             if (g) {
                 c.text('Arrival ' + hm(g.arrival), 40, 230, 72, t.text, { font: 'bold', literal: true });
                 c.text((g.min !== null ? g.min + ' min left' : 'time left: --') + '    ' + (g.km !== null ? g.km.toFixed(1) + ' km left' : 'distance: --'), 40, 310, 44, t.text, { literal: true });
-                c.text('from ' + g.src + ', ' + Math.round(g.age / 1000) + ' s old; the car sent ' + hm(g.payload), 40, 360, 26, t.dim, { literal: true });
+                c.text('from ' + g.src + ', ' + Math.round(g.age / 1000) + ' s old', 40, 360, 26, t.dim, { literal: true });
             } else {
                 c.text('No trip figures from the car yet.', 40, 230, 48, t.text, { font: 'bold', literal: true });
                 c.text('Start guidance (Apple Maps on CarPlay, or BMW navigation).', 40, 290, 28, t.dim, { literal: true });
