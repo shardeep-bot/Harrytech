@@ -21,6 +21,7 @@ const { Battery12 } = require('./battery12');
 const { Gearbox } = require('./gearbox_oil');
 const { Misfire } = require('./misfire');
 const { WheelSlip } = require('./slip');
+const { UnitScan } = require('./unit_scan');
 const Nav = require('./nav');
 const NavPic = require('./hud_nav');
 
@@ -101,6 +102,7 @@ function startHud(ctx) {
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
+        try { new UnitScan(ctx, log, () => clientVisible() && !isDemo() && settings.get('scanUnits') === true).start(); } catch (e) { log.info('unit scan off: ' + (e && e.message || e)); }
         try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
         try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
             const { ReadOnlyDiag } = require('./kit/readonly-diag');
