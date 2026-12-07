@@ -1,6 +1,6 @@
 'use strict';
 /**
- * HT HUD Simple - an M-style head-up display for the X5: the thin angled bar is the revs, the two round dials are torque and power (against
+ * HT HUD Pro - an M-style head-up display for the X5: the thin angled bar is the revs, the two round dials are torque and power (against
  * the dyno peaks in app.json, each held at its peak for 5 s), a thin regen / drive strip on top, the gear, and small
  * warm-up, drive source (engine / electric / hybrid), high-voltage battery (% and kWh) and 12 V readouts, and the turn-by-turn
  * directions in their own small layer at the bottom right (nav.js, hud_nav.js: Redline's, MIT). Nothing is drawn behind it (clear glass stays clear).
@@ -297,7 +297,7 @@ mgu.run({
         label();
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(1600, 520).clear(t.bg);
-            c.text('HT HUD Simple', 40, 70, 44, t.text, { font: 'bold', literal: true });
+            c.text('HT HUD Pro', 40, 70, 44, t.text, { font: 'bold', literal: true });
             c.text(status(), 40, 120, 26, t.dim, { literal: true });
             c.fillRect(40, 150, IW * 1.6 + 40, IH * 1.6 + 40, '#000000');
             Draw.drawHud(shifted(c, 60, 170, 1.6), frameData(), drawOpts());

@@ -57,7 +57,7 @@ stays clear.
 Not yet tried on a car. Build needs your own oap-sdk (see the kit notes); `python3 kit/tools/build.py --preview-only harry_hud`
 then `node kit/tools/preview.js dist/harry_hud` runs it on a PC with demo data.
 
-## HT HUD Simple (apps/ht_hud_simple)
+## HT HUD Pro (apps/ht_hud_simple)
 
 A second, simpler head-up display next to HT HUD. A thin angled bar shows the revs; two round dials (picture 560 x 196) show torque and power
 (against the dyno peaks in `config.engine`, 870 Nm / 391.5 kW, each figure held at its peak for 5 s with an amber tick, then

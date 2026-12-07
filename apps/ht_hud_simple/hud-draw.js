@@ -1,6 +1,6 @@
 'use strict';
 /**
- * hud-draw.js - HT HUD Simple's picture: a thin angled rev bar, two round dials (torque and power, each with its figure held at
+ * hud-draw.js - HT HUD Pro's picture: a thin angled rev bar, two round dials (torque and power, each with its figure held at
  * the peak for 5 s), a thin regen / drive strip on top, the gear and programme, warm-up, drive source, hybrid battery and 12 V.
  *
  * Nothing is filled behind it: every pixel the picture does not draw stays transparent (clear glass).
