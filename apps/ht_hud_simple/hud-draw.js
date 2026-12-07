@@ -153,7 +153,7 @@ function drawHud(cv, d, o) {
     if (show.eta !== false && d.eta) {
         const e = d.eta, w = e.est ? '~' : '', parts = [];
         if (e.arrive) parts.push('ARR ' + w + e.arrive);
-        if (isNum(e.min)) parts.push(w + e.min + ' min');
+        if (isNum(e.min)) parts.push(w + (e.min >= 60 ? Math.floor(e.min / 60) + ' h ' + (e.min % 60) + ' min' : e.min + ' min'));
         if (e.km !== undefined) parts.push(e.km + ' km');
         if (parts.length) cv.text(parts.join('  '), 508, T, 14, WHITE, { align: 'right', font: 'bold', literal: true });
     }
