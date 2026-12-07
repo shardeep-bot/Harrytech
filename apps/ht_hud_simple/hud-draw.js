@@ -33,11 +33,11 @@ function useTheme(name) {
     RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
 }
 useTheme('classic');
-const SCALE_MAX = 8000, CELLS = 24, RED_FROM = 0.85;
+const SCALE_MAX = 8000, CELLS = 46, RED_FROM = 0.85;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
 // the rev bar: climbs from the bottom left, then runs flat to the right (picture pixels)
-const RAIL = [[14, 128], [66, 76], [88, 56], [112, 50], [224, 50]];
+const RAIL = [[14, 112], [52, 66], [68, 54], [88, 50], [546, 50]];
 const SEG = [];
 let TOTAL = 0;
 for (let i = 0; i + 1 < RAIL.length; i++) { const l = Math.hypot(RAIL[i + 1][0] - RAIL[i][0], RAIL[i + 1][1] - RAIL[i][1]); SEG.push(l); TOTAL += l; }
@@ -81,32 +81,31 @@ function revBar(cv, d, o) {
     }
     [2, 4, 6, 8].forEach((v) => {
         const p = at(v * 1000 / SCALE_MAX);
-        cv.text(String(v), Math.min(222, p.x), p.y + 20, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+        cv.text(String(v), Math.min(IW - 8, p.x), p.y + 20, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     });
 }
 
-/** A small round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick.
- *  The value is inside the ring, the title and the highest of this drive beside it. */
+/** A round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick. */
 function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax) {
-    const N = 30, r0 = 22, r1 = 27.5, live = isNum(pct) ? pct / 100 : 0, pk = isNum(held) ? held / 100 : live;
+    const N = 30, r0 = 37, r1 = 46, live = isNum(pct) ? pct / 100 : 0, pk = isNum(held) ? held / 100 : live;
     const hold = pk > live + 0.01, holdTick = Math.min(N - 1, Math.floor(pk * N));
     for (let k = 0; k < N; k++) {
         const m = (k + 0.5) / N, a = (135 + 270 * m) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-        const on = m <= live || (hold && k === holdTick), half = on ? 1.1 : 0.6;
+        const on = m <= live || (hold && k === holdTick), half = on ? 1.4 : 0.8;
         const q = [[cx + r0 * c - s * half, cy + r0 * s + c * half], [cx + r1 * c - s * half, cy + r1 * s + c * half],
             [cx + r1 * c + s * half, cy + r1 * s - c * half], [cx + r0 * c + s * half, cy + r0 * s - c * half]];
         const col = hold && k === holdTick ? HOLD : m >= RED_FROM ? RED : CELL;
         cv.quad(q, on ? col : withAlpha(col, 0.4));
     }
-    cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 5, 21, WHITE, { align: 'center', font: 'num', literal: true });
-    cv.text(unit, cx, cy + 17, 10, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
-    cv.text(title, cx + 31, cy - 1, 13, WHITE, { align: 'left', font: 'bold', literal: true });
-    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx + 31, cy + 14, 13, WHITE, { align: 'left', font: 'bold', literal: true });
+    cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 10, 34, WHITE, { align: 'center', font: 'num', literal: true });
+    cv.text(unit, cx, cy + 32, 15, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
+    cv.text(title, cx, cy + 53, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 70, 14, WHITE, { align: 'center', font: 'bold', literal: true });
 }
 
-/** The thin strip on top, in the left half: regen (green) left of its middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
+/** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
 function strip(cv, d) {
-    const c0 = 119, w = 7.5, step = 9.2, n = 11;
+    const c0 = 280, w = 7.5, step = 9.2, n = 28;
     const rg = isNum(d.evRegen) ? Math.round(d.evRegen / 100 * n) : 0, dr = isNum(d.evDrive) ? Math.round(d.evDrive / 100 * n) : 0;
     const box = (x0, lit, col) => {
         const q = [[x0, 3], [x0 + w, 3], [x0 + w, 9], [x0, 9]];
@@ -146,16 +145,16 @@ function drawHud(cv, d, o) {
     if (show.rpm !== false) revBar(cv, d, o);
     // the top row: warm-up left, the hybrid battery and 12 V in the middle, what drives the car right
     const T = 31, B = { align: 'left', font: 'bold', literal: true };
-    if (show.warm !== false && d.warm) cv.text(d.warm, 14, T, 13, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, B);
-    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? ' ' + d.kwh.toFixed(1) + ' kWh' : ''), 58, T, 13, WHITE, B);
-    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 172, T, 13, WHITE, B);
+    if (show.warm !== false && d.warm) cv.text(d.warm, 14, T, 16, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, B);
+    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 140, T, 16, WHITE, B);
+    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 360, T, 16, WHITE, B);
     if (show.source !== false && d.src) {
         // what drives the car, one letter: E in red = the engine, E in green = the electric motor, both = two letters.
         // The all-white theme has no colour for it: E (engine), EV (electric), E EV (both)
         const R = { align: 'right', font: 'bold', literal: true };
-        if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 346, T, 13, WHITE, R);
-        else if (d.src === 'HYBRID') { cv.text('E', 346, T, 13, '#3DFF93', R); cv.text('E', 332, T, 13, '#FF3B2F', R); }
-        else cv.text('E', 346, T, 13, d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93', R);
+        if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 546, T, 16, WHITE, R);
+        else if (d.src === 'HYBRID') { cv.text('E', 546, T, 16, '#3DFF93', R); cv.text('E', 530, T, 16, '#FF3B2F', R); }
+        else cv.text('E', 546, T, 16, d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93', R);
     }
     // while it is not warm: each part still behind its warm temperature, in the black space between the gear and the dials
     if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
@@ -169,15 +168,8 @@ function drawHud(cv, d, o) {
     if (show.gear !== false) cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
     if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 174], [14 + i * 22 + 20, 174], [14 + i * 22 + 20, 180], [14 + i * 22, 180]], c));
     // the two dials: torque and power, with the highest of this drive under each
-    if (show.torque !== false) dial(cv, 262, 72, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
-    if (show.power !== false) dial(cv, 262, 132, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
-    // the route: arrival time, minutes left and km left, top right (drawn when the car says them)
-    if (show.eta !== false && d.eta) {
-        const R2 = { align: 'right', font: 'bold', literal: true };
-        if (d.eta.arrive) cv.text('ARR ' + (d.eta.est ? '~' : '') + d.eta.arrive, 550, 28, 18, WHITE, R2);
-        if (isNum(d.eta.min)) cv.text((d.eta.est ? '~' : '') + d.eta.min + ' min', 550, 50, 18, WHITE, R2);
-        if (isNum(d.eta.km)) cv.text(d.eta.km + ' km', 550, 70, 15, WHITE, R2);
-    }
+    if (show.torque !== false) dial(cv, 395, 120, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
+    if (show.power !== false) dial(cv, 495, 120, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
     // the rear axle's steering angle (Integral Active Steering), small, under the three stripes at the left
     if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 14, 193, 15, WHITE, { align: 'left', font: 'bold', literal: true });
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme

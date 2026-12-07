@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
   "description": "Head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, E for the engine / electric drive, warm-up, hybrid battery, 12 V, turn-by-turn directions and a misfire alert",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -294,12 +294,6 @@
     {
       "key": "showMisfire",
       "label": "Misfire alert",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "showEta",
-      "label": "Route: km left, minutes left and arrival time (top right)",
       "type": "bool",
       "default": true
     },

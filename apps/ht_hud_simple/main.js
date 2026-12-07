@@ -227,7 +227,7 @@ function startHud(ctx) {
         const on = (k) => settings.get(k) !== false;
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
-            show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'),
+            show: { rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'),
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
@@ -247,7 +247,7 @@ function startHud(ctx) {
         const navMode = () => { const m = settings.get('navDirections'); return m === 'off' || m === 'near' ? m : 'route'; };
         const navPlace = () => {
             const r = placeOf(), k = r.w / IW, w = Math.round(NavPic.NW * k), h = Math.round(NavPic.NH * k);
-            return { x: r.x + r.w - w, y: clamp(r.y + r.h - h, 0, SCENE.h - h), w, h };
+            return { x: r.x + r.w - w, y: clamp(r.y + r.h + 4, 0, SCENE.h - h), w, h };
         };
         let cr = null, layer = 0, shown = '', target = null, first = true, lastKey = '', timer = null;
         const cv = new Canvas(IW, IH);
