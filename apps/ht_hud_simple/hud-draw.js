@@ -10,7 +10,7 @@
  *   drawHud(cv, d, o)     cv: a Canvas IW x IH cleared to transparent (or a shifted() target: line, quad, stroke, text)
  *   d = { rpm, gear, stage, program ('D' | 'S' | 'M'), torqueNm, torquePct, torqueMax (held peak, %), driveNm (highest of the drive),
  *         hp, powerPct, powerMax, driveHp, evDrive, evRegen (0..100, the cluster's eDRIVE needle), src ('ENGINE' | 'ELECTRIC' | 'HYBRID' | ''),
- *         warm ('WARM' | 'WARMING' | 'COLD' | ''), soc (%), kwh, volts12 }
+ *         warm ('WARM' | 'WARMING' | 'COLD' | ''), warmLate ([{ name, v (C), cold }]: the parts still behind their warm temperature), soc (%), kwh, volts12 }
  *   o = { redline, show: { strip, warm, battery, volts, source } }
  */
 const { withAlpha } = require('./kit/canvas');
@@ -110,6 +110,14 @@ function drawHud(cv, d, o) {
     if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 140, T, 16, WHITE, B);
     if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 360, T, 16, WHITE, B);
     if (show.source !== false && d.src) cv.text(d.src, 546, T, 16, WHITE, { align: 'right', font: 'bold', literal: true });
+    // while it is not warm: each part still behind its warm temperature, in the black space between the gear and the dials
+    if (show.warm !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
+        d.warmLate.slice(0, 3).forEach((x, i) => {
+            const col = x.cold ? BLUE : AMBER, y = 104 + i * 30;
+            cv.text(x.name, 120, y, 18, WHITE, { align: 'left', font: 'bold', literal: true });
+            cv.text(Math.round(x.v) + '\u00B0C', 290, y, 22, col, { align: 'right', font: 'bold', literal: true });
+        });
+    }
     // the gear, big, at the foot of the bar
     cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
     // the two dials: torque and power, with the highest of this drive under each

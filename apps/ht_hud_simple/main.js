@@ -113,12 +113,12 @@ mgu.run({
         /** WARM once oil, coolant and gearbox oil are all warm (80 / 80 / 60 C); COLD while one is far under (60 / 60 / 40); else WARMING. */
         const warmState = (d) => {
             const g = !d.demo && gearbox ? gearbox.temp() : null, it = [];
-            if (isN(d.oil)) it.push([d.oil, 80, 60]);
-            if (isN(d.coolant)) it.push([d.coolant, 80, 60]);
-            if (isN(g)) it.push([g, 60, 40]);
-            if (!it.length) return '';
-            const late = it.filter((x) => x[0] < x[1]);
-            return !late.length ? 'WARM' : late.some((x) => x[0] < x[2]) ? 'COLD' : 'WARMING';
+            if (isN(d.oil)) it.push([d.oil, 80, 60, 'OIL']);
+            if (isN(d.coolant)) it.push([d.coolant, 80, 60, 'COOLANT']);
+            if (isN(g)) it.push([g, 60, 40, 'GEARBOX']);
+            if (!it.length) return { state: '', late: [] };
+            const late = it.filter((x) => x[0] < x[1]).map((x) => ({ name: x[3], v: x[0], cold: x[0] < x[2] }));
+            return { state: !late.length ? 'WARM' : late.some((x) => x.cold) ? 'COLD' : 'WARMING', late };
         };
 
         /** What the picture shows now (live values, or the demo drive's). */
@@ -144,12 +144,13 @@ mgu.run({
             out.soc = soc; out.kwh = soc !== null ? soc / 100 * usableKwh : null;
             if (live.evAt && now - live.evAt < 30000) { out.evDrive = live.evDrive; out.evRegen = live.evRegen; }
             out.volts12 = battery12 ? battery12.volts() : null;
-            out.warm = warmState(d);
+            const ws = warmState(d);
+            out.warm = ws.state; out.warmLate = ws.late;
             const engineOn = isN(d.rpm) && d.rpm >= 400, elec = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elec ? 'HYBRID' : 'ENGINE') : (elec || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
                 const ph = (now % 8000) / 8000;
-                out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.program = 'S';
+                out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.warmLate = []; out.program = 'S';
                 out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
             }
             return out;
@@ -241,7 +242,7 @@ mgu.run({
         };
 
         const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.warm, Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
