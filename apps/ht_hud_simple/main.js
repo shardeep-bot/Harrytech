@@ -377,7 +377,7 @@ function startHud(ctx) {
                 return 'route (' + r.src + '): ' + r.items.slice(0, 3).map((i) => i.k.replace('Maneuver', '') + ' dist ' + i.dtd + ' time ' + i.tt + ' delay ' + i.ttd).join(' | ') + (r.final !== null ? '  final ' + r.final : '');
             } catch (e) { return 'route numbers: error'; }
         };
-        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
+        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
         return { mode, status, frameData, drawOpts, car, diag };
 }
 
@@ -405,6 +405,7 @@ mgu.run({
             c.text(g.wheels, 1020, 112, 17, t.text, { literal: true });
             if (g.rear) c.text(g.rear, 1020, 76, 20, t.text, { font: 'bold', literal: true });
             c.text(g.route, 1020, 148, 17, t.text, { literal: true });
+            c.text(g.car, 1020, 184, 17, t.text, { literal: true });
             const d = car.data();
             c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
