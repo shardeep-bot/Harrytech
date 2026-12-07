@@ -37,7 +37,8 @@
     "smart_temps.js",
     "hud_holiday.js",
     "garland.js",
-    "gearbox_oil.js"
+    "gearbox_oil.js",
+    "fastkw.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {

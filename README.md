@@ -84,9 +84,11 @@ signal (`shared/gearbox_oil.js`, copied from cauliflowermossgrape's Warm-Up, MIT
 does not tell it is left out of the check. The values come from the engine
 unit's torque estimate and the rpm, not from a dyno, so check them against a pull before you trust the percentages.
 
-**Battery bar under the gear (Torque & power layout):** a Tesla-style centre-zero bar, green regen to the left and white
-consumption to the right, in 10 % cells, driven by the cluster's own eDRIVE needle (`Efficiencytainment2.statusPowerRelativHybrid`,
-the way eDrive reads it). Under it the battery charge and the electric range. The range (and kW) come from **eDrive** (cauliflowermossgrape,
-default store) through its shared file `/tmp/mgu-edrive.json`; this app asks for it each second in `/tmp/mgu-edrive-wanted.json`, the
-hand-over Cluster functions uses. Without eDrive running only the charge shows (from the battery unit, `hvSoc`). The meter shader got a
-`reverse` option for the regen half.
+**Battery bar under the gear (Torque & power layout):** a centre-zero bar in kW, as eDrive draws its own: green regen to the left, white
+drive to the right (100 kW to the right end; to the left the battery's own charge limit, else 50 kW). The kW is eDrive's logic
+(cauliflowermossgrape/idrive7-apps, MIT; `shared/fastkw.js` copied unchanged): the cluster's eDRIVE needle
+(`Efficiencytainment2.statusPowerRelativHybrid`, many times a second) is fitted to the battery unit's own readings (UDS 22, read-only:
+pack voltage `DDB4` and current `DD69` from the battery unit 0x07, kW = -V x A / 1000, the charge / discharge limits `DD7D`), so the bar
+moves as fast as the needle and the number is real kW. Under the bar: `+64 KW` / `-22 KW`, and this drive's regen energy
+(`REGEN 1.23 KWH`, the kW added up while moving; a quiet 10 minutes starts a new drive). eDrive does not have to be installed or open.
+Without battery readings the needle's shares alone drive the bar, and with eDrive open its shared file is the last fallback.

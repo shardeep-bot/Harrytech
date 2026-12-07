@@ -265,6 +265,7 @@ const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client.js');
 const Layouts = require('./layouts');
 const { THEMES, M_STRIPE, LIGHTS, VERDICT, color } = require('./hud_themes');
 const { Gearbox } = require('./gearbox_oil');
+const { FastKw } = require('./fastkw');          // Harry: the battery's kW as fast as the eDRIVE needle (eDrive's logic, MIT)
 const ShiftScore = require('./shift_score');
 const visible = require('./visible');
 const sun = require('./sun');
@@ -382,6 +383,20 @@ const TZ_AUTO = -9999;           // the "timeZone" setting's Automatic: the head
 // Asked every HV_EVERY_MS only while a shown readout uses it; a car that doesn't answer is asked once a minute.
 // Not checked on a car by us (no hybrid here, Nov 10 2026).
 const HV_SOC = { ecu: 0x07, did: 'DDBC', bytes: 2, at: 0, factor: 0.1, offset: 0, min: 0, max: 100, timeoutMs: 1000 };
+// Harry: the battery's power as eDrive reads it (cauliflowermossgrape/idrive7-apps apps/edrive, MIT), all read-only UDS 22 from the battery
+// unit (SME, 0x07): pack voltage (the first is confirmed on the X5 45e), the current (negative = the battery gives power), and the
+// charge / discharge current limits. kW = -voltage x current / 1000.
+const HV_DIAG = { retryBaseMs: 150, pendingTimeoutMs: 1500, callTimeoutMs: 2000 };
+const HV_V = [
+    { ecu: 0x07, did: 'DDB4', bytes: 2, factor: 0.01, min: 150, max: 500, timeoutMs: 600, diagOpts: HV_DIAG },
+    { ecu: 0x07, did: 'DD68', bytes: 2, factor: 0.01, min: 150, max: 500, timeoutMs: 1000, diagOpts: HV_DIAG },
+    { ecu: 0x07, did: 'DD66', bytes: 2, factor: 0.01, min: 150, max: 500, timeoutMs: 1000, diagOpts: HV_DIAG },
+    { ecu: 0x07, did: 'DDEF', bytes: 2, factor: 1, min: 150, max: 500, timeoutMs: 1000, diagOpts: HV_DIAG },
+];
+const HV_I = { ecu: 0x07, did: 'DD69', bytes: 4, factor: 0.01, signed: true, min: -800, max: 800, timeoutMs: 600, diagOpts: HV_DIAG };
+const HV_LIM_CHARGE = { ecu: 0x07, did: 'DD7D', at: 0, bytes: 2, factor: 0.1, min: 0, max: 1000, timeoutMs: 1000, diagOpts: HV_DIAG };
+const HV_LIM_DISCHARGE = { ecu: 0x07, did: 'DD7D', at: 2, bytes: 2, factor: 0.1, min: 0, max: 1000, timeoutMs: 1000, diagOpts: HV_DIAG };
+const KW_SANE = 250, KW_GAUGE_OUT = 100, KW_GAUGE_IN = 50;
 // The fuel level as a % from the engine unit: standard OBD-II PID 2F ("fuel tank level input", A x 100 / 255), as
 // cauliflowermossgrape's Live Data lists it (apps/live_data/std.js, MIT). A % needs no tank size; the car's own fuel
 // signal is litres only. Whether BMW engine units answer it is not known yet (Nov 11 2026): without an answer the
@@ -554,6 +569,7 @@ class HudApp {
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
         this.evDrive = null; this.evRegen = null; this.evAt = 0;   // Harry: the eDRIVE needle, % of the electric drive / the recuperation (EFF_IF)
         this.edrive = null;              // Harry: eDrive's shared file { t, kw, soc, rangeKm, limitOut, limitIn } while it is fresh
+        this.fast = new FastKw(); this.kwRead = null; this.kwReadAt = 0; this.hvV = null; this.hvVAt = 0; this.kwLimit = null;   // Harry: eDrive's fast kW
         this.regenKwh = 0; this.regenT = 0;   // Harry: regen energy this drive
         this.needsEv = false;            // a shown widget uses the battery's power, charge or range
         this.needsWarm = false;          // Harry: a shown widget uses the warm-up state (the gearbox unit is only asked then)
@@ -859,7 +875,7 @@ class HudApp {
                 const n = find(v);
                 if (!n) return;
                 const dr = n.displayActualValuePowerRelativeDrivingElectric, rc = n.displayActualValuePowerRelativeRecuperation;
-                if (isNum(dr) && isNum(rc) && dr <= 254 && rc <= 254) { this.evDrive = dr; this.evRegen = rc; this.evAt = Date.now(); }
+                if (isNum(dr) && isNum(rc) && dr <= 254 && rc <= 254) { this.evDrive = dr; this.evRegen = rc; this.evAt = Date.now(); this.fast.needle(dr, rc, this.evAt); }
             },
         };
         this.car = new Car(this.ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], extra);
@@ -1009,20 +1025,16 @@ class HudApp {
         // Harry: eDrive (cauliflowermossgrape, in the default store) shares the battery's power (+ drive, - regen), charge and its learned
         // electric range in /tmp/mgu-edrive.json while another app asks for them in /tmp/mgu-edrive-wanted.json (renewed each second,
         // its documented hand-over, the one Cluster functions uses). Without eDrive nothing is there and the values stay empty.
-        let tick = 0;
         this.edriveTimer = setInterval(() => this._guard('edrive file', () => {
             if (!this.needsEv || this.car.data().demo) { this.edrive = null; return; }
-            if (tick++ % 2 === 0) {
-                try { require('fs').writeFileSync(EDRIVE_WANTED, JSON.stringify({ t: Date.now(), power: true, soc: true })); } catch (e) { /* no write: eDrive just sees no request */ }
-            }
             try {
                 const o = JSON.parse(require('fs').readFileSync(EDRIVE_FILE, 'utf8'));
                 this.edrive = o && isNum(o.t) && Date.now() - o.t < EDRIVE_FRESH_MS ? o : null;
                 // Harry: the energy regen gave back this drive (kWh), integrated from eDrive's kW while moving; a quiet 10 minutes starts a new drive
                 const nowT = Date.now(), dt = this.regenT ? (nowT - this.regenT) / 3600000 : 0;
                 if (this.regenT && nowT - this.regenT > 600000) this.regenKwh = 0;
-                else if (this.edrive && isNum(this.edrive.kw) && this.edrive.kw < 0 && dt > 0 && dt < 0.001 && (this.car.data().speed || 0) > 1) this.regenKwh += -this.edrive.kw * dt;
-                if (this.edrive) this.regenT = nowT;
+                else { const kw = this._kwNow(); if (isNum(kw) && kw < 0 && dt > 0 && dt < 0.001 && (this.car.data().speed || 0) > 1) this.regenKwh += -kw * dt; }
+                if (isNum(this._kwNow())) this.regenT = nowT;
             } catch (e) { this.edrive = null; }
         }), 500);
         if (this.waze) { this.waze.start(); this._wazeWant(); }
@@ -1082,7 +1094,7 @@ class HudApp {
         const dme = this.config.dme;
         const hasBoost = !!(dme && Array.isArray(dme.boost) && dme.boost.length);
         const hasIntake = !!(dme && Array.isArray(dme.intake) && dme.intake.length);
-        let rd = null, busy = false, baro = 101.3, baroAt = 0, intakeAsk = 0, hvAsk = 0, hvMiss = 0, fuelAsk = 0, fuelMiss = 0;
+        let rd = null, busy = false, powerAsk = 0, limAsk = 0, vAt = 0, baro = 101.3, baroAt = 0, intakeAsk = 0, hvAsk = 0, hvMiss = 0, fuelAsk = 0, fuelMiss = 0;
         try {
             // the kit's read-only link: anything but a read (22 / OBD 01) is refused before it leaves the head unit.
             // silentAfter Infinity: never skip a unit that stopped answering; the retry timers below pace that.
@@ -1098,9 +1110,29 @@ class HudApp {
             const wantIntake = hasIntake && this.needsIntake && now - intakeAsk >= 2000;   // a temperature: every 2 s is plenty
             const wantHv = this.needsHv && now - hvAsk >= (hvMiss >= 3 ? HV_RETRY_MS : HV_EVERY_MS);
             const wantFuel = this.needsFuel && now - fuelAsk >= (fuelMiss >= 3 ? FUEL_RETRY_MS : FUEL_EVERY_MS);
-            if (busy || this.car.data().demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel)) return;
+            const wantPower = this.needsEv && now - powerAsk >= 150;   // Harry: eDrive's power read, about as fast as the battery unit answers
+            if (busy || this.car.data().demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantPower)) return;
             busy = true;
             (async () => {
+                if (wantPower) {
+                    powerAsk = now;
+                    // the pack voltage moves little: every 5 s; one candidate per read, the next if it does not answer (eDrive's way)
+                    if (!isNum(this.hvV) || now - this.hvVAt > 5000) {
+                        const v = await rd.read(HV_V[vAt % HV_V.length]);
+                        if (isNum(v)) { this.hvV = v; this.hvVAt = Date.now(); } else vAt++;
+                    }
+                    const t1 = Date.now(), a = await rd.read(HV_I), t2 = Date.now();
+                    if (isNum(a) && isNum(this.hvV)) {
+                        const kw = -this.hvV * a / 1000;
+                        if (Math.abs(kw) <= KW_SANE) { this.kwRead = kw; this.kwReadAt = t2; this.fast.reading(kw, t2, (t1 + t2) / 2); }
+                    }
+                    // what the battery allows now (kW), every 10 s: the ends of the bar
+                    if (isNum(this.hvV) && t2 - limAsk > 10000) {
+                        limAsk = t2;
+                        const ci = await rd.read(HV_LIM_CHARGE), co = await rd.read(HV_LIM_DISCHARGE);
+                        if (isNum(ci) && isNum(co)) this.kwLimit = { in: ci * this.hvV / 1000, out: co * this.hvV / 1000 };
+                    }
+                }
                 if (wantFuel) {
                     fuelAsk = now;
                     const v = await rd.read(FUEL_OBD);
@@ -1135,7 +1167,16 @@ class HudApp {
                 const m = await rd.value('boost', dme.boost);
                 if (isNum(m)) { this.boostDme = (m - baro) / 100; this.boostDmeAt = Date.now(); }
             })().catch((e) => this.log.info('engine unit boost: ' + (e && e.message || e))).then(() => { busy = false; });
-        }), 400);
+        }), 250);
+    }
+
+    /** Harry: the battery's kW now (+ drive, - regen): eDrive's fast value (the needle, learned from the readings), else the last reading, else eDrive's file; null if none. */
+    _kwNow() {
+        const now = Date.now(), f = this.fast.now(now);
+        if (isNum(f)) return f;
+        if (this.kwReadAt && now - this.kwReadAt < 3000 && isNum(this.kwRead)) return this.kwRead;
+        const e = this.edrive;
+        return e && isNum(e.kw) ? e.kw : null;
     }
 
     stop() {
@@ -1781,12 +1822,15 @@ class HudApp {
         }
         if (name === 'rpm' && isNum(this.rpmF)) return this.rpmF;
         if (name === 'evDrive' || name === 'evRegen') {
-            // Harry: 0..100 % of the BMW eDRIVE needle (instant, as the cluster shows it); without a fresh needle, from eDrive's kW
-            const dem = this.car.data().demo;
-            if (dem) return name === 'evDrive' ? 38 : 0;
+            // Harry: the bar in kW as eDrive draws it: drive up to the gauge (100 kW), regen up to what the battery takes in (its limit, else 50 kW);
+            // without any kW, the cluster's eDRIVE needle shares
+            if (this.car.data().demo) return name === 'evDrive' ? 38 : 0;
+            const kw = this._kwNow(), lim = this.kwLimit;
+            if (isNum(kw)) {
+                const out = KW_GAUGE_OUT, inn = lim && lim.in >= 15 ? lim.in : KW_GAUGE_IN;
+                return Math.min(100, Math.max(0, name === 'evDrive' ? kw / out * 100 : -kw / inn * 100));
+            }
             if (isNum(this.evDrive) && Date.now() - this.evAt < NEEDLE_HOLD_MS) return name === 'evDrive' ? this.evDrive : this.evRegen;
-            const ed = this.edrive;
-            if (ed && isNum(ed.kw)) return name === 'evDrive' ? Math.min(100, Math.max(0, ed.kw) / (ed.limitOut || 100) * 100) : Math.min(100, Math.max(0, -ed.kw) / (ed.limitIn || 60) * 100);
             return null;
         }
         if (name === 'hvSoc') return isNum(this.hvSoc) && Date.now() - this.hvSocAt < HV_STALE_MS ? this.hvSoc : this.car.data().demo ? 64 : null;
@@ -1884,7 +1928,7 @@ class HudApp {
             case 'evKw': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0 ? '+' : e.kw < 0 ? '-' : '') + Math.abs(Math.round(e.kw)) : '--'; }
             case 'evSoc': { const e = this.edrive, v = e && isNum(e.soc) ? e.soc : this._raw('hvSoc'); return isNum(v) ? String(Math.round(v)) : '--'; }
             case 'evRange': { const e = this.edrive; return e && isNum(e.rangeKm) ? String(Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm)) : '--'; }
-            case 'evKwLine': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0.5 ? '+' : e.kw < -0.5 ? '-' : '') + Math.abs(Math.round(e.kw)) + ' KW' : ''; }
+            case 'evKwLine': { const k = this._kwNow(); return isNum(k) ? (k > 0.5 ? '+' : k < -0.5 ? '-' : '') + Math.abs(Math.round(k)) + ' KW' : ''; }
             case 'evRangeLine': return this.regenT ? 'REGEN ' + this.regenKwh.toFixed(this.regenKwh < 10 ? 2 : 1) + ' KWH' : '';
             case 'evLine': {       // "-22 KW  61%  38 KM": eDrive's kW (+ drive, - regen), the charge, the electric range; only what is known
                 const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc');
