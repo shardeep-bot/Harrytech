@@ -1,0 +1,209 @@
+{
+  "id": "ht_hud_simple",
+  "title": "HT HUD Simple",
+  "description": "Simple head-up display: torque as the angled M bar, power as a round dial (both held at their peak for 5 s), regen / drive strip, gear, warm-up, hybrid battery and 12 V",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAH6",
+  "iconGlyph": "gauge",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "idrive7-renderd": "2.1.15"
+  },
+  "signals": {
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "statusActualValueTorque2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "rs",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "VehicleCondition": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
+      "_optional": "plug-in hybrid battery charge (raw shape not confirmed) and the cluster's eDRIVE needle for the regen / drive strip",
+      "statusChargeOfBatteryHybrid": "rs",
+      "statusPowerRelativHybrid": "s"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "HT HUD Simple",
+      "buttons": [
+        [
+          "BTN_ACTION",
+          "HUD mode"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "hud",
+      "label": "HUD",
+      "type": "choice",
+      "default": "test",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "test",
+          "Test pattern"
+        ],
+        [
+          "on",
+          "On"
+        ]
+      ]
+    },
+    {
+      "key": "hudSize",
+      "label": "Size",
+      "type": "number",
+      "unit": "%",
+      "default": 100,
+      "steps": [
+        60,
+        70,
+        80,
+        90,
+        100,
+        110,
+        120,
+        140
+      ]
+    },
+    {
+      "key": "hudX",
+      "label": "Position left / right",
+      "type": "number",
+      "unit": "px",
+      "default": 0,
+      "steps": [
+        -120,
+        -80,
+        -40,
+        -20,
+        0,
+        20,
+        40,
+        80,
+        120
+      ]
+    },
+    {
+      "key": "hudY",
+      "label": "Position up / down",
+      "type": "number",
+      "unit": "px",
+      "default": 0,
+      "steps": [
+        -80,
+        -40,
+        -20,
+        0,
+        20,
+        40,
+        80
+      ]
+    },
+    {
+      "key": "showStrip",
+      "label": "Show the regen / drive strip",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showWarm",
+      "label": "Show warm-up status (WARM / WARMING / COLD)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showBattery",
+      "label": "Show hybrid battery (% and kWh)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showVolts",
+      "label": "Show 12 V battery",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "hudFps",
+      "label": "HUD update rate",
+      "type": "number",
+      "unit": "fps",
+      "default": 10,
+      "steps": [
+        5,
+        10,
+        15,
+        20
+      ]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "on",
+          "Always"
+        ],
+        [
+          "off",
+          "Never"
+        ]
+      ]
+    }
+  ],
+  "shared": [
+    "battery12.js",
+    "gearbox_oil.js"
+  ],
+  "config": {
+    "engine": {
+      "torqueNm": 870,
+      "powerKw": 391.5,
+      "holdMs": 5000
+    },
+    "battery": {
+      "usableKwh": 21
+    }
+  }
+}

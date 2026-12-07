@@ -57,6 +57,15 @@ stays clear.
 Not yet tried on a car. Build needs your own oap-sdk (see the kit notes); `python3 kit/tools/build.py --preview-only harry_hud`
 then `node kit/tools/preview.js dist/harry_hud` runs it on a PC with demo data.
 
+## HT HUD Simple (apps/ht_hud_simple)
+
+A second, simpler head-up display next to HT HUD. The angled M bar is torque, the round dial is power (both against the dyno
+peaks in `config.engine`, 870 Nm / 391.5 kW, each held at its peak for 5 s with an amber "MAX" tag, then back to live), a thin
+regen / drive strip on top from the cluster's eDRIVE needle, the gear big on the left, and small WARM / WARMING / COLD
+(oil and coolant 80 C, gearbox oil 60 C), hybrid battery % with kWh (charge x `config.battery.usableKwh`, an estimate) and
+12 V. Read-only. Start on the test pattern, set Size and Position, then switch the HUD to On. The 12 V reading and the
+battery kWh are not yet confirmed on a car. Preview: `python3 kit/tools/build.py --preview-only ht_hud_simple`.
+
 ## HT HUD Widgets (apps/harry_hudwidgets)
 
 A fork of **HUD Widgets** from [bimmer-lab/apps](https://github.com/bimmer-lab/apps) (MIT, copyright 2026 bimmer-lab;

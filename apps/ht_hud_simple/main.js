@@ -1,0 +1,273 @@
+'use strict';
+/**
+ * HT HUD Simple - an M-style head-up display for the X5: the angled bar is torque, the round dial is power (both against
+ * the dyno peaks in app.json, each held at its peak for 5 s), a thin regen / drive strip on top, the gear, and small
+ * warm-up, high-voltage battery (% and kWh) and 12 V readouts. Nothing is drawn behind it (clear glass stays clear).
+ *
+ * Read-only: it only listens to the car's signals and asks the control units for readings (22 / OBD 01); it never writes.
+ * The picture goes to the HUD through the Cluster renderer (cluster-render) as a plain image layer. It starts on the
+ * TEST PATTERN: set Size and Position there, then switch the HUD to On. Shares the HUD through kit/hud_claim.
+ *
+ *   cluster_render_client.js  vendored unchanged from robertnisipeanu/idrive-apps (MPL-2.0)
+ *   battery12.js, gearbox_oil.js  from this repo's shared/ (the gearbox oil one is cauliflowermossgrape's Warm-Up, MIT)
+ */
+const mgu = require('./kit/mgu');
+const Car = require('./kit/car');
+const { Canvas, ScaledCanvas, withAlpha } = require('./kit/canvas');
+const { HudClaim } = require('./kit/hud_claim');
+const Draw = require('./hud-draw');
+const { Battery12 } = require('./battery12');
+const { Gearbox } = require('./gearbox_oil');
+
+let ClusterRender = null;
+try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
+
+const SCENE = Draw.SCENE, IW = Draw.IW, IH = Draw.IH;
+const BASE_Y = 140;                       // the picture's top at Position 0 (bottom 300: clear of BMW's speed at y 320)
+const TRANSPARENT = [0, 0, 0, 0];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const asBuffer = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.length);
+const MODES = ['off', 'test', 'on'];
+
+/** A drawing target that moves and scales what hud-draw draws (the car's screen canvas has no scaled image copy). */
+function shifted(c, ox, oy, k) {
+    const p = (pts) => pts.map((q) => [ox + q[0] * k, oy + q[1] * k]);
+    return {
+        line: (a, b, x, y, w, col) => c.line(ox + a * k, oy + b * k, ox + x * k, oy + y * k, w * k, col),
+        quad: (pts, col) => c.quad(p(pts), col),
+        stroke: (pts, w, col) => c.stroke(p(pts), w * k, col),
+        text: (s, x, y, size, col, opts) => c.text(s, ox + x * k, oy + y * k, size * k, col, opts),
+    };
+}
+
+mgu.run({
+    async start(ctx) {
+        const { ui, settings, log } = ctx;
+        const live = {};                                   // battery (%), eDRIVE needle from the extra watches
+        const cfg = (ctx.spec && ctx.spec.config) || {};
+        const eng = cfg.engine || {}, usableKwh = (cfg.battery || {}).usableKwh || 21;
+        const TQ_MAX = eng.torqueNm || 870, PW_MAX = eng.powerKw || 391.5, HOLD_MS = eng.holdMs || 5000;
+        let batSeen = 0;
+        const extra = {
+            'de.bmw.infotainment.drivingexcitement.Efficiencytainment2': {
+                // the cluster's own eDRIVE needle: the electric drive and the recuperation as shares of their most (eDrive's code, MIT)
+                statusPowerRelativHybrid: (v) => {
+                    const find = (o) => (o && typeof o === 'object') ? ('displayActualValuePowerRelativeDrivingElectric' in o ? o : Object.keys(o).map((k) => find(o[k])).find(Boolean)) : null;
+                    const n = find(v);
+                    if (!n) return;
+                    const dr = n.displayActualValuePowerRelativeDrivingElectric, rc = n.displayActualValuePowerRelativeRecuperation;
+                    if (typeof dr === 'number' && typeof rc === 'number' && dr <= 254 && rc <= 254) { live.evDrive = dr; live.evRegen = rc; live.evAt = Date.now(); }
+                },
+                statusChargeOfBatteryHybrid: (v) => {
+                    if (batSeen < 6) { batSeen++; log.info('battery charge raw: ' + JSON.stringify(v)); }
+                    const k = v && typeof v === 'object' ? Object.keys(v).find((x) => typeof v[x] === 'number') : null;
+                    const n = k ? v[k] : typeof v === 'number' ? v : null;
+                    if (typeof n === 'number' && n >= 0 && n <= 100) { live.battery = n; live.batteryAt = Date.now(); }
+                },
+            },
+        };
+        const car = new Car(ctx, ['rpm', 'speed', 'gear', 'torque', 'temps', 'condition'], extra);
+        car.setRedline(7000);
+
+        const mode = () => (MODES.indexOf(settings.get('hud')) >= 0 ? settings.get('hud') : 'test');
+        const num = (k, d) => { const v = Number(settings.get(k)); return isFinite(v) ? v : d; };
+
+        const clientVisible = () => mode() !== 'off';
+
+        /* ---------- readings from the control units (read-only) ---------- */
+        const isDemo = () => !!car.data().demo;
+        let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null;
+        try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
+        try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
+        try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
+            const { ReadOnlyDiag } = require('./kit/readonly-diag');
+            const { DidReader } = require('./kit/dids');
+            const link = new ReadOnlyDiag(ctx.signals, log, { silentAfter: Infinity });
+            Promise.resolve().then(() => link.init()).catch((e) => log.info('battery unit link not available: ' + (e && e.message || e)));
+            const rd = new DidReader(link, { ecu: 18 });
+            const HV_SOC = { ecu: 0x07, did: 'DDBC', bytes: 2, at: 0, factor: 0.1, offset: 0, min: 0, max: 100, timeoutMs: 1000 };
+            let busy = false, miss = 0, ask = 0;
+            hvTimer = setInterval(async () => {
+                const now = Date.now();
+                if (busy || isDemo() || !clientVisible() || now - ask < (miss >= 3 ? 60000 : 5000)) return;
+                busy = true; ask = now;
+                try {
+                    const v = await rd.read(HV_SOC);
+                    if (typeof v === 'number' && isFinite(v)) { if (miss >= 3 || hvSoc === null) log.info('hybrid battery: ' + v.toFixed(1) + ' % from the battery unit (SME 0x07, DDBC)'); hvSoc = v; hvAt = Date.now(); miss = 0; }
+                    else if (++miss === 3) log.info('hybrid battery: no answer from the battery unit, using the car\'s own signal');
+                } catch (e) { miss++; } finally { busy = false; }
+            }, 1000);
+        } catch (e) { log.info('hybrid battery read off: ' + (e && e.message || e)); }
+
+        /* ---------- torque and power: share of the dyno peaks, each held at its peak for HOLD_MS ---------- */
+        const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } };
+        const hold = (h, cur, now) => { if (h.v === null || cur >= h.v || now - h.at > HOLD_MS) { h.v = cur; h.at = now; } return h.v; };
+        const isN = (v) => typeof v === 'number' && isFinite(v);
+
+        /** WARM once oil, coolant and gearbox oil are all warm (80 / 80 / 60 C); COLD while one is far under (60 / 60 / 40); else WARMING. */
+        const warmState = (d) => {
+            const g = !d.demo && gearbox ? gearbox.temp() : null, it = [];
+            if (isN(d.oil)) it.push([d.oil, 80, 60]);
+            if (isN(d.coolant)) it.push([d.coolant, 80, 60]);
+            if (isN(g)) it.push([g, 60, 40]);
+            if (!it.length) return '';
+            const late = it.filter((x) => x[0] < x[1]);
+            return !late.length ? 'WARM' : late.some((x) => x[0] < x[2]) ? 'COLD' : 'WARMING';
+        };
+
+        /** What the picture shows now (live values, or the demo drive's). */
+        const frameData = () => {
+            const d = car.data(), now = Date.now();
+            const out = { gear: d.gear, stage: d.stage };
+            const tq = isN(d.torque) ? Math.max(0, d.torque) : null;
+            const kw = tq !== null && isN(d.rpm) ? tq * d.rpm / 9549 : null;
+            out.torqueNm = tq; out.hp = kw !== null ? kw * 1.341 : null;
+            out.torquePct = tq !== null ? tq / TQ_MAX * 100 : null;
+            out.powerPct = kw !== null ? kw / PW_MAX * 100 : null;
+            out.torqueMax = out.torquePct !== null ? hold(holds.t, out.torquePct, now) : null;
+            out.powerMax = out.powerPct !== null ? hold(holds.p, out.powerPct, now) : null;
+            if (out.torqueMax !== null && out.torquePct !== null && out.torqueMax > out.torquePct + 0.5) out.torqueNm = out.torqueMax / 100 * TQ_MAX;   // the number holds with the bar
+            if (out.powerMax !== null && out.powerPct !== null && out.powerMax > out.powerPct + 0.5) out.hp = out.powerMax / 100 * PW_MAX * 1.341;
+            const soc = hvSoc !== null && now - hvAt < 20000 ? hvSoc : (live.battery !== undefined && now - (live.batteryAt || 0) < 60000 ? live.battery : null);
+            out.soc = soc; out.kwh = soc !== null ? soc / 100 * usableKwh : null;
+            if (live.evAt && now - live.evAt < 30000) { out.evDrive = live.evDrive; out.evRegen = live.evRegen; }
+            out.volts12 = battery12 ? battery12.volts() : null;
+            out.warm = warmState(d);
+            if (d.demo) {                                // the demo drive: steady made-up extras
+                const ph = (now % 8000) / 8000;
+                out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM';
+                out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
+            }
+            return out;
+        };
+        const drawOpts = () => ({
+            show: { strip: settings.get('showStrip') !== false, warm: settings.get('showWarm') !== false,
+                battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
+        });
+        /** Where the picture shows in the HUD's 800x480 scene. */
+        const placeOf = () => {
+            const k = clamp(num('hudSize', 100), 40, 160) / 100;
+            const w = Math.round(IW * k), h = Math.round(IH * k);
+            return { x: clamp(Math.round((SCENE.w - w) / 2 + clamp(num('hudX', 0), -300, 300)), 0, SCENE.w - w),
+                y: clamp(BASE_Y + clamp(num('hudY', 0), -150, 250), 0, SCENE.h - h), w, h };
+        };
+
+        /* ---------- the HUD layer ---------- */
+        const claim = new HudClaim('ht_hud_simple', log);
+        let cr = null, layer = 0, shown = '', target = null, first = true, lastKey = '', timer = null;
+        const cv = new Canvas(IW, IH);
+
+        const connect = () => {
+            if (cr) return;
+            if (!ClusterRender) { log.warn('hud: cluster_render_client.js is missing from the app'); return; }
+            cr = new ClusterRender('ht_hud_simple');
+            cr.on('ready', () => { first = true; log.info('hud: connected to cluster-render (' + cr.backend + ', targets ' + cr.targets + ')'); shown = ''; apply(); });
+            cr.on('disconnected', () => log.warn('hud: cluster-render went away, reconnecting'));
+            cr.on('target', (name, state, holder, reason, guideDisabled, disabled) => {
+                if (name !== 'hud') return;
+                target = { state, holder, disabled };
+                log.info('hud: target ' + state + (holder ? ' behind ' + holder : '') + (disabled ? ' (disabled by the mapping guard)' : ''));
+            });
+            cr.on('layer', (ref, state, reason) => { if (ref === layer) log.info('hud: layer ' + state + (reason ? ' (' + reason + ')' : '')); });
+            cr.on('refused', (op, ref, reason) => log.warn('hud: refused ' + op + ' ' + ref + ': ' + reason));
+            cr.connect();
+            log.info('hud: connecting to cluster-render');
+        };
+        const stopTimer = () => { if (timer) clearInterval(timer); timer = null; };
+        const dropLayer = () => { stopTimer(); if (cr && layer) cr.drop(layer); layer = 0; shown = ''; };
+        const disconnect = () => { dropLayer(); if (cr) { cr.removeAllListeners(); cr.close(); cr = null; log.info('hud: off'); } target = null; };
+
+        /** Whether the HUD is not ours to draw on right now (BMW's own content, disabled, unavailable). */
+        const paused = () => !!target && (target.disabled || ['parked', 'waiting', 'unavailable'].indexOf(target.state) >= 0);
+
+        const showTestPattern = () => {
+            if (shown === 'test') return;
+            dropLayer();
+            layer = cr.image({ target: 'hud', klass: 'overlay', x: 0, y: 0, w: SCENE.w, h: SCENE.h, fps: 1 });
+            if (!layer) { log.warn('hud: test layer refused by the client'); return; }
+            const big = new Canvas(SCENE.w, SCENE.h);
+            big.clear(TRANSPARENT);
+            Draw.drawTestPattern(big);
+            const r = placeOf();
+            const sc = new ScaledCanvas(IW, IH, r.w / IW);
+            sc.clear(TRANSPARENT);
+            Draw.drawHud(sc, { gear: 4, torquePct: 62, torqueMax: 70, torqueNm: 540, powerPct: 55, powerMax: 55, hp: 295, evDrive: 20, evRegen: 0, warm: 'WARM', soc: 64, kwh: 13.4, volts12: 12.6 }, drawOpts());
+            big.strokeRoundRect(r.x, r.y, r.w, r.h, 4, 1, withAlpha('#4FD6FF', 0.7));
+            big.blit(sc.canvas, r.x, r.y);
+            if (!cr.pixels(layer, null, asBuffer(big.d))) log.warn('hud: test pattern pixels refused');
+            shown = 'test';
+            log.info('hud: test pattern up (' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ')');
+        };
+
+        const showHud = () => {
+            if (shown === 'hud') { const r = placeOf(); cr.set(layer, r); return; }
+            dropLayer();
+            const r = placeOf();
+            const fps = clamp(num('hudFps', 10), 2, 30);
+            layer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: IW, ih: IH, fps, sampling: 'bilinear' });
+            if (!layer) { log.warn('hud: layer refused by the client'); return; }
+            shown = 'hud'; first = true; lastKey = '';
+            timer = setInterval(tick, Math.round(1000 / fps));
+            log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
+        };
+
+        const keyOf = (f, o) => [f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+            f.evDrive, f.evRegen, f.warm, Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+        function tick() {
+            try {
+                if (!cr || !layer || shown !== 'hud') return;
+                if (paused()) { first = true; lastKey = ''; return; }
+                const f = frameData(), o = drawOpts(), key = keyOf(f, o);
+                if (!first && key === lastKey) return;                  // the same inputs draw the same frame
+                lastKey = key;
+                cv.clear(TRANSPARENT);
+                Draw.drawHud(cv, f, o);
+                if (cr.pixels(layer, null, asBuffer(cv.d))) first = false;
+            } catch (e) { log.warn('hud: frame: ' + (e && e.stack || e)); }
+        }
+
+        const apply = () => {
+            try {
+                const m = mode();
+                claim.hold(m !== 'off');
+                if (m === 'off') { disconnect(); return; }
+                connect();
+                if (!cr || !cr.ready) return;                           // 'ready' calls apply() again
+                if (m === 'test') showTestPattern(); else showHud();
+            } catch (e) { log.warn('hud: apply: ' + (e && e.stack || e)); }
+        };
+        settings.onChange((key) => {
+            if (shown === 'test') shown = '';                           // redraw the pattern with the new size / position
+            if (key === 'hudFps' && shown === 'hud') shown = '';
+            first = true; lastKey = '';
+            apply();
+        });
+        apply();
+
+        /* ---------- the car's own screen: what the HUD does, and a preview ---------- */
+        const status = () => {
+            const m = mode();
+            if (m === 'off') return 'HUD off';
+            if (!ClusterRender) return 'HUD: cluster_render_client.js missing';
+            if (!cr || !cr.ready) return 'HUD: cluster-render not running · install Cluster renderer from the MGU Store';
+            if (target && target.disabled) return 'HUD: off after display errors (as root: cluster-render guard-reset)';
+            if (m === 'test') return 'HUD: test pattern up. Set Size and Position, then switch to On';
+            if (paused()) return 'HUD: giving way to BMW';
+            return 'HUD: on';
+        };
+        ctx.onTab && ctx.onTab(() => {});
+        ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
+        const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
+        label();
+        ctx.loop('MAIN', 5, async () => {
+            const t = ctx.theme(), c = ctx.canvas(1600, 520).clear(t.bg);
+            c.text('HT HUD Simple', 40, 70, 44, t.text, { font: 'bold', literal: true });
+            c.text(status(), 40, 120, 26, t.dim, { literal: true });
+            c.fillRect(40, 150, IW * 2 + 40, IH * 2 + 40, '#000000');
+            Draw.drawHud(shifted(c, 60, 170, 2), frameData(), drawOpts());
+            const d = car.data();
+            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
+            await ui.image('MAIN_GFX', c);
+        });
+    },
+});
