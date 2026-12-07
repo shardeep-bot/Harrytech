@@ -97,13 +97,18 @@ function start(ctx, log) {
         get() {
             try {
                 const r = pick();
-                return r ? { src: r.src, arrival: r.arrival, min: r.sec !== null ? Math.round(r.sec / 60) : null, km: r.km, age: r.age } : null;
+                if (!r) return null;
+                // the payload's hour is UTC until the phone sends its time zone (Maps on cluster's notes): with a time left, the
+                // arrival is the clock plus it
+                let arrival = r.arrival;
+                if (r.sec !== null) { const t = new Date(Date.now() + r.sec * 1000); arrival = { h: t.getHours(), m: t.getMinutes() }; }
+                return { src: r.src, arrival: arrival, payload: r.arrival, min: r.sec !== null ? Math.round(r.sec / 60) : null, km: r.km, age: r.age };
             } catch (e) { return null; }
         },
         info() {
             try {
-                const r = pick();
-                if (r) return 'arrival (' + r.src + '): ' + (r.arrival ? ('0' + r.arrival.h).slice(-2) + ':' + ('0' + r.arrival.m).slice(-2) : '--') + '  left ' + (r.sec !== null ? Math.round(r.sec / 60) + ' min' : '--') + '  ' + (r.km !== null ? r.km.toFixed(1) + ' km' : '--');
+                const r = pick(), g = r ? this.get() : null, hm = (x) => (x ? ('0' + x.h).slice(-2) + ':' + ('0' + x.m).slice(-2) : '--'), c = new Date();
+                if (r) return 'arrival (' + r.src + '): ' + hm(g && g.arrival) + ' (car sent ' + hm(r.arrival) + ', clock ' + hm({ h: c.getHours(), m: c.getMinutes() }) + ')  left ' + (r.sec !== null ? Math.round(r.sec / 60) + ' min' : '--') + '  ' + (r.km !== null ? r.km.toFixed(1) + ' km' : '--');
                 const seen = Object.keys(vals).filter((k) => fresh(k));
                 return 'arrival: none from the car' + (seen.length ? ' (got ' + seen.map((k) => k.split('.')[1]).join(', ') + ' without a time)' : ' (nothing sent)');
             } catch (e) { return 'arrival: error'; }
