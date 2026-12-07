@@ -146,9 +146,17 @@ function drawHud(cv, d, o) {
     if (show.rpm !== false) revBar(cv, d, o);
     // the top row: warm-up left, the hybrid battery and 12 V in the middle, what drives the car right
     const T = 31, B = { align: 'left', font: 'bold', literal: true };
-    if (show.warm !== false && d.warm) cv.text(d.warm, 14, T, 16, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, B);
-    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 140, T, 16, WHITE, B);
-    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 360, T, 16, WHITE, B);
+    if (show.warm !== false && d.warm) cv.text(d.warm, 14, T, 14, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, B);
+    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? ' ' + d.kwh.toFixed(1) + ' kWh' : ''), 96, T, 14, WHITE, B);
+    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 226, T, 14, WHITE, B);
+    // the route, where the 12 V used to be: arrival, time left, distance (a ~ marks an estimate)
+    if (show.eta !== false && d.eta) {
+        const e = d.eta, w = e.est ? '~' : '', parts = [];
+        if (e.arrive) parts.push('ARR ' + w + e.arrive);
+        if (isNum(e.min)) parts.push(w + e.min + ' min');
+        if (e.km !== undefined) parts.push(e.km + ' km');
+        if (parts.length) cv.text(parts.join('  '), 508, T, 14, WHITE, { align: 'right', font: 'bold', literal: true });
+    }
     if (show.source !== false && d.src) {
         // what drives the car, one letter: E in red = the engine, E in green = the electric motor, both = two letters.
         // The all-white theme has no colour for it: E (engine), EV (electric), E EV (both)
@@ -173,16 +181,6 @@ function drawHud(cv, d, o) {
     // the two dials: torque and power, with the highest of this drive under each
     if (show.torque !== false) dial(cv, 395, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds);
     if (show.power !== false) dial(cv, 495, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds);
-    // the route under the dials, one line: arrival, time left, distance (a ~ marks an estimate)
-    // (not at 100 / 95 %: the dials' MAX lines reach this line then)
-    if (show.eta !== false && d.eta && ds <= 0.9) {
-        const e = d.eta, w = e.est ? '~' : '';
-        const parts = [];
-        if (e.arrive) parts.push('ARR ' + w + e.arrive);
-        if (isNum(e.min)) parts.push(w + e.min + ' min');
-        if (e.km !== undefined) parts.push(e.km + ' km');
-        if (parts.length) cv.text(parts.join('  '), 552, 193, 14, WHITE, { align: 'right', font: 'bold', literal: true });
-    }
     // the rear axle's steering angle (Integral Active Steering), small, under the three stripes at the left
     if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 14, 193, 15, WHITE, { align: 'left', font: 'bold', literal: true });
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
