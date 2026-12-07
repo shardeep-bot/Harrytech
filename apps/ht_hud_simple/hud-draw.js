@@ -72,15 +72,18 @@ function cell(cv, q, col, lit) {
     cv.stroke(q.concat([q[0]]), 2, withAlpha(col, 0.9));
 }
 
-/** Revs: the thin angled bar with 0 2 4 6 8 under it, red from the rev limit. */
+/** Revs: the thin angled bar. 0 to 4000 rpm (where the car is mostly driven) takes 70 % of its length, 4000 to 8000 the last 30 %. */
+const KNEE_RPM = 4000, KNEE_POS = 0.7;
+const posOf = (rpm) => (rpm <= KNEE_RPM ? KNEE_POS * rpm / KNEE_RPM : KNEE_POS + (1 - KNEE_POS) * (Math.min(rpm, SCALE_MAX) - KNEE_RPM) / (SCALE_MAX - KNEE_RPM));
+const rpmOf = (t) => (t <= KNEE_POS ? t / KNEE_POS * KNEE_RPM : KNEE_RPM + (t - KNEE_POS) / (1 - KNEE_POS) * (SCALE_MAX - KNEE_RPM));
 function revBar(cv, d, o) {
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
     for (let k = 0; k < CELLS; k++) {
-        const mid = (k + 0.5) / CELLS * SCALE_MAX;
+        const mid = rpmOf((k + 0.5) / CELLS);
         cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 5), mid >= redline - 300 ? RPMRED : RPM, mid <= rpm);
     }
-    [2, 4, 6, 8].forEach((v) => {
-        const p = at(v * 1000 / SCALE_MAX);
+    [1, 2, 3, 4, 6, 8].forEach((v) => {
+        const p = at(posOf(v * 1000));
         cv.text(String(v), Math.min(IW - 8, p.x), p.y + 20, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     });
 }
