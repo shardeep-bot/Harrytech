@@ -86,7 +86,7 @@ function revBar(cv, d, o) {
 }
 
 /** A round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick. */
-function dial(cv, cx, cy, pct, held, value, unit, title, max) {
+function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax) {
     const N = 30, r0 = 37, r1 = 46, live = isNum(pct) ? pct / 100 : 0, pk = isNum(held) ? held / 100 : live;
     const hold = pk > live + 0.01, holdTick = Math.min(N - 1, Math.floor(pk * N));
     for (let k = 0; k < N; k++) {
@@ -100,7 +100,7 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max) {
     cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 10, 34, WHITE, { align: 'center', font: 'num', literal: true });
     cv.text(unit, cx, cy + 32, 15, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
     cv.text(title, cx, cy + 53, 14, WHITE, { align: 'center', font: 'bold', literal: true });
-    cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 70, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 70, 14, WHITE, { align: 'center', font: 'bold', literal: true });
 }
 
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
@@ -119,7 +119,7 @@ function drawHud(cv, d, o) {
     useTheme(o.theme);
     const show = o.show || {};
     if (show.strip !== false) strip(cv, d);
-    revBar(cv, d, o);
+    if (show.rpm !== false) revBar(cv, d, o);
     // the top row: warm-up left, the hybrid battery and 12 V in the middle, what drives the car right
     const T = 31, B = { align: 'left', font: 'bold', literal: true };
     if (show.warm !== false && d.warm) cv.text(d.warm, 14, T, 16, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, B);
@@ -134,7 +134,7 @@ function drawHud(cv, d, o) {
         else cv.text('E', 546, T, 16, d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93', R);
     }
     // while it is not warm: each part still behind its warm temperature, in the black space between the gear and the dials
-    if (show.warm !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
+    if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
         d.warmLate.slice(0, 3).forEach((x, i) => {
             const col = x.cold ? BLUE : AMBER, y = 104 + i * 30;
             cv.text(x.name, 120, y, 18, WHITE, { align: 'left', font: 'bold', literal: true });
@@ -142,11 +142,13 @@ function drawHud(cv, d, o) {
         });
     }
     // the gear, big, at the foot of the bar
-    cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
+    if (show.gear !== false) cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
     if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 174], [14 + i * 22 + 20, 174], [14 + i * 22 + 20, 180], [14 + i * 22, 180]], c));
     // the two dials: torque and power, with the highest of this drive under each
-    dial(cv, 395, 120, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm);
-    dial(cv, 495, 120, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp);
+    if (show.torque !== false) dial(cv, 395, 120, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
+    if (show.power !== false) dial(cv, 495, 120, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
+    // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
+    if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 120, 186, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
 }
 
 /** The scene's test pattern (800x480): border, rulers every 40 px, frames at 40/80/120, BMW's own speed zone. */

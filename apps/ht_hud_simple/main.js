@@ -19,6 +19,7 @@ const { HudClaim } = require('./kit/hud_claim');
 const Draw = require('./hud-draw');
 const { Battery12 } = require('./battery12');
 const { Gearbox } = require('./gearbox_oil');
+const { Misfire } = require('./misfire');
 const Nav = require('./nav');
 const NavPic = require('./hud_nav');
 
@@ -49,6 +50,7 @@ function startHud(ctx) {
         const live = {};                                   // battery (%), eDRIVE needle from the extra watches
         const cfg = (ctx.spec && ctx.spec.config) || {};
         const eng = cfg.engine || {}, usableKwh = (cfg.battery || {}).usableKwh || 21;
+        const EL_NM = (cfg.electric || {}).maxNm || 265, EL_KW = (cfg.electric || {}).maxKw || 82;     // the electric motor's own peaks (X5 xDrive45e)
         const TQ_MAX = eng.torqueNm || 870, PW_MAX = eng.powerKw || 391.5, HOLD_MS = eng.holdMs || 5000;
         let batSeen = 0;
         const extra = {
@@ -84,6 +86,8 @@ function startHud(ctx) {
         const isDemo = () => !!car.data().demo;
         let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null;
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
+        let misfire = null;
+        try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
         try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
         try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
             const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -126,8 +130,12 @@ function startHud(ctx) {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
             // the car keeps sending a small torque (12 Nm seen, engine off, parked) when the engine is stopped: no engine torque then
-            const tq = isN(d.torque) ? (isN(d.rpm) && d.rpm < 400 ? 0 : Math.max(0, d.torque)) : null;
-            const kw = tq !== null && isN(d.rpm) ? tq * d.rpm / 9549 : null;
+            const engTq = isN(d.torque) ? (isN(d.rpm) && d.rpm < 400 ? 0 : Math.max(0, d.torque)) : null;
+            const engKw = engTq !== null && isN(d.rpm) ? engTq * d.rpm / 9549 : null;
+            // the electric motor: the cluster's eDRIVE needle (its share of the motor's peak) x the motor's own peak torque and power, added to the engine's (an estimate)
+            const elec = settings.get('showElectric') !== false && live.evAt && now - live.evAt < 30000 && isN(live.evDrive) && live.evDrive > 0 ? live.evDrive / 100 : 0;
+            const tq = engTq !== null ? engTq + elec * EL_NM : (elec ? elec * EL_NM : null);
+            const kw = engKw !== null ? engKw + elec * EL_KW : (elec ? elec * EL_KW : null);
             out.torqueNm = tq; out.hp = kw !== null ? kw * 1.341 : null;
             out.torquePct = tq !== null ? tq / TQ_MAX * 100 : null;
             out.powerPct = kw !== null ? kw / PW_MAX * 100 : null;
@@ -147,8 +155,9 @@ function startHud(ctx) {
             out.volts12 = battery12 ? battery12.volts() : null;
             const ws = warmState(d);
             out.warm = ws.state; out.warmLate = ws.late;
-            const engineOn = isN(d.rpm) && d.rpm >= 400, elec = isN(out.evDrive) && out.evDrive > 3;
-            out.src = engineOn ? (elec ? 'HYBRID' : 'ENGINE') : (elec || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
+            out.misfire = misfire ? misfire.alert(now) : null;
+            const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
+            out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
                 const ph = (now % 8000) / 8000;
                 out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.warmLate = []; out.program = 'S';
@@ -156,9 +165,11 @@ function startHud(ctx) {
             }
             return out;
         };
+        const on = (k) => settings.get(k) !== false;
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
-            show: { strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
+            show: { rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'),
+                strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
         /** Where the picture shows in the HUD's 800x480 scene. */
@@ -243,7 +254,7 @@ function startHud(ctx) {
         };
 
         const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;

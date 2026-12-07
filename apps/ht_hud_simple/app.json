@@ -1,8 +1,8 @@
 {
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
-  "description": "Head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, E for the engine / electric drive, warm-up, hybrid battery, 12 V and turn-by-turn directions",
-  "version": "0.5.0",
+  "description": "Head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, E for the engine / electric drive, warm-up, hybrid battery, 12 V, turn-by-turn directions and a misfire alert",
+  "version": "0.6.0",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -221,7 +221,7 @@
     },
     {
       "key": "showWarm",
-      "label": "Show warm-up status (WARM / WARMING / COLD)",
+      "label": "Warm-up status (top left)",
       "type": "bool",
       "default": true
     },
@@ -240,6 +240,54 @@
     {
       "key": "showSource",
       "label": "Show what drives the car (engine / electric / hybrid)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showRpm",
+      "label": "Rev bar",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showGear",
+      "label": "Gear",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showTorque",
+      "label": "Torque dial",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showPower",
+      "label": "Power dial",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showMax",
+      "label": "MAX figures under the dials",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showWarmTemps",
+      "label": "Temperatures of parts not yet warm",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showMisfire",
+      "label": "Misfire alert",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showElectric",
+      "label": "Electric motor in torque and power",
       "type": "bool",
       "default": true
     },
@@ -307,7 +355,8 @@
     "battery12.js",
     "gearbox_oil.js",
     "nav.js",
-    "hud_nav.js"
+    "hud_nav.js",
+    "misfire.js"
   ],
   "config": {
     "engine": {
@@ -317,6 +366,10 @@
     },
     "battery": {
       "usableKwh": 21
+    },
+    "electric": {
+      "maxNm": 265,
+      "maxKw": 82
     }
   }
 }
