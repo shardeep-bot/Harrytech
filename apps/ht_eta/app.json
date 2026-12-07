@@ -1,0 +1,43 @@
+{
+  "id": "ht_eta",
+  "title": "HT ETA Test",
+  "description": "Test only: shows the arrival time, time left and distance that the car's guidance reports while a route runs (Apple Maps on CarPlay, or BMW navigation). Read-only; draws nothing on the HUD.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAH7",
+  "iconGlyph": "gauge",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "idrive7-renderd": "2.1.15"
+  },
+  "shared": [
+    "route_eta.js"
+  ],
+  "signals": {
+    "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
+      "_instances": "Main_Instance",
+      "waypoints": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.Guidance": {
+      "_instances": "Main_Instance",
+      "finalDestinationInfo": "rs",
+      "nextDestinationInfo": "rs",
+      "allDestinationsInfo": "rs"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "HT ETA Test",
+      "buttons": [
+        [
+          "BTN_ACTION",
+          "Refresh"
+        ]
+      ]
+    }
+  ]
+}
