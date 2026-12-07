@@ -2,7 +2,7 @@
   "id": "ht_xdrive",
   "title": "HT xDrive",
   "description": "Live torque and power split between the front and rear axle (xDrive), top-down X5 G05 view, peaks and a two-minute trace. Read-only.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "vendor": "custom",
   "loggingId": "OAH4",
   "iconGlyph": "gauge",

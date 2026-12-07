@@ -92,7 +92,7 @@ mgu.run({
                 split = 62 + 33 * Math.sin(t / 3);
             } else {
                 if (live.splitRear !== null && now - live.splitAt < SPLIT_STALE) split = live.splitRear;
-                if (live.lmvFront !== null && now - live.lmvAt < LMV_STALE) lmv = live.lmvFront;
+                if (live.lmvFront !== null && now - live.lmvAt < ((d.rpm > 400 || d.speed > 1) ? LMV_STALE : 3 * LMV_STALE)) lmv = live.lmvFront;      // standing: asked every 3 s
             }
             const ratio = isNum(gear) && gear >= 1 && gear <= cfg.gearRatios.length ? cfg.gearRatios[gear - 1] : null;
             const total = isNum(tq) && ratio ? Math.max(0, tq * ratio) : null;         // Nm out of the gearbox (an estimate)
@@ -116,6 +116,28 @@ mgu.run({
             const kw = isNum(tq) && isNum(rpm) && tq > 0 ? tq * rpm / 9549 : null;     // engine power
             if (kw !== null && out.rearPct !== null) { out.rearKw = kw * out.rearPct / 100; out.frontKw = kw - out.rearKw; }
             return out;
+        }
+
+        /* ---------- what is drawn: smoothed, and a missing value is held for 1.5 s instead of flashing '--' ---------- */
+        const sm = {};
+        const smooth = (key, v, now, alpha) => {
+            const e = sm[key] || (sm[key] = { v: null, at: 0 });
+            if (isNum(v)) { e.v = e.v === null ? v : e.v + (v - e.v) * alpha; e.at = now; }
+            else if (now - e.at > 1500) e.v = null;
+            return e.v;
+        };
+        const hold = (key, v, now) => {
+            const e = sm[key] || (sm[key] = { v: '', at: 0 });
+            if (v) { e.v = v; e.at = now; } else if (now - e.at > 4000) e.v = '';
+            return e.v;
+        };
+        function view(now) {
+            const a = axles(now);
+            return Object.assign({}, a, {
+                rearPct: smooth('rp', a.rearPct, now, 0.3), frontNm: smooth('fn', a.frontNm, now, 0.35), rearNm: smooth('rn', a.rearNm, now, 0.35),
+                frontKw: smooth('fk', a.frontKw, now, 0.35), rearKw: smooth('rk', a.rearKw, now, 0.35),
+                mode: hold('mode', a.mode, now), from: hold('from', a.from, now),
+            });
         }
 
         /* ---------- peaks and the trace ---------- */
@@ -235,7 +257,7 @@ mgu.run({
 
         async function render() {
             lastFrame = Date.now();
-            const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), a = axles(lastFrame);
+            const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), a = view(lastFrame);
             drawCar(cv, t, a); drawAxles(cv, t, a); drawTrace(cv, t);
             G.frame(cv, t, ['xDrive'], 0, [car.data().demo && { text: 'DEMO' }]);
             await ui.image('MAIN_GFX', cv);
