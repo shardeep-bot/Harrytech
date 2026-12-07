@@ -87,20 +87,20 @@ function revBar(cv, d, o) {
 
 /** A round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick. */
 function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax) {
-    const N = 30, r0 = 37, r1 = 46, live = isNum(pct) ? pct / 100 : 0, pk = isNum(held) ? held / 100 : live;
+    const N = 30, r0 = 33.3, r1 = 41.4, live = isNum(pct) ? pct / 100 : 0, pk = isNum(held) ? held / 100 : live;
     const hold = pk > live + 0.01, holdTick = Math.min(N - 1, Math.floor(pk * N));
     for (let k = 0; k < N; k++) {
         const m = (k + 0.5) / N, a = (135 + 270 * m) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-        const on = m <= live || (hold && k === holdTick), half = on ? 1.4 : 0.8;
+        const on = m <= live || (hold && k === holdTick), half = on ? 1.3 : 0.75;
         const q = [[cx + r0 * c - s * half, cy + r0 * s + c * half], [cx + r1 * c - s * half, cy + r1 * s + c * half],
             [cx + r1 * c + s * half, cy + r1 * s - c * half], [cx + r0 * c + s * half, cy + r0 * s - c * half]];
         const col = hold && k === holdTick ? HOLD : m >= RED_FROM ? RED : CELL;
         cv.quad(q, on ? col : withAlpha(col, 0.4));
     }
-    cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 10, 34, WHITE, { align: 'center', font: 'num', literal: true });
-    cv.text(unit, cx, cy + 32, 15, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
-    cv.text(title, cx, cy + 53, 14, WHITE, { align: 'center', font: 'bold', literal: true });
-    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 70, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+    cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 9, 34, WHITE, { align: 'center', font: 'num', literal: true });
+    cv.text(unit, cx, cy + 29, 15, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
+    cv.text(title, cx, cy + 48, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 63, 14, WHITE, { align: 'center', font: 'bold', literal: true });
 }
 
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
@@ -168,8 +168,17 @@ function drawHud(cv, d, o) {
     if (show.gear !== false) cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
     if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 174], [14 + i * 22 + 20, 174], [14 + i * 22 + 20, 180], [14 + i * 22, 180]], c));
     // the two dials: torque and power, with the highest of this drive under each
-    if (show.torque !== false) dial(cv, 395, 120, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
-    if (show.power !== false) dial(cv, 495, 120, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
+    if (show.torque !== false) dial(cv, 395, 114, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
+    if (show.power !== false) dial(cv, 495, 114, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
+    // the route under the dials, one line: arrival, time left, distance (a ~ marks an estimate)
+    if (show.eta !== false && d.eta) {
+        const e = d.eta, w = e.est ? '~' : '';
+        const parts = [];
+        if (e.arrive) parts.push('ARR ' + w + e.arrive);
+        if (isNum(e.min)) parts.push(w + e.min + ' min');
+        if (e.km !== undefined) parts.push(e.km + ' km');
+        if (parts.length) cv.text(parts.join('  '), 552, 193, 14, WHITE, { align: 'right', font: 'bold', literal: true });
+    }
     // the rear axle's steering angle (Integral Active Steering), small, under the three stripes at the left
     if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 14, 193, 15, WHITE, { align: 'left', font: 'bold', literal: true });
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme

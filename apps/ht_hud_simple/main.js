@@ -3,7 +3,7 @@
  * HT HUD Pro - an M-style head-up display for the X5: the thin angled bar is the revs, the two round dials are torque and power (against
  * the dyno peaks in app.json, each held at its peak for 5 s), a thin regen / drive strip on top, the gear, and small
  * warm-up, drive source (engine / electric / hybrid), high-voltage battery (% and kWh) and 12 V readouts, and the turn-by-turn
- * directions in their own small layer at the bottom right (nav.js, hud_nav.js: Redline's, MIT). Nothing is drawn behind it (clear glass stays clear).
+ * directions in their own small layer at the bottom right of the picture (nav.js, hud_nav.js: Redline's, MIT). Nothing is drawn behind it (clear glass stays clear).
  *
  * Read-only: it only listens to the car's signals and asks the control units for readings (22 / OBD 01); it never writes.
  * The picture goes to the HUD through the Cluster renderer (cluster-render) as a plain image layer. It starts on the
@@ -142,6 +142,7 @@ function startHud(ctx) {
         };
 
         /** What the picture shows now (live values, or the demo drive's). */
+        let avgSpeed = null, avgAt = 0, avgSecs = 0;
         const frameData = () => {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
@@ -174,6 +175,39 @@ function startHud(ctx) {
             out.misfire = misfire ? misfire.alert(now) : null;
             { const ra = rear && !d.demo && settings.get('showRearSteer') !== false ? rear.angle() : null; out.rearDeg = ra && ra.valid === 1 ? ra.deg : null; }
             out.slip = slip && !d.demo && settings.get('showSlip') === true ? slip.update(d.speed, now) : null;
+            // the route: km left from the first event's distance to the destination, minutes left from a destination event's
+            // travelTime (seconds, when the car fills it in), arrival from the clock
+            out.eta = null;
+            // average moving speed (km/h), a 5 minute running mean of the car's speed while it drives: for an estimate of the time left
+            if (isN(d.speed) && !d.demo) {
+                if (d.speed > 15) { const dt = avgAt ? Math.min(5, (now - avgAt) / 1000) : 0; avgSpeed = avgSpeed === null ? d.speed : avgSpeed + (d.speed - avgSpeed) * (dt / 300); avgSecs += dt; }
+                avgAt = now;
+            }
+            try {
+                const r = directions && !d.demo ? directions.route() : null;
+                if (r && r.items.length) {
+                    const f = r.items[0], dest = r.items.find((i) => /destination/i.test(i.k) && i.tt > 0);
+                    const eta = {};
+                    if (r.final > 0) eta.km = r.final >= 10000 ? Math.round(r.final / 1000) : (r.final / 1000).toFixed(1);
+                    else if (f.dtd > 0) eta.km = f.dtd >= 10000 ? Math.round(f.dtd / 1000) : (f.dtd / 1000).toFixed(1);
+                    if (dest && dest.tt >= 30 && dest.tt < 86400) {
+                        eta.min = Math.round(dest.tt / 60);
+                        const t = new Date(Date.now() + dest.tt * 1000);
+                        eta.arrive = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
+                    }
+                    // the car gave no time: an estimate from the km left and the average speed (shown with a ~), after 2 minutes of driving
+                    const kmNum = r.final > 0 ? r.final / 1000 : f.dtd > 0 ? f.dtd / 1000 : null;
+                    if (eta.min === undefined && kmNum !== null && avgSpeed !== null && avgSecs >= 120) {
+                        const secs = Math.round(kmNum / Math.max(20, avgSpeed) * 3600);
+                        if (secs < 86400) {
+                            eta.min = Math.round(secs / 60); eta.est = true;
+                            const t = new Date(Date.now() + secs * 1000);
+                            eta.arrive = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
+                        }
+                    }
+                    if (eta.km !== undefined || eta.min !== undefined) out.eta = eta;
+                }
+            } catch (e) { out.eta = null; }
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
@@ -186,7 +220,7 @@ function startHud(ctx) {
         const on = (k) => settings.get(k) !== false;
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
-            show: { rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'),
+            show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'),
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
@@ -321,7 +355,14 @@ function startHud(ctx) {
             return 'HUD: on';
         };
         /** Lines for the app's own screen on the car: the wheel signal as it arrives, and the control-unit list while that setting is on. */
-        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
+        const routeLine = () => {
+            try {
+                const r = directions ? directions.route() : null;
+                if (!r) return 'route numbers: none (no route, or BMW sends none)';
+                return 'route (' + r.src + '): ' + r.items.slice(0, 3).map((i) => i.k.replace('Maneuver', '') + ' dist ' + i.dtd + ' time ' + i.tt + ' delay ' + i.ttd).join(' | ') + (r.final !== null ? '  final ' + r.final : '');
+            } catch (e) { return 'route numbers: error'; }
+        };
+        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
         return { mode, status, frameData, drawOpts, car, diag };
 }
 
@@ -348,6 +389,7 @@ mgu.run({
             const g = diag();
             c.text(g.wheels, 1020, 112, 17, t.text, { literal: true });
             if (g.rear) c.text(g.rear, 1020, 76, 20, t.text, { font: 'bold', literal: true });
+            c.text(g.route, 1020, 148, 17, t.text, { literal: true });
             const d = car.data();
             c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
