@@ -75,7 +75,7 @@ function drawScreen(cv, t, o, W) {
     const pct = (v) => (isNum(v) ? Math.round(v) : null);
 
     // the car and the rings
-    const cx = Math.round((W - SK.w) / 2), cy = 108;
+    const cx = Math.round((W - SK.w) / 2), cy = 100 + Math.round((412 - SK.h) / 2);
     drawCarPicture(cv, t, cx, cy);
     const rp = a.rearPct, fp = isNum(rp) ? 100 - rp : null;
     const rwd = /^RWD/.test(a.mode || '');

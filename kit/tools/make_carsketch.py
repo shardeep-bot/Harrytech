@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Turns the line sketch of the car (art/ht_xdrive_car_sketch.jpg, the owner's own drawing, white lines on black; front of the
-car at the left) into apps/ht_xdrive/carsketch.js as VECTORS, so the app draws it with plain lines and rectangles (no pixel
+car at the left or right, MIRROR says) into apps/ht_xdrive/carsketch.js as VECTORS, so the app draws it with plain lines and rectangles (no pixel
 image, which the car's renderer does not take for an app with the standard chrome):
   paths  = the sketch's lines, thinned to their centre and traced as polylines (x, y pairs)
   spans  = the inside of the car's outline as horizontal runs [y, x0, x1, h] (the sapphire paint)
@@ -15,10 +15,11 @@ from skimage.morphology import skeletonize
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'art', 'ht_xdrive_car_sketch.jpg')
-TW = int(sys.argv[2]) if len(sys.argv) > 2 else 640
+TW = int(sys.argv[2]) if len(sys.argv) > 2 else 800
 TH = int(sys.argv[3]) if len(sys.argv) > 3 else 400
 # rim ellipses fitted by eye over the sketch's wheels (centre x, y, semi major, semi minor, angle in degrees, y down), in the original
-RIMS = {'front': (1057, 1208, 140, 97, -40), 'rear': (2063, 852, 118, 82, -62)}
+RIMS = {'front': (2140, 922, 132, 100, 70), 'rear': (1058, 1076, 140, 110, -75)}
+MIRROR = True                                           # the sketch has the front of the car at the right: the app shows it at the left
 
 a = np.array(Image.open(src).convert('L'))
 ys, xs = np.where(a > 90)
@@ -35,7 +36,9 @@ lab, _ = ndi.label(~closed)
 inside = ndi.binary_fill_holes(~(lab == lab[0, 0]))
 
 def crop(arr, size, interp):
-    return cv2.resize(arr[y0:y1 + 1, x0:x1 + 1], size, interpolation=interp)
+    c = arr[y0:y1 + 1, x0:x1 + 1]
+    if MIRROR: c = c[:, ::-1]
+    return cv2.resize(c, size, interpolation=interp)
 
 # --- the inside of the outline, as runs
 I = crop(inside.astype(np.uint8) * 255, (w, h), cv2.INTER_AREA) > 127
@@ -83,7 +86,8 @@ for path in paths:
 
 wheels = {}
 for name, (hx, hy, ra, rb, ang) in RIMS.items():
-    wheels[name] = {'x': round((hx - x0) * k, 1), 'y': round((hy - y0) * k, 1), 'a': round(ra * k, 1), 'b': round(rb * k, 1), 'ang': ang}
+    cx = (x1 - hx) if MIRROR else (hx - x0)
+    wheels[name] = {'x': round(cx * k, 1), 'y': round((hy - y0) * k, 1), 'a': round(ra * k, 1), 'b': round(rb * k, 1), 'ang': -ang if MIRROR else ang}
 
 blob = base64.b64encode(zlib.compress(json.dumps({'paths': out_paths, 'spans': spans}, separators=(',', ':')).encode(), 9)).decode()
 out = os.path.join(ROOT, 'apps', 'ht_xdrive', 'carsketch.js')
