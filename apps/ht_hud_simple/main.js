@@ -43,9 +43,9 @@ function shifted(c, ox, oy, k) {
     };
 }
 
-mgu.run({
-    async start(ctx) {
-        const { ui, settings, log } = ctx;
+/** The HUD itself: reads the car and draws the picture. Runs with the app's screens or, with "Start with the car", by itself. */
+function startHud(ctx) {
+        const { settings, log } = ctx;
         const live = {};                                   // battery (%), eDRIVE needle from the extra watches
         const cfg = (ctx.spec && ctx.spec.config) || {};
         const eng = cfg.engine || {}, usableKwh = (cfg.battery || {}).usableKwh || 21;
@@ -291,6 +291,19 @@ mgu.run({
             if (paused()) return 'HUD: giving way to BMW';
             return 'HUD: on';
         };
+        return { mode, status, frameData, drawOpts, car };
+}
+
+mgu.run({
+    background(bg) {
+        // "Start with the car" off: nothing is drawn until the app is opened (start() then starts the HUD)
+        if (bg.settings.get('autoStart') === false) { bg.log.info('Start with the car is off: waiting to be opened'); return null; }
+        try { return startHud(bg); } catch (e) { bg.log.error('HUD failed to start: ' + (e && e.stack || e)); return null; }
+    },
+    start(ctx) {
+        const { ui, settings } = ctx;
+        const hud = ctx.background || startHud(ctx);
+        const { mode, status, frameData, drawOpts, car } = hud;
         ctx.onTab && ctx.onTab(() => {});
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));

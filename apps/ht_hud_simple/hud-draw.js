@@ -20,15 +20,17 @@ const IW = 560, IH = 196;
 // colour themes (the "Colours" setting): WHITE text, CELL lit cells and ticks, RED the rev limit, AMBER the held peak,
 // HOLD the held peak, GREEN regen / warm, BLUE cold, MSTRIPE the three M stripes (M theme only)
 const THEMES = {
-    classic: { WHITE: '#FFFFFF', CELL: '#F6FFD0', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#7FC2FF' },
-    m: { WHITE: '#FFFFFF', CELL: '#4DB9FF', RED: '#FF2D3C', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#3DFF93', BLUE: '#4DB9FF', MSTRIPE: ['#4DB9FF', '#2F6BFF', '#FF2D3C'] },
-    night: { WHITE: '#FFF1D6', CELL: '#FFB43A', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#8CFF6A', BLUE: '#7FC2FF' },
-    ice: { WHITE: '#FFFFFF', CELL: '#8FF0FF', RED: '#FF4B6B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#B7C8FF' },
+    classic: { RPM: '#F6FFD0', RPMRED: '#FF4B3B', WHITE: '#FFFFFF', CELL: '#F6FFD0', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#7FC2FF' },
+    m: { RPM: '#4DB9FF', RPMRED: '#FF2D3C', WHITE: '#FFFFFF', CELL: '#4DB9FF', RED: '#FF2D3C', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#3DFF93', BLUE: '#4DB9FF', MSTRIPE: ['#4DB9FF', '#2F6BFF', '#FF2D3C'] },
+    night: { RPM: '#FFB43A', RPMRED: '#FF4B3B', WHITE: '#FFF1D6', CELL: '#FFB43A', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#8CFF6A', BLUE: '#7FC2FF' },
+    ice: { RPM: '#8FF0FF', RPMRED: '#FF4B6B', WHITE: '#FFFFFF', CELL: '#8FF0FF', RED: '#FF4B6B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#B7C8FF' },
+    // all white: everything white, only the revs in colour
+    white: { RPM: '#4DB9FF', RPMRED: '#FF2D3C', WHITE: '#FFFFFF', CELL: '#FFFFFF', RED: '#FFFFFF', AMBER: '#FFFFFF', HOLD: '#FFFFFF', GREEN: '#FFFFFF', BLUE: '#FFFFFF', PLAIN: true },
 };
-let WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
+let RPM, RPMRED, PLAIN = false, WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
 function useTheme(name) {
     const t = THEMES[name] || THEMES.classic;
-    WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
+    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
 }
 useTheme('classic');
 const SCALE_MAX = 8000, CELLS = 46, RED_FROM = 0.85;
@@ -75,7 +77,7 @@ function revBar(cv, d, o) {
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
     for (let k = 0; k < CELLS; k++) {
         const mid = (k + 0.5) / CELLS * SCALE_MAX;
-        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 3.4), mid >= redline - 300 ? RED : CELL, mid <= rpm);
+        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 3.4), mid >= redline - 300 ? RPMRED : RPM, mid <= rpm);
     }
     [2, 4, 6, 8].forEach((v) => {
         const p = at(v * 1000 / SCALE_MAX);
@@ -123,7 +125,14 @@ function drawHud(cv, d, o) {
     if (show.warm !== false && d.warm) cv.text(d.warm, 14, T, 16, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, B);
     if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 140, T, 16, WHITE, B);
     if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 360, T, 16, WHITE, B);
-    if (show.source !== false && d.src) cv.text(d.src, 546, T, 16, WHITE, { align: 'right', font: 'bold', literal: true });
+    if (show.source !== false && d.src) {
+        // what drives the car, one letter: E in red = the engine, E in green = the electric motor, both = two letters.
+        // The all-white theme has no colour for it: E (engine), EV (electric), E EV (both)
+        const R = { align: 'right', font: 'bold', literal: true };
+        if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 546, T, 16, WHITE, R);
+        else if (d.src === 'HYBRID') { cv.text('E', 546, T, 16, '#3DFF93', R); cv.text('E', 530, T, 16, '#FF3B2F', R); }
+        else cv.text('E', 546, T, 16, d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93', R);
+    }
     // while it is not warm: each part still behind its warm temperature, in the black space between the gear and the dials
     if (show.warm !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
         d.warmLate.slice(0, 3).forEach((x, i) => {
