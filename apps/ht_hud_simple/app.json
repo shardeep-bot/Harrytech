@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Simple",
   "description": "Simple head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, drive source, warm-up, hybrid battery, 12 V and turn-by-turn directions",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "vendor": "custom",
   "loggingId": "OAH6",
   "iconGlyph": "gauge",

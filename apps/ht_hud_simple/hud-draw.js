@@ -111,7 +111,7 @@ function drawHud(cv, d, o) {
     if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 360, T, 16, WHITE, B);
     if (show.source !== false && d.src) cv.text(d.src, 546, T, 16, WHITE, { align: 'right', font: 'bold', literal: true });
     // the gear, big, at the foot of the bar
-    cv.text(gearText(d), 14, 168, 64, WHITE, { align: 'left', font: 'num', literal: true });
+    cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
     // the two dials: torque and power, with the highest of this drive under each
     dial(cv, 395, 120, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm);
     dial(cv, 495, 120, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp);
