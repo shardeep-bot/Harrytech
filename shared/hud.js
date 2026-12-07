@@ -554,6 +554,7 @@ class HudApp {
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
         this.evDrive = null; this.evRegen = null; this.evAt = 0;   // Harry: the eDRIVE needle, % of the electric drive / the recuperation (EFF_IF)
         this.edrive = null;              // Harry: eDrive's shared file { t, kw, soc, rangeKm, limitOut, limitIn } while it is fresh
+        this.regenKwh = 0; this.regenT = 0;   // Harry: regen energy this drive
         this.needsEv = false;            // a shown widget uses the battery's power, charge or range
         this.needsWarm = false;          // Harry: a shown widget uses the warm-up state (the gearbox unit is only asked then)
         this.gearbox = null;             // Harry: gearbox_oil.js
@@ -659,7 +660,7 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc|evSoc|evLine|evRangeLine/.test(j);
+        this.needsHv = /hvSoc|evSoc|evLine/.test(j);
         this.needsFuel = /fuel/i.test(j);
         this.needsWarm = /warmState|warmWho/.test(j);
         this.needsEv = /evDrive|evRegen|evKw|evLine|evSoc|evRange|evRangeLine/.test(j);
@@ -1017,6 +1018,11 @@ class HudApp {
             try {
                 const o = JSON.parse(require('fs').readFileSync(EDRIVE_FILE, 'utf8'));
                 this.edrive = o && isNum(o.t) && Date.now() - o.t < EDRIVE_FRESH_MS ? o : null;
+                // Harry: the energy regen gave back this drive (kWh), integrated from eDrive's kW while moving; a quiet 10 minutes starts a new drive
+                const nowT = Date.now(), dt = this.regenT ? (nowT - this.regenT) / 3600000 : 0;
+                if (this.regenT && nowT - this.regenT > 600000) this.regenKwh = 0;
+                else if (this.edrive && isNum(this.edrive.kw) && this.edrive.kw < 0 && dt > 0 && dt < 0.001 && (this.car.data().speed || 0) > 1) this.regenKwh += -this.edrive.kw * dt;
+                if (this.edrive) this.regenT = nowT;
             } catch (e) { this.edrive = null; }
         }), 500);
         if (this.waze) { this.waze.start(); this._wazeWant(); }
@@ -1879,11 +1885,7 @@ class HudApp {
             case 'evSoc': { const e = this.edrive, v = e && isNum(e.soc) ? e.soc : this._raw('hvSoc'); return isNum(v) ? String(Math.round(v)) : '--'; }
             case 'evRange': { const e = this.edrive; return e && isNum(e.rangeKm) ? String(Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm)) : '--'; }
             case 'evKwLine': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0.5 ? '+' : e.kw < -0.5 ? '-' : '') + Math.abs(Math.round(e.kw)) + ' KW' : ''; }
-            case 'evRangeLine': {
-                const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc');
-                const km = e && isNum(e.rangeKm) ? Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm) : null;
-                return isNum(soc) ? Math.round(soc) + '%' + (km !== null ? '  ' + km + (us ? ' MI' : ' KM') : '') : '';
-            }
+            case 'evRangeLine': return this.regenT ? 'REGEN ' + this.regenKwh.toFixed(this.regenKwh < 10 ? 2 : 1) + ' KWH' : '';
             case 'evLine': {       // "-22 KW  61%  38 KM": eDrive's kW (+ drive, - regen), the charge, the electric range; only what is known
                 const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc');
                 const km = e && isNum(e.rangeKm) ? Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm) : null;
