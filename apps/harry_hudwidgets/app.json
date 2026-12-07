@@ -2,7 +2,7 @@
   "id": "harry_hudwidgets",
   "title": "HT HUD Widgets",
   "description": "Gear, shift lights, boost, oil, coolant and intake temperatures, a G-meter, trip figures and the song playing on the windshield HUD, in Classic, M or Night themes",
-  "version": "0.17.3",
+  "version": "0.18.0",
   "vendor": "custom",
   "loggingId": "OAH3",
   "autostart": true,
@@ -207,6 +207,10 @@
           "Vector"
         ],
         [
+          "htvector",
+          "HT Vector"
+        ],
+        [
           "grid",
           "Calibration grid"
         ],
@@ -283,6 +287,10 @@
         [
           "vector",
           "Vector"
+        ],
+        [
+          "htvector",
+          "HT Vector"
         ]
       ]
     },
@@ -347,6 +355,10 @@
         [
           "vector",
           "Vector"
+        ],
+        [
+          "htvector",
+          "HT Vector"
         ]
       ]
     },
@@ -411,6 +423,10 @@
         [
           "vector",
           "Vector"
+        ],
+        [
+          "htvector",
+          "HT Vector"
         ]
       ]
     },
@@ -1217,6 +1233,9 @@
       "torqueNm": 870,
       "powerKw": 391.5,
       "holdMs": 5000
+    },
+    "battery": {
+      "usableKwh": 21
     }
   }
 }

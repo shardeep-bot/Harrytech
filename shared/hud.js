@@ -679,7 +679,7 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc|evSoc|evLine/.test(j);
+        this.needsHv = /hvSoc|evSoc|evLine|hvKwh/.test(j);
         this.needsFuel = /fuel/i.test(j);
         this.needsWarm = /warmState|warmWho|warmBusy|warmOk/.test(j);
         this.needsV12 = /v12Line/.test(j);
@@ -1862,6 +1862,7 @@ class HudApp {
             const cur = isP ? Math.max(0, d.torque) * d.rpm / 9549 / (e.powerKw || 285) * 100 : Math.max(0, d.torque) / (e.torqueNm || 500) * 100;
             const h = this.holds[name] || (this.holds[name] = { v: null, at: 0 }), nowMs = Date.now();
             if (!isNum(h.v) || cur >= h.v || nowMs - h.at > (e.holdMs || 5000)) { h.v = cur; h.at = nowMs; }
+            h.cur = cur;
             return h.v;
         }
         if (name === 'torquePct' || name === 'powerPct') {
@@ -1933,6 +1934,14 @@ class HudApp {
             case 'nmHold': { const v = this._raw('torqueHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.torqueNm || 500))) : '--'; }
             case 'hpHold': { const v = this._raw('powerHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.powerKw || 285) * 1.341)) : '--'; }
             case 'warmState': return this._warmState();
+            case 'nmUnit': case 'hpUnit': {          // MAX while the held peak is shown, else the unit
+                const h = this.holds[name === 'nmUnit' ? 'torqueHoldPct' : 'powerHoldPct'];
+                return h && isNum(h.v) && isNum(h.cur) && h.v - h.cur > 0.5 ? (name === 'nmUnit' ? 'MAX NM' : 'MAX HP') : (name === 'nmUnit' ? 'NM' : 'HP');
+            }
+            case 'hvKwh': {          // the energy in the high-voltage battery: its charge x the usable size (config.battery.usableKwh), an estimate
+                const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc'), cap = (this.config.battery || {}).usableKwh || 21;
+                return isNum(soc) ? (soc / 100 * cap).toFixed(1) + ' KWH' : '';
+            }
             case 'warmBusy': { const ws = this._warmState(); return ws === 'WARM' ? '' : ws; }        // the big state at the top right, only while not warm
             case 'warmOk': return this._warmState() === 'WARM' ? 'WARM' : '';                      // the small green one at the top left
             case 'v12Line': {
