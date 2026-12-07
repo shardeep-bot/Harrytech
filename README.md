@@ -59,7 +59,7 @@ then `node kit/tools/preview.js dist/harry_hud` runs it on a PC with demo data.
 
 ## HT HUD Simple (apps/ht_hud_simple)
 
-A second, simpler head-up display next to HT HUD. A thin angled bar shows the revs; two round dials show torque and power
+A second, simpler head-up display next to HT HUD. A thin angled bar shows the revs; two round dials (picture 560 x 196) show torque and power
 (against the dyno peaks in `config.engine`, 870 Nm / 391.5 kW, each figure held at its peak for 5 s with an amber tick, then
 back to live; the highest of the drive is written under each dial). A thin regen / drive strip on top comes from the cluster's
 eDRIVE needle. The gear shows its programme (D4, S4, M4), and small readouts show WARM / WARMING / COLD (oil and coolant 80 C,

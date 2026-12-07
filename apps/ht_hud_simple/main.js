@@ -26,7 +26,7 @@ let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
 
 const SCENE = Draw.SCENE, IW = Draw.IW, IH = Draw.IH;
-const BASE_Y = 140;                       // the picture's top at Position 0 (bottom 300: clear of BMW's speed at y 320)
+const BASE_Y = 110;                       // the picture's top at Position 0 (bottom 306: clear of BMW's speed at y 320)
 const TRANSPARENT = [0, 0, 0, 0];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const asBuffer = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.length);
@@ -297,8 +297,8 @@ mgu.run({
             const t = ctx.theme(), c = ctx.canvas(1600, 520).clear(t.bg);
             c.text('HT HUD Simple', 40, 70, 44, t.text, { font: 'bold', literal: true });
             c.text(status(), 40, 120, 26, t.dim, { literal: true });
-            c.fillRect(40, 150, IW * 2 + 40, IH * 2 + 40, '#000000');
-            Draw.drawHud(shifted(c, 60, 170, 2), frameData(), drawOpts());
+            c.fillRect(40, 150, IW * 1.6 + 40, IH * 1.6 + 40, '#000000');
+            Draw.drawHud(shifted(c, 60, 170, 1.6), frameData(), drawOpts());
             const d = car.data();
             c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
