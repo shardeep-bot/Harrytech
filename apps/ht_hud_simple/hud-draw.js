@@ -69,7 +69,7 @@ function gearText(d) {
 /** A lit cell is solid, an unlit one a thin outline (nothing solid where nothing is lit). */
 function cell(cv, q, col, lit) {
     if (lit) { cv.quad(q, col); return; }
-    cv.stroke(q.concat([q[0]]), 1.6, withAlpha(col, 0.6));
+    cv.stroke(q.concat([q[0]]), 2, withAlpha(col, 0.9));
 }
 
 /** Revs: the thin angled bar with 0 2 4 6 8 under it, red from the rev limit. */
@@ -77,7 +77,7 @@ function revBar(cv, d, o) {
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
     for (let k = 0; k < CELLS; k++) {
         const mid = (k + 0.5) / CELLS * SCALE_MAX;
-        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 3.4), mid >= redline - 300 ? RPMRED : RPM, mid <= rpm);
+        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 5), mid >= redline - 300 ? RPMRED : RPM, mid <= rpm);
     }
     [2, 4, 6, 8].forEach((v) => {
         const p = at(v * 1000 / SCALE_MAX);
@@ -175,6 +175,8 @@ function drawHud(cv, d, o) {
     }
     // the gear, big, at the foot of the bar
     if (show.gear !== false) cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
+    // test label: the engine speed the HUD is using, as a number
+    if (show.gear !== false) cv.text('RPM ' + (isNum(d.rpm) ? Math.round(d.rpm) : '--'), 96, 160, 22, WHITE, { align: 'left', font: 'bold', literal: true });
     if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 174], [14 + i * 22 + 20, 174], [14 + i * 22 + 20, 180], [14 + i * 22, 180]], c));
     // the dial size (setting, 100 to 80 %): the smaller they are, the higher they sit (100 % is 0.8.1's place)
     const ds = Math.max(0.7, Math.min(1, o.dialScale || 1)), dcy = 120 - 60 * (1 - ds);
