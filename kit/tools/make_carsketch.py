@@ -1,59 +1,93 @@
 #!/usr/bin/env python3
 """Turns the line sketch of the car (art/ht_xdrive_car_sketch.jpg, the owner's own drawing, white lines on black; front of the
-car at the left) into apps/ht_xdrive/carsketch.js: two 8 bit planes at the size it is drawn at, deflated and base64 coded.
-  lines    = the sketch's lines (alpha of the line colour)
-  interior = 255 inside the outline of the car (the sapphire paint), 0 outside
-Wheel ellipses (rims) are found by hand in the original and mapped through the same crop and scale.
+car at the left) into apps/ht_xdrive/carsketch.js as VECTORS, so the app draws it with plain lines and rectangles (no pixel
+image, which the car's renderer does not take for an app with the standard chrome):
+  paths  = the sketch's lines, thinned to their centre and traced as polylines (x, y pairs)
+  spans  = the inside of the car's outline as horizontal runs [y, x0, x1, h] (the sapphire paint)
+  wheels = the rim ellipses (centre, semi axes, angle) for the rings
   python3 kit/tools/make_carsketch.py [source.jpg] [target_w] [target_h]
 """
 import base64, json, os, sys, zlib
-import numpy as np
-from PIL import Image, ImageFilter
+import numpy as np, cv2
+from PIL import Image
 from scipy import ndimage as ndi
+from skimage.morphology import skeletonize
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'art', 'ht_xdrive_car_sketch.jpg')
-TW = int(sys.argv[2]) if len(sys.argv) > 2 else 700
-TH = int(sys.argv[3]) if len(sys.argv) > 3 else 440
+TW = int(sys.argv[2]) if len(sys.argv) > 2 else 640
+TH = int(sys.argv[3]) if len(sys.argv) > 3 else 400
 # rim ellipses fitted by eye over the sketch's wheels (centre x, y, semi major, semi minor, angle in degrees, y down), in the original
 RIMS = {'front': (1057, 1208, 140, 97, -40), 'rear': (2063, 852, 118, 82, -62)}
 
-im = Image.open(src).convert('L')
-a = np.array(im)
+a = np.array(Image.open(src).convert('L'))
 ys, xs = np.where(a > 90)
 M = 14
 x0, x1, y0, y1 = xs.min() - M, xs.max() + M, ys.min() - M, ys.max() + M
 cw, ch = x1 - x0 + 1, y1 - y0 + 1
 k = min(TW / cw, TH / ch)
 w, h = int(round(cw * k)), int(round(ch * k))
+S = 3                                                   # working resolution: three times the target
 
-# interior: flood the outside of a slightly closed line mask
 lines = a > 90
-closed = ndi.binary_dilation(lines, iterations=5)
+closed = ndi.binary_dilation(lines, iterations=6)
 lab, _ = ndi.label(~closed)
-inside = ~(lab == lab[0, 0])
-inside = ndi.binary_fill_holes(inside)
+inside = ndi.binary_fill_holes(~(lab == lab[0, 0]))
 
-def plane(arr, thicken):
-    img = Image.fromarray(arr.astype(np.uint8)).crop((x0, y0, x1 + 1, y1 + 1))
-    if thicken:
-        img = img.filter(ImageFilter.MaxFilter(3))
-    return np.array(img.resize((w, h), Image.LANCZOS))
+def crop(arr, size, interp):
+    return cv2.resize(arr[y0:y1 + 1, x0:x1 + 1], size, interpolation=interp)
 
-L = plane(np.where(a > 40, a, 0), True).astype(np.float32)
-L = np.clip(L * 1.6, 0, 255).astype(np.uint8)
-I = plane(inside * 255, False)
-I = (I > 128).astype(np.uint8) * 255
-I = np.array(Image.fromarray(I).filter(ImageFilter.GaussianBlur(0.6)))
+# --- the inside of the outline, as runs
+I = crop(inside.astype(np.uint8) * 255, (w, h), cv2.INTER_AREA) > 127
+spans = []
+for y in range(h):
+    row = I[y]
+    xs_ = np.flatnonzero(np.diff(np.concatenate(([0], row.astype(np.int8), [0]))))
+    for s, e in zip(xs_[0::2], xs_[1::2]):
+        spans.append([y, int(s), int(e)])
 
-anch = {}
+# --- the lines, thinned and traced
+Lm = crop((a > 90).astype(np.uint8) * 255, (w * S, h * S), cv2.INTER_AREA) > 100
+sk = skeletonize(Lm)
+pts = set(zip(*np.nonzero(sk)))
+N8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+def nb(p): return [(p[0] + dy, p[1] + dx) for dy, dx in N8 if (p[0] + dy, p[1] + dx) in pts]
+deg = {p: len(nb(p)) for p in pts}
+seen = set()                                            # visited steps (frozenset of two pixels)
+paths = []
+def walk(start, nxt):
+    path = [start, nxt]; seen.add(frozenset((start, nxt))); prev, cur = start, nxt
+    while deg[cur] == 2:
+        n = [q for q in nb(cur) if q != prev and frozenset((cur, q)) not in seen]
+        if not n: break
+        prev, cur = cur, n[0]; seen.add(frozenset((prev, cur))); path.append(cur)
+    return path
+nodes = [p for p in pts if deg[p] != 2]
+for p in nodes:
+    for q in nb(p):
+        if frozenset((p, q)) not in seen: paths.append(walk(p, q))
+for p in list(pts):                                     # closed loops with no node
+    for q in nb(p):
+        if frozenset((p, q)) not in seen: paths.append(walk(p, q))
+out_paths = []
+for path in paths:
+    c = np.array([[x, y] for y, x in path], np.float32)
+    if len(c) < 3: continue
+    if len(c) >= 9:                                     # smooth the pixel steps, ends stay where they are
+        ker = np.ones(7) / 7; pad = np.pad(c, ((3, 3), (0, 0)), mode='edge')
+        sm = np.stack([np.convolve(pad[:, i], ker, mode='valid') for i in range(2)], 1)
+        sm[0], sm[-1] = c[0], c[-1]; c = sm
+    ap = cv2.approxPolyDP(c.reshape(-1, 1, 2).astype(np.float32), 1.0, False).reshape(-1, 2) / S
+    if len(ap) >= 2 and np.hypot(*(ap.max(0) - ap.min(0))) >= 1.2:
+        out_paths.append([round(float(v), 1) for q in ap for v in q])
+
+wheels = {}
 for name, (hx, hy, ra, rb, ang) in RIMS.items():
-    anch[name] = {'x': round((hx - x0) * k, 1), 'y': round((hy - y0) * k, 1), 'a': round(ra * k, 1), 'b': round(rb * k, 1), 'ang': ang}
+    wheels[name] = {'x': round((hx - x0) * k, 1), 'y': round((hy - y0) * k, 1), 'a': round(ra * k, 1), 'b': round(rb * k, 1), 'ang': ang}
 
-blob = base64.b64encode(zlib.compress(L.tobytes() + I.tobytes(), 9)).decode()
+blob = base64.b64encode(zlib.compress(json.dumps({'paths': out_paths, 'spans': spans}, separators=(',', ':')).encode(), 9)).decode()
 out = os.path.join(ROOT, 'apps', 'ht_xdrive', 'carsketch.js')
 with open(out, 'w') as f:
     f.write("'use strict';\n// generated by kit/tools/make_carsketch.py from the owner's own line sketch; do not edit.\n")
-    f.write('module.exports = %s;\n' % json.dumps({'w': w, 'h': h, 'wheels': anch, 'data': blob}))
-print('carsketch.js: %dx%d, wheels %s, %.0f KB' % (w, h, anch, os.path.getsize(out) / 1024))
-Image.fromarray(np.dstack([np.maximum(L, I // 6), np.maximum(L, I // 5), np.maximum(L, I // 3)])).save('/tmp/carsketch_check.png')
+    f.write('module.exports = %s;\n' % json.dumps({'w': w, 'h': h, 'wheels': wheels, 'data': blob}))
+print('carsketch.js: %dx%d, %d paths, %d points, %d spans, %.0f KB' % (w, h, len(out_paths), sum(len(p) // 2 for p in out_paths), len(spans), os.path.getsize(out) / 1024))

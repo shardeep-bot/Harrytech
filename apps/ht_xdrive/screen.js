@@ -6,48 +6,34 @@
  */
 const zlib = require('zlib');
 const { withAlpha } = require('./kit/canvas');
-const { setImage } = require('./kit/record');
+const G = require('./kit/gauges');
 const SK = require('./carsketch');
 
 const FRONT = '#46aaff', REAR = '#ff9640';
-const LINE = [208, 218, 238];
+const LINE = [208, 218, 238, 255];
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
-let planes = null;
-const images = new Map();                  // theme name -> image id
-function carImage(t) {
-    let id = images.get(t.name);
-    if (id !== undefined) return id;
-    if (!planes) {
-        const raw = zlib.inflateSync(Buffer.from(SK.data, 'base64'));
-        planes = { L: raw.subarray(0, SK.w * SK.h), I: raw.subarray(SK.w * SK.h) };
-    }
-    const { w, h } = SK, bg = require('./kit/canvas').rgba(t.bg), d = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++) {
-        const g = 1 - y / h;                                                    // sapphire black paint, a little lighter towards the roof
-        const p = [15 + 17 * g, 20 + 22 * g, 36 + 40 * g];
-        for (let x = 0; x < w; x++) {
-            const k = y * w + x, i = planes.I[k] / 255, l = Math.min(1, planes.L[k] / 255), o = k * 4;
-            for (let c = 0; c < 3; c++) {
-                const v = bg[c] * (1 - i) + p[c] * i;
-                d[o + c] = Math.round(v * (1 - l) + LINE[c] * l);
-            }
-            d[o + 3] = 255;
-        }
-    }
-    id = 9001 + images.size;
-    setImage(id, w, h, d);
-    images.set(t.name, id);
-    d.themeId = id;
-    carData.set(id, d);
-    return id;
+let shape = null;
+function load() {
+    if (!shape) shape = JSON.parse(zlib.inflateSync(Buffer.from(SK.data, 'base64')).toString());
+    return shape;
 }
-const carData = new Map();
 
+/** The car as vectors (sapphire paint as runs, the sketch's lines as strokes), cached as one layer per theme. */
 function drawCarPicture(cv, t, x, y) {
-    const id = carImage(t);
-    if (cv.image) cv.image(id, x, y, SK.w, SK.h);
-    else cv.drawImage(carData.get(id), SK.w, SK.h, x, y, SK.w, SK.h);
+    const L = G.layer('xdrive-car|' + t.name, SK.w, SK.h, (c) => {
+        const d = load(), n = SK.h;
+        d.spans.forEach(([row, x0, x1]) => {
+            const g = 1 - row / n;                                                // a little lighter towards the roof
+            c.fillRect(x0, row, x1 - x0, 1.02, [Math.round(15 + 17 * g), Math.round(20 + 22 * g), Math.round(36 + 40 * g), 255]);
+        });
+        d.paths.forEach((p) => {
+            const pts = [];
+            for (let i = 0; i < p.length; i += 2) pts.push([p[i], p[i + 1]]);
+            c.stroke(pts, 2.1, LINE);
+        });
+    }, 1);
+    cv.blit(L, x, y);
 }
 
 /** Points of a wheel's rim ellipse, scaled by s about its centre. */

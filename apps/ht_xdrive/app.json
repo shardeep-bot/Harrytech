@@ -2,7 +2,7 @@
   "id": "ht_xdrive",
   "title": "HT xDrive",
   "description": "Live torque and power split between the front and rear axle (xDrive): an X5 line drawing with a ring on the driving axle, per-axle numbers, peaks and the averages of the drive. Read-only.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "vendor": "custom",
   "loggingId": "OAH4",
   "iconGlyph": "gauge",
