@@ -102,7 +102,8 @@ function startHud(ctx) {
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
-        try { new UnitScan(ctx, log, () => clientVisible() && !isDemo() && settings.get('scanUnits') === true).start(); } catch (e) { log.info('unit scan off: ' + (e && e.message || e)); }
+        let scan = null;
+        try { scan = new UnitScan(ctx, log, () => clientVisible() && !isDemo() && settings.get('scanUnits') === true).start(); } catch (e) { log.info('unit scan off: ' + (e && e.message || e)); }
         try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
         try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
             const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -318,7 +319,9 @@ function startHud(ctx) {
             if (paused()) return 'HUD: giving way to BMW';
             return 'HUD: on';
         };
-        return { mode, status, frameData, drawOpts, car };
+        /** Lines for the app's own screen on the car: the wheel signal as it arrives, and the control-unit list while that setting is on. */
+        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', scanOn: settings.get('scanUnits') === true, scanState: scan ? scan.state : '', units: scan ? scan.rows : [] });
+        return { mode, status, frameData, drawOpts, car, diag };
 }
 
 mgu.run({
@@ -330,7 +333,7 @@ mgu.run({
     start(ctx) {
         const { ui, settings } = ctx;
         const hud = ctx.background || startHud(ctx);
-        const { mode, status, frameData, drawOpts, car } = hud;
+        const { mode, status, frameData, drawOpts, car, diag } = hud;
         ctx.onTab && ctx.onTab(() => {});
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
@@ -341,8 +344,14 @@ mgu.run({
             c.text(status(), 40, 120, 26, t.dim, { literal: true });
             c.fillRect(40, 150, IW * 1.6 + 40, IH * 1.6 + 40, '#000000');
             Draw.drawHud(shifted(c, 60, 170, 1.6), frameData(), drawOpts());
+            const g = diag();
+            c.text(g.wheels, 40, 490, 20, t.text, { literal: true });
+            if (g.scanOn) {
+                c.text('Control units: ' + g.scanState, 1020, 150, 22, t.text, { font: 'bold', literal: true });
+                g.units.slice(0, 52).forEach((u, i) => c.text(u, 1020 + (i % 4) * 145, 186 + Math.floor(i / 4) * 24, 18, t.dim, { literal: true }));
+            }
             const d = car.data();
-            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
+            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 515, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
         });
     },

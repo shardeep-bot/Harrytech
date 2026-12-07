@@ -39,8 +39,17 @@ class WheelSlip {
         };
         walk(v, 0);
         if (this.seen < 3) { this.seen++; this.log.info('wheel speeds raw: ' + JSON.stringify(v)); }
+        this.rawAt = Date.now(); this.last = got;
         if (WHEELS.some((w) => typeof got[w] !== 'number' || !isFinite(got[w]) || got[w] < 0 || got[w] >= 65535)) { this.raw = null; return; }
         this.raw = got; this.rawAt = Date.now();
+    }
+
+    /** One line for the screen: the four raw wheel values as the car sends them, or why there are none. */
+    info() {
+        if (!this.rawAt) return 'wheel speeds: no signal yet';
+        const age = Date.now() - this.rawAt;
+        const r = this.last;
+        return 'wheel speeds (raw): ' + (r ? WHEELS.map((w) => w + ' ' + (typeof r[w] === 'number' ? Math.round(r[w] * 100) / 100 : '-')).join('  ') : 'unreadable') + (age > 3000 ? '  (' + Math.round(age / 1000) + ' s old)' : '');
     }
 
     steer(deg) { if (typeof deg === 'number' && isFinite(deg)) { this.steerDeg = deg; this.steerAt = Date.now(); } }
