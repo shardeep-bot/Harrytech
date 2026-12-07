@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Harry HUD - an M-style head-up display for the X5: rev rail, gear over speed, and small readouts for
+ * HT HUD - an M-style head-up display for the X5: rev rail, gear over speed, and small readouts for
  * fuel, battery and torque / power. Nothing is drawn behind it (clear glass stays clear).
  *
  * Safety: the picture goes to the HUD through the Cluster renderer (cluster-render) as a plain image layer,
@@ -194,7 +194,7 @@ mgu.run({
         label();
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(1600, 520).clear(t.bg);
-            c.text('Harry HUD', 40, 70, 44, t.text, { font: 'bold', literal: true });
+            c.text('HT HUD', 40, 70, 44, t.text, { font: 'bold', literal: true });
             c.text(status(), 40, 120, 26, t.dim, { literal: true });
             c.fillRect(40, 160, IW * 2 + 40, IH * 2 + 40, '#000000');
             Draw.drawHud(shifted(c, 60, 180, 2), frameData(), drawOpts());

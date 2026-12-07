@@ -1,6 +1,6 @@
 'use strict';
 /**
- * hud-draw.js - the Harry HUD's picture: an M-style rev rail, gear over speed, a few small readouts.
+ * hud-draw.js - the HT HUD's picture: an M-style rev rail, gear over speed, a few small readouts.
  *
  * Nothing is filled behind it: every pixel the picture does not draw stays transparent, which on a
  * head-up display is clear glass (a filled panel only adds haze between you and the road).
