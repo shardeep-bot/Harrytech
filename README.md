@@ -75,7 +75,7 @@ HUD type; BMW's typeface (BMW Type Next) is proprietary and is not in this repo.
 seven-segment type, and Cruise and Retro keep their own colours, as upstream. The M and Night themes are still in the
 menu.
 
-**Torque & power layout (Harry HUD Widgets):** the default layout. Torque (Nm) and power (HP) as thin bars at the top left,
+**Torque & power layout (Harry HUD Widgets):** the default layout. Torque (Nm) and power (HP) as audio-meter bars of 20 cells (5 % each) at the top left,
 as a share of the dyno peaks in `app.json` `config.engine` (870 Nm, 525 hp = 391.5 kW; `holdMs` 5000), each coloured green up to 60 %, amber to 85 % and red beyond, held at its
 highest for 5 s before it falls back to the live value. The gear is at the top middle. The top right shows WARM only when oil and
 coolant are at 80 C and the gearbox oil at 60 C (the Warm-Up app's limits), else COLD (one is over 20 C under) or WARMING, with

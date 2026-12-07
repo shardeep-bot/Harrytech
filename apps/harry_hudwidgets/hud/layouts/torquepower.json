@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "Torque & power",
-  "_about": "Harry's minimal HUD: torque (Nm) and power (HP) as thin bars at the top left, each as a share of the dyno peaks in app.json config.engine (870 Nm, 525 hp) and held at its highest for config.engine.holdMs (5 s) before falling back to the live value; the gear at the top middle; the engine's warm-up state at the top right (WARM only when oil and coolant are at 80 C and the gearbox oil at 60 C, the Warm-Up app's limits; COLD while one is more than 20 C under, else WARMING, and the line under it names each one not yet warm with its temperature; the gearbox is left out on a car that does not tell it). Kept inside the visible HUD, x 120..680, y 100..380, and clear of BMW's own speed at the bottom left. The numbers come from the engine control unit's torque estimate, not a dyno. The bars are green up to 60 %, amber from 60 to 85 % and red from 85 to 100 % of the dyno peak. Nothing is drawn behind them: on the HUD black is see-through glass.",
+  "_about": "Harry's minimal HUD: torque (Nm) and power (HP) as thin bars at the top left, each as a share of the dyno peaks in app.json config.engine (870 Nm, 525 hp) and held at its highest for config.engine.holdMs (5 s) before falling back to the live value; the gear at the top middle; the engine's warm-up state at the top right (WARM only when oil and coolant are at 80 C and the gearbox oil at 60 C, the Warm-Up app's limits; COLD while one is more than 20 C under, else WARMING, and the line under it names each one not yet warm with its temperature; the gearbox is left out on a car that does not tell it). Kept inside the visible HUD, x 120..680, y 100..380, and clear of BMW's own speed at the bottom left. The numbers come from the engine control unit's torque estimate, not a dyno. The bars are green up to 60 %, amber from 60 to 85 % and red from 85 to 100 % of the dyno peak. Nothing is drawn behind them: on the HUD black is see-through glass. Each bar is 20 cells of 5 % (12 green, 5 amber, 3 red), like an audio level meter.",
   "widgets": [
     {
       "id": "tq_label",
@@ -38,12 +38,12 @@
       "x": 140,
       "y": 134,
       "w": 190,
-      "h": 8,
+      "h": 10,
       "signal": "torqueHoldPct",
       "min": 0,
       "max": 100,
-      "segments": 40,
-      "gap": 1,
+      "segments": 20,
+      "gap": 3,
       "colors": [
         [
           47,
@@ -107,12 +107,12 @@
       "x": 140,
       "y": 188,
       "w": 190,
-      "h": 8,
+      "h": 10,
       "signal": "powerHoldPct",
       "min": 0,
       "max": 100,
-      "segments": 40,
-      "gap": 1,
+      "segments": 20,
+      "gap": 3,
       "colors": [
         [
           47,
