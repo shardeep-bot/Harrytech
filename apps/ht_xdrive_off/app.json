@@ -2,7 +2,7 @@
   "id": "ht_xdrive_off",
   "title": "HT xDrive Off",
   "description": "WRITES TO THE CAR: switches the xDrive front drive off (rear-wheel drive) until the ignition is cycled, for the unit versions it is known on. Parked only, two presses. Separate from HT xDrive, which only reads.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "vendor": "custom",
   "loggingId": "OAH5",
   "iconGlyph": "gauge",
@@ -13,7 +13,15 @@
     "idrive7-renderd": "2.1.15"
   },
   "signals": {
-    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {},
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    },
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
       "statusHandBrake": "rs"

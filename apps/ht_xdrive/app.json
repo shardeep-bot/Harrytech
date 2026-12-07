@@ -2,7 +2,7 @@
   "id": "ht_xdrive",
   "title": "HT xDrive",
   "description": "Live torque and power split between the front and rear axle (xDrive), top-down X5 G05 view, peaks and a two-minute trace. Read-only.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "vendor": "custom",
   "loggingId": "OAH4",
   "iconGlyph": "gauge",
@@ -13,7 +13,15 @@
     "idrive7-renderd": "2.1.15"
   },
   "signals": {
-    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {},
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    },
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs"
     },
