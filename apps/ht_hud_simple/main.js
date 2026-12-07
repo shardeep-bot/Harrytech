@@ -3,7 +3,7 @@
  * HT HUD Pro - an M-style head-up display for the X5: the thin angled bar is the revs, the two round dials are torque and power (against
  * the dyno peaks in app.json, each held at its peak for 5 s), a thin regen / drive strip on top, the gear, and small
  * warm-up, drive source (engine / electric / hybrid), high-voltage battery (% and kWh) and 12 V readouts, and the turn-by-turn
- * directions in their own small layer at the bottom right (nav.js, hud_nav.js: Redline's, MIT). Nothing is drawn behind it (clear glass stays clear).
+ * directions in their own small layer at the bottom right of the picture (nav.js, hud_nav.js: Redline's, MIT). Nothing is drawn behind it (clear glass stays clear).
  *
  * Read-only: it only listens to the car's signals and asks the control units for readings (22 / OBD 01); it never writes.
  * The picture goes to the HUD through the Cluster renderer (cluster-render) as a plain image layer. It starts on the
@@ -206,7 +206,7 @@ function startHud(ctx) {
         const navMode = () => { const m = settings.get('navDirections'); return m === 'off' || m === 'near' ? m : 'route'; };
         const navPlace = () => {
             const r = placeOf(), k = r.w / IW, w = Math.round(NavPic.NW * k), h = Math.round(NavPic.NH * k);
-            return { x: r.x + r.w - w, y: clamp(r.y + r.h + 4, 0, SCENE.h - h), w, h };
+            return { x: r.x + r.w - w, y: clamp(r.y + r.h - h, 0, SCENE.h - h), w, h };
         };
         let cr = null, layer = 0, shown = '', target = null, first = true, lastKey = '', timer = null;
         const cv = new Canvas(IW, IH);
