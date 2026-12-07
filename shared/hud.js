@@ -1878,10 +1878,12 @@ class HudApp {
             case 'evKw': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0 ? '+' : e.kw < 0 ? '-' : '') + Math.abs(Math.round(e.kw)) : '--'; }
             case 'evSoc': { const e = this.edrive, v = e && isNum(e.soc) ? e.soc : this._raw('hvSoc'); return isNum(v) ? String(Math.round(v)) : '--'; }
             case 'evRange': { const e = this.edrive; return e && isNum(e.rangeKm) ? String(Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm)) : '--'; }
-            case 'evLine': {       // "62%  38 KM": the charge and eDrive's real electric range; nothing until one is known
+            case 'evLine': {       // "-22 KW  61%  38 KM": eDrive's kW (+ drive, - regen), the charge, the electric range; only what is known
                 const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc');
                 const km = e && isNum(e.rangeKm) ? Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm) : null;
-                return isNum(soc) ? Math.round(soc) + '%' + (km !== null ? '  ' + km + ' ' + (us ? 'MI' : 'KM') : '') : '';
+                const kw = e && isNum(e.kw) ? (e.kw > 0.5 ? '+' : e.kw < -0.5 ? '-' : '') + Math.abs(Math.round(e.kw)) + ' KW' : '';
+                const rest = isNum(soc) ? Math.round(soc) + '%' + (km !== null ? '  ' + km + ' ' + (us ? 'MI' : 'KM') : '') : '';
+                return [kw, rest].filter(Boolean).join('   ');
             }
             case 'warmWho': {      // each one not yet warm, coldest first, e.g. "GEARBOX 42°  OIL 71°"
                 const late = this._warmItems().filter((x) => x.v < x.warm).sort((p, q) => (q.warm - q.v) - (p.warm - p.v));
