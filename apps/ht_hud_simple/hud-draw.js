@@ -170,6 +170,8 @@ function drawHud(cv, d, o) {
     // the two dials: torque and power, with the highest of this drive under each
     if (show.torque !== false) dial(cv, 395, 120, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false);
     if (show.power !== false) dial(cv, 495, 120, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false);
+    // the rear axle's steering angle (Integral Active Steering), small, under the three stripes at the left
+    if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 14, 193, 15, WHITE, { align: 'left', font: 'bold', literal: true });
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
     if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 120, 186, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
 }

@@ -21,7 +21,6 @@ const { Battery12 } = require('./battery12');
 const { Gearbox } = require('./gearbox_oil');
 const { Misfire } = require('./misfire');
 const { WheelSlip } = require('./slip');
-const { UnitScan } = require('./unit_scan');
 const { RearSteer } = require('./rear_steer');
 const Nav = require('./nav');
 const NavPic = require('./hud_nav');
@@ -103,9 +102,8 @@ function startHud(ctx) {
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
-        let scan = null, rear = null;
-        try { rear = new RearSteer(ctx, log, () => clientVisible() && !isDemo() && settings.get('showRearSteer') === true).start(); } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
-        try { scan = new UnitScan(ctx, log, () => clientVisible() && !isDemo() && settings.get('scanUnits') === true).start(); } catch (e) { log.info('unit scan off: ' + (e && e.message || e)); }
+        let rear = null;
+        try { rear = new RearSteer(ctx, log, () => clientVisible() && !isDemo() && settings.get('showRearSteer') !== false).start(); } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
         try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
         try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
             const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -174,6 +172,7 @@ function startHud(ctx) {
             const ws = warmState(d);
             out.warm = ws.state; out.warmLate = ws.late;
             out.misfire = misfire ? misfire.alert(now) : null;
+            { const ra = rear && !d.demo && settings.get('showRearSteer') !== false ? rear.angle() : null; out.rearDeg = ra && ra.valid === 1 ? ra.deg : null; }
             out.slip = slip && !d.demo && settings.get('showSlip') !== false ? slip.update(d.speed, now) : null;
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
@@ -187,7 +186,7 @@ function startHud(ctx) {
         const on = (k) => settings.get(k) !== false;
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
-            show: { rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'),
+            show: { rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'),
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
@@ -273,7 +272,7 @@ function startHud(ctx) {
         };
 
         const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
@@ -322,7 +321,7 @@ function startHud(ctx) {
             return 'HUD: on';
         };
         /** Lines for the app's own screen on the car: the wheel signal as it arrives, and the control-unit list while that setting is on. */
-        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', rear: rear && settings.get('showRearSteer') === true ? rear.info() : '', scanOn: settings.get('scanUnits') === true, scanState: scan ? scan.state : '', units: scan ? scan.rows : [], ids: scan ? scan.ids : [] });
+        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
         return { mode, status, frameData, drawOpts, car, diag };
 }
 
@@ -349,11 +348,6 @@ mgu.run({
             const g = diag();
             c.text(g.wheels, 1020, 112, 17, t.text, { literal: true });
             if (g.rear) c.text(g.rear, 1020, 76, 20, t.text, { font: 'bold', literal: true });
-            if (g.scanOn) {
-                c.text('Control units: ' + g.scanState, 1020, 150, 22, t.text, { font: 'bold', literal: true });
-                g.units.slice(0, 52).forEach((u, i) => c.text(u, 1020 + (i % 4) * 145, 176 + Math.floor(i / 4) * 20, 16, t.dim, { literal: true }));
-                g.ids.slice(0, 12).forEach((u, i) => c.text(u, 1020 + (i % 2) * 290, 396 + Math.floor(i / 2) * 18, 15, t.text, { literal: true }));
-            }
             const d = car.data();
             c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);

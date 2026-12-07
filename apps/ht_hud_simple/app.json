@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
   "description": "Head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, E for the engine / electric drive, warm-up, hybrid battery, 12 V, turn-by-turn directions and a misfire alert",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -300,16 +300,10 @@
       "default": true
     },
     {
-      "key": "scanUnits",
-      "label": "List the car's control units in the log (once, read-only)",
-      "type": "bool",
-      "default": false
-    },
-    {
       "key": "showRearSteer",
-      "label": "Rear axle steering angle on the app screen (read-only)",
+      "label": "Rear axle steering angle (HUD and app screen)",
       "type": "bool",
-      "default": false
+      "default": true
     },
     {
       "key": "showElectric",
@@ -384,7 +378,6 @@
     "hud_nav.js",
     "misfire.js",
     "slip.js",
-    "unit_scan.js",
     "rear_steer.js"
   ],
   "config": {
