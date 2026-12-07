@@ -1,8 +1,9 @@
 'use strict';
 /**
- * HT HUD Simple - an M-style head-up display for the X5: the angled bar is torque, the round dial is power (both against
+ * HT HUD Simple - an M-style head-up display for the X5: the thin angled bar is the revs, the two round dials are torque and power (against
  * the dyno peaks in app.json, each held at its peak for 5 s), a thin regen / drive strip on top, the gear, and small
- * warm-up, high-voltage battery (% and kWh) and 12 V readouts. Nothing is drawn behind it (clear glass stays clear).
+ * warm-up, drive source (engine / electric / hybrid), high-voltage battery (% and kWh) and 12 V readouts, and the turn-by-turn
+ * directions in their own small layer at the bottom right (nav.js, hud_nav.js: Redline's, MIT). Nothing is drawn behind it (clear glass stays clear).
  *
  * Read-only: it only listens to the car's signals and asks the control units for readings (22 / OBD 01); it never writes.
  * The picture goes to the HUD through the Cluster renderer (cluster-render) as a plain image layer. It starts on the
@@ -18,6 +19,8 @@ const { HudClaim } = require('./kit/hud_claim');
 const Draw = require('./hud-draw');
 const { Battery12 } = require('./battery12');
 const { Gearbox } = require('./gearbox_oil');
+const Nav = require('./nav');
+const NavPic = require('./hud_nav');
 
 let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
@@ -49,6 +52,9 @@ mgu.run({
         const TQ_MAX = eng.torqueNm || 870, PW_MAX = eng.powerKw || 391.5, HOLD_MS = eng.holdMs || 5000;
         let batSeen = 0;
         const extra = {
+            'de.bmw.infotainment.misc.MDrive': {
+                dataDisplayGearbox: (v) => { const r = v && v.displayProgramGearbox; live.program = r === 'S_MINUS_PROGRAMM' || r === 1 ? 'S' : r === 'M_MINUS_PROGRAMM' || r === 2 ? 'M' : 'D'; },
+            },
             'de.bmw.infotainment.drivingexcitement.Efficiencytainment2': {
                 // the cluster's own eDRIVE needle: the electric drive and the recuperation as shares of their most (eDrive's code, MIT)
                 statusPowerRelativHybrid: (v) => {
@@ -100,7 +106,7 @@ mgu.run({
         } catch (e) { log.info('hybrid battery read off: ' + (e && e.message || e)); }
 
         /* ---------- torque and power: share of the dyno peaks, each held at its peak for HOLD_MS ---------- */
-        const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } };
+        const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } }, drivePk = { nm: 0, kw: 0, idleAt: 0 };
         const hold = (h, cur, now) => { if (h.v === null || cur >= h.v || now - h.at > HOLD_MS) { h.v = cur; h.at = now; } return h.v; };
         const isN = (v) => typeof v === 'number' && isFinite(v);
 
@@ -118,12 +124,18 @@ mgu.run({
         /** What the picture shows now (live values, or the demo drive's). */
         const frameData = () => {
             const d = car.data(), now = Date.now();
-            const out = { gear: d.gear, stage: d.stage };
+            const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
             const tq = isN(d.torque) ? Math.max(0, d.torque) : null;
             const kw = tq !== null && isN(d.rpm) ? tq * d.rpm / 9549 : null;
             out.torqueNm = tq; out.hp = kw !== null ? kw * 1.341 : null;
             out.torquePct = tq !== null ? tq / TQ_MAX * 100 : null;
             out.powerPct = kw !== null ? kw / PW_MAX * 100 : null;
+            if (tq !== null) {                           // the highest of this drive; a drive ends after 10 min with the engine stopped
+                if (isN(d.rpm) && d.rpm < 400) { if (!drivePk.idleAt) drivePk.idleAt = now; else if (now - drivePk.idleAt > 600000) { drivePk.nm = 0; drivePk.kw = 0; } } else drivePk.idleAt = 0;
+                if (tq > drivePk.nm) drivePk.nm = tq;
+                if (kw !== null && kw > drivePk.kw) drivePk.kw = kw;
+            }
+            out.driveNm = drivePk.nm; out.driveHp = drivePk.kw * 1.341;
             out.torqueMax = out.torquePct !== null ? hold(holds.t, out.torquePct, now) : null;
             out.powerMax = out.powerPct !== null ? hold(holds.p, out.powerPct, now) : null;
             if (out.torqueMax !== null && out.torquePct !== null && out.torqueMax > out.torquePct + 0.5) out.torqueNm = out.torqueMax / 100 * TQ_MAX;   // the number holds with the bar
@@ -133,15 +145,18 @@ mgu.run({
             if (live.evAt && now - live.evAt < 30000) { out.evDrive = live.evDrive; out.evRegen = live.evRegen; }
             out.volts12 = battery12 ? battery12.volts() : null;
             out.warm = warmState(d);
+            const engineOn = isN(d.rpm) && d.rpm >= 400, elec = isN(out.evDrive) && out.evDrive > 3;
+            out.src = engineOn ? (elec ? 'HYBRID' : 'ENGINE') : (elec || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
                 const ph = (now % 8000) / 8000;
-                out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM';
+                out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.program = 'S';
                 out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
             }
             return out;
         };
         const drawOpts = () => ({
-            show: { strip: settings.get('showStrip') !== false, warm: settings.get('showWarm') !== false,
+            redline: num('redline', 6500),
+            show: { strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
         /** Where the picture shows in the HUD's 800x480 scene. */
@@ -154,6 +169,14 @@ mgu.run({
 
         /* ---------- the HUD layer ---------- */
         const claim = new HudClaim('ht_hud_simple', log);
+        /* directions: the next turn in a small layer of its own under the picture, bottom right (as HT HUD Widgets does) */
+        let directions = null, navLayer = 0, navLast = '';
+        const navCv = new Canvas(NavPic.NW, NavPic.NH);
+        const navMode = () => { const m = settings.get('navDirections'); return m === 'off' || m === 'near' ? m : 'route'; };
+        const navPlace = () => {
+            const r = placeOf(), k = r.w / IW, w = Math.round(NavPic.NW * k), h = Math.round(NavPic.NH * k);
+            return { x: r.x + r.w - w, y: clamp(r.y + r.h + 4, 0, SCENE.h - h), w, h };
+        };
         let cr = null, layer = 0, shown = '', target = null, first = true, lastKey = '', timer = null;
         const cv = new Canvas(IW, IH);
 
@@ -174,7 +197,7 @@ mgu.run({
             log.info('hud: connecting to cluster-render');
         };
         const stopTimer = () => { if (timer) clearInterval(timer); timer = null; };
-        const dropLayer = () => { stopTimer(); if (cr && layer) cr.drop(layer); layer = 0; shown = ''; };
+        const dropLayer = () => { stopTimer(); if (cr && layer) cr.drop(layer); if (cr && navLayer) cr.drop(navLayer); layer = 0; navLayer = 0; navLast = ''; shown = ''; };
         const disconnect = () => { dropLayer(); if (cr) { cr.removeAllListeners(); cr.close(); cr = null; log.info('hud: off'); } target = null; };
 
         /** Whether the HUD is not ours to draw on right now (BMW's own content, disabled, unavailable). */
@@ -191,7 +214,7 @@ mgu.run({
             const r = placeOf();
             const sc = new ScaledCanvas(IW, IH, r.w / IW);
             sc.clear(TRANSPARENT);
-            Draw.drawHud(sc, { gear: 4, torquePct: 62, torqueMax: 70, torqueNm: 540, powerPct: 55, powerMax: 55, hp: 295, evDrive: 20, evRegen: 0, warm: 'WARM', soc: 64, kwh: 13.4, volts12: 12.6 }, drawOpts());
+            Draw.drawHud(sc, { rpm: 3600, gear: 4, stage: 'D', program: 'S', torquePct: 62, torqueMax: 70, torqueNm: 540, driveNm: 612, powerPct: 55, powerMax: 55, hp: 295, driveHp: 336, evDrive: 20, evRegen: 0, src: 'HYBRID', warm: 'WARM', soc: 64, kwh: 13.4, volts12: 12.6 }, drawOpts());
             big.strokeRoundRect(r.x, r.y, r.w, r.h, 4, 1, withAlpha('#4FD6FF', 0.7));
             big.blit(sc.canvas, r.x, r.y);
             if (!cr.pixels(layer, null, asBuffer(big.d))) log.warn('hud: test pattern pixels refused');
@@ -200,23 +223,34 @@ mgu.run({
         };
 
         const showHud = () => {
-            if (shown === 'hud') { const r = placeOf(); cr.set(layer, r); return; }
+            if (shown === 'hud') { const r = placeOf(); cr.set(layer, r); if (navLayer) cr.set(navLayer, navPlace()); return; }
             dropLayer();
             const r = placeOf();
             const fps = clamp(num('hudFps', 10), 2, 30);
             layer = cr.image({ target: 'hud', klass: 'overlay', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: IW, ih: IH, fps, sampling: 'bilinear' });
             if (!layer) { log.warn('hud: layer refused by the client'); return; }
             shown = 'hud'; first = true; lastKey = '';
+            if (navMode() !== 'off') {
+                if (!directions) { try { directions = Nav.start(ctx, log, { wanted: () => mode() === 'on' && navMode() !== 'off' }); } catch (e) { log.warn('directions: ' + (e && e.message || e)); } }
+                const n = navPlace();
+                navLayer = directions ? cr.image({ target: 'hud', klass: 'overlay', z: 0, x: n.x, y: n.y, w: n.w, h: n.h, iw: NavPic.NW, ih: NavPic.NH, fps: 5, sampling: n.w === NavPic.NW ? 'nearest' : 'bilinear' }) : 0;
+                navLast = '';
+            }
             timer = setInterval(tick, Math.round(1000 / fps));
             log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
         };
 
-        const keyOf = (f, o) => [f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.warm, Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+        const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+            f.evDrive, f.evRegen, f.warm, Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
                 if (paused()) { first = true; lastKey = ''; return; }
+                if (navLayer && directions) {                             // the next turn, redrawn only when it changed
+                    const v = directions.view(navMode()), m = v && v.show, op = { color: [255, 255, 255, 255], align: 'right' };
+                    const nk = m ? NavPic.navKey(m, op) : '';
+                    if (nk !== navLast) { navLast = nk; NavPic.drawNav(navCv, m || null, op); cr.pixels(navLayer, null, asBuffer(navCv.d)); }
+                }
                 const f = frameData(), o = drawOpts(), key = keyOf(f, o);
                 if (!first && key === lastKey) return;                  // the same inputs draw the same frame
                 lastKey = key;
@@ -238,7 +272,7 @@ mgu.run({
         };
         settings.onChange((key) => {
             if (shown === 'test') shown = '';                           // redraw the pattern with the new size / position
-            if (key === 'hudFps' && shown === 'hud') shown = '';
+            if ((key === 'hudFps' || key === 'navDirections') && shown === 'hud') shown = '';
             first = true; lastKey = '';
             apply();
         });

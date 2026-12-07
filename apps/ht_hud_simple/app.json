@@ -1,8 +1,8 @@
 {
   "id": "ht_hud_simple",
   "title": "HT HUD Simple",
-  "description": "Simple head-up display: torque as the angled M bar, power as a round dial (both held at their peak for 5 s), regen / drive strip, gear, warm-up, hybrid battery and 12 V",
-  "version": "0.1.0",
+  "description": "Simple head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, drive source, warm-up, hybrid battery, 12 V and turn-by-turn directions",
+  "version": "0.2.0",
   "vendor": "custom",
   "loggingId": "OAH6",
   "iconGlyph": "gauge",
@@ -43,6 +43,35 @@
       "_broadcasts": [
         "sendTasuResponse"
       ]
+    },
+    "de.bmw.infotainment.misc.MDrive": {
+      "_optional": "the gearbox programme (S / M) shown next to the gear",
+      "dataDisplayGearbox": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.Guidance": {
+      "_optional": "directions on the HUD: the route state, BMW navigation's turns and lanes",
+      "_instances": "Main_Instance",
+      "guidanceState": "rs",
+      "guidingProvider": "rs",
+      "conclusiveDart": "rs",
+      "currentLaneGuiding": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
+      "_optional": "directions on the HUD: the phone's turns (CarPlay, Android Auto)",
+      "_instances": "Main_Instance",
+      "_methods": [
+        "queryContent"
+      ]
+    },
+    "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
+      "_optional": "directions on the HUD: the phone's lanes",
+      "_instances": "Main_Instance",
+      "currentLaneGuiding": "rs"
+    },
+    "de.bmw.infotainment.a4a.carplay.CarPlayManager": {
+      "_optional": "directions on the HUD: whether CarPlay is guiding",
+      "_instances": "CarPlayManagerInst1",
+      "projectedGuidanceActive": "rs"
     }
   },
   "screens": [
@@ -135,6 +164,19 @@
       ]
     },
     {
+      "key": "redline",
+      "label": "Rev limit on the rail",
+      "type": "number",
+      "unit": "rpm",
+      "default": 6500,
+      "steps": [
+        5500,
+        6000,
+        6500,
+        7000
+      ]
+    },
+    {
       "key": "showStrip",
       "label": "Show the regen / drive strip",
       "type": "bool",
@@ -157,6 +199,32 @@
       "label": "Show 12 V battery",
       "type": "bool",
       "default": true
+    },
+    {
+      "key": "showSource",
+      "label": "Show what drives the car (engine / electric / hybrid)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "navDirections",
+      "label": "Directions on the HUD",
+      "type": "choice",
+      "default": "route",
+      "options": [
+        [
+          "route",
+          "While a route runs"
+        ],
+        [
+          "near",
+          "Near turns"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ]
     },
     {
       "key": "hudFps",
@@ -194,7 +262,9 @@
   ],
   "shared": [
     "battery12.js",
-    "gearbox_oil.js"
+    "gearbox_oil.js",
+    "nav.js",
+    "hud_nav.js"
   ],
   "config": {
     "engine": {

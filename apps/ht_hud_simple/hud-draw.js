@@ -1,28 +1,27 @@
 'use strict';
 /**
- * hud-draw.js - HT HUD Simple's picture: the M-style angled bar for torque, a round dial for power, a thin
- * regen / drive strip on top, the gear big on the left, and warm-up, battery and 12 V small on the right.
+ * hud-draw.js - HT HUD Simple's picture: a thin angled rev bar, two round dials (torque and power, each with its figure held at
+ * the peak for 5 s), a thin regen / drive strip on top, the gear and programme, warm-up, drive source, hybrid battery and 12 V.
  *
  * Nothing is filled behind it: every pixel the picture does not draw stays transparent (clear glass).
  * Own code (GPL-3.0-or-later, like the rest of this repo's apps); the look follows the M-car HUD in the owner's photos.
  *
  *   IW x IH               the picture's size (the app scales it with the Size setting)
  *   drawHud(cv, d, o)     cv: a Canvas IW x IH cleared to transparent (or a shifted() target: line, quad, stroke, text)
- *   d = { gear, stage, torquePct, torqueNm, torqueMax (held peak, 0..100), powerPct, hp, powerMax (held peak, 0..100),
- *         evDrive, evRegen (0..100, the cluster's eDRIVE needle), warm ('WARM' | 'WARMING' | 'COLD' | ''),
- *         soc (%), kwh, volts12 }
- *   o = { show: { strip, warm, battery, volts } }
+ *   d = { rpm, gear, stage, program ('D' | 'S' | 'M'), torqueNm, torquePct, torqueMax (held peak, %), driveNm (highest of the drive),
+ *         hp, powerPct, powerMax, driveHp, evDrive, evRegen (0..100, the cluster's eDRIVE needle), src ('ENGINE' | 'ELECTRIC' | 'HYBRID' | ''),
+ *         warm ('WARM' | 'WARMING' | 'COLD' | ''), soc (%), kwh, volts12 }
+ *   o = { redline, show: { strip, warm, battery, volts, source } }
  */
 const { withAlpha } = require('./kit/canvas');
 
 const IW = 400, IH = 160;
-const CREAM = '#EEF4D2', CELL = '#DDEBA9', RED = '#E8473B', DIM = '#C9D3B0', AMBER = '#FFC21A', GREEN = '#2FD27A', BLUE = '#5AA8FF';
-const RED_FROM = 0.85;
+const WHITE = '#FFFFFF', CELL = '#DDEBA9', RED = '#E8473B', AMBER = '#FFC21A', GREEN = '#2FD27A', BLUE = '#5AA8FF';
+const SCALE_MAX = 8000, CELLS = 40, RED_FROM = 0.85;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
-const cellColour = (m) => (m >= RED_FROM ? RED : CELL);
 
-// the bar: climbs from the bottom left, then runs flat to the right (picture pixels)
-const RAIL = [[14, 86], [46, 48], [58, 38], [74, 34], [386, 34]];
+// the rev bar: climbs from the bottom left, then runs flat to the right (picture pixels)
+const RAIL = [[14, 96], [44, 56], [58, 46], [74, 42], [386, 42]];
 const SEG = [];
 let TOTAL = 0;
 for (let i = 0; i + 1 < RAIL.length; i++) { const l = Math.hypot(RAIL[i + 1][0] - RAIL[i][0], RAIL[i + 1][1] - RAIL[i][1]); SEG.push(l); TOTAL += l; }
@@ -42,42 +41,50 @@ function at(t) {
 }
 const quad = (a, b, h) => [[a.x + a.nx * h, a.y + a.ny * h], [b.x + b.nx * h, b.y + b.ny * h], [b.x - b.nx * h, b.y - b.ny * h], [a.x - a.nx * h, a.y - a.ny * h]];
 
+/** The gear with its programme: D4, S4, M4; P, R, N alone. */
 function gearText(d) {
     if (d.stage === 'P') return 'P';
     if (d.stage === 'R' || d.gear === -1) return 'R';
     if (d.stage === 'N' || d.gear === 0) return 'N';
-    return isNum(d.gear) && d.gear > 0 ? String(d.gear) : '-';
+    if (!isNum(d.gear) || d.gear < 1) return '-';
+    return (d.program === 'S' || d.program === 'M' ? d.program : 'D') + d.gear;
 }
 
 /** A lit cell is solid, an unlit one a thin outline (nothing solid where nothing is lit). */
 function cell(cv, q, col, lit) {
     if (lit) { cv.quad(q, col); return; }
-    cv.stroke(q.concat([q[0]]), 1.2, withAlpha(col, 0.45));
+    cv.stroke(q.concat([q[0]]), 1, withAlpha(col, 0.45));
 }
 
-/** Torque: the angled bar, filled to the live share, held at its peak by a bright cell. */
-function torqueBar(cv, d) {
-    const N = 36, live = isNum(d.torquePct) ? d.torquePct / 100 : 0, held = isNum(d.torqueMax) ? d.torqueMax / 100 : live;
-    const holdCell = Math.min(N - 1, Math.floor(Math.max(live, held) * N));
-    for (let k = 0; k < N; k++) {
-        const m = (k + 0.5) / N, q = quad(at(k / N), at((k + 0.8) / N), 5);
-        cell(cv, q, cellColour(m), m <= live);
-        if (k === holdCell && held > live + 0.01) cv.quad(q, AMBER);      // the held peak, one amber cell
+/** Revs: the thin angled bar with 0 2 4 6 8 under it, red from the rev limit. */
+function revBar(cv, d, o) {
+    const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
+    for (let k = 0; k < CELLS; k++) {
+        const mid = (k + 0.5) / CELLS * SCALE_MAX;
+        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 2.2), mid >= redline - 300 ? RED : CELL, mid <= rpm);
     }
+    [0, 2, 4, 6, 8].forEach((v) => {
+        const p = at(v * 1000 / SCALE_MAX);
+        cv.text(String(v), v === 0 ? p.x - 4 : Math.min(IW - 8, p.x), p.y + 14, 10, WHITE, { align: 'center', font: 'label', literal: true });
+    });
+    cv.text((isNum(d.rpm) ? Math.round(d.rpm / 10) * 10 : '--') + ' RPM', 386, 36, 10, WHITE, { align: 'right', font: 'label', literal: true });
 }
 
-/** Power: a round dial of ticks, 270 degrees from the bottom left round to the bottom right. */
-function powerDial(cv, d, cx, cy) {
-    const N = 30, r0 = 29, r1 = 40, live = isNum(d.powerPct) ? d.powerPct / 100 : 0, held = isNum(d.powerMax) ? d.powerMax / 100 : live;
-    const holdTick = Math.min(N - 1, Math.floor(Math.max(live, held) * N));
+/** A round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick. */
+function dial(cv, cx, cy, pct, held, value, unit, title, max) {
+    const N = 34, r0 = 33, r1 = 40, live = isNum(pct) ? pct / 100 : 0, pk = isNum(held) ? held / 100 : live;
+    const hold = pk > live + 0.01, holdTick = Math.min(N - 1, Math.floor(pk * N));
     for (let k = 0; k < N; k++) {
         const m = (k + 0.5) / N, a = (135 + 270 * m) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-        const lit = m <= live, half = lit ? 2.1 : 1;
+        const on = m <= live || (hold && k === holdTick), half = on ? 1.1 : 0.6;
         const q = [[cx + r0 * c - s * half, cy + r0 * s + c * half], [cx + r1 * c - s * half, cy + r1 * s + c * half],
             [cx + r1 * c + s * half, cy + r1 * s - c * half], [cx + r0 * c + s * half, cy + r0 * s - c * half]];
-        const col = k === holdTick && held > live + 0.01 ? AMBER : cellColour(m);
-        if (lit || (k === holdTick && held > live + 0.01)) cv.quad(q, col); else cv.quad(q, withAlpha(col, 0.3));
+        const col = hold && k === holdTick ? AMBER : m >= RED_FROM ? RED : CELL;
+        cv.quad(q, on ? col : withAlpha(col, 0.3));
     }
+    cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 8, 28, WHITE, { align: 'center', font: 'num', literal: true });
+    cv.text(unit, cx, cy + 22, 11, hold ? AMBER : WHITE, { align: 'center', font: 'label', literal: true });
+    cv.text(title + (isNum(max) && max > 0 ? '  MAX ' + Math.round(max) : ''), cx, cy + 52, 10, WHITE, { align: 'center', font: 'label', literal: true });
 }
 
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
@@ -95,31 +102,17 @@ function drawHud(cv, d, o) {
     o = o || {};
     const show = o.show || {};
     if (show.strip !== false) strip(cv, d);
-    torqueBar(cv, d);
-    const nm = isNum(d.torqueNm) ? Math.round(d.torqueNm) : '--';
-    const held = isNum(d.torqueMax) && isNum(d.torquePct) && d.torqueMax - d.torquePct > 0.5;
-    cv.text('TORQUE', 84, 56, 12, DIM, { align: 'left', font: 'label', literal: true });
-    if (held) cv.text('MAX', 152, 56, 12, AMBER, { align: 'left', font: 'label', literal: true });
-    cv.text(nm + ' NM', 386, 58, 17, CREAM, { align: 'right', font: 'bold', literal: true });
-    // power dial and its number
-    const px = 250, py = 112;
-    powerDial(cv, d, px, py);
-    const heldP = isNum(d.powerMax) && isNum(d.powerPct) && d.powerMax - d.powerPct > 0.5;
-    cv.text(isNum(d.hp) ? String(Math.round(d.hp)) : '--', px, py + 6, 24, CREAM, { align: 'center', font: 'num', literal: true });
-    cv.text(heldP ? 'MAX HP' : 'HP', px, py + 21, 11, heldP ? AMBER : DIM, { align: 'center', font: 'label', literal: true });
-    // the gear, big, bottom left
-    cv.text(gearText(d), 100, 138, 56, CREAM, { align: 'center', font: 'num', literal: true });
-    // right side, one line each (only what is asked for and known)
-    if (show.warm !== false && d.warm) {
-        const col = d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE;
-        cv.text(d.warm, 386, 102, 16, col, { align: 'right', font: 'bold', literal: true });
-    }
-    if (show.battery !== false && isNum(d.soc)) {
-        cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 386, 122, 14, CREAM, { align: 'right', font: 'label', literal: true });
-    }
-    if (show.volts !== false && isNum(d.volts12)) {
-        cv.text('12 V ' + d.volts12.toFixed(1), 386, 140, 14, CREAM, { align: 'right', font: 'label', literal: true });
-    }
+    revBar(cv, d, o);
+    // top left under the strip: warm-up; top right: what drives the car
+    if (show.warm !== false && d.warm) cv.text(d.warm, 14, 22, 10, d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE, { align: 'left', font: 'bold', literal: true });
+    if (show.source !== false && d.src) cv.text(d.src, 386, 22, 10, WHITE, { align: 'right', font: 'bold', literal: true });
+    // gear at the foot of the bar, hybrid battery and 12 V under it
+    cv.text(gearText(d), 14, 127, 22, WHITE, { align: 'left', font: 'num', literal: true });
+    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 14, 141, 11, WHITE, { align: 'left', font: 'label', literal: true });
+    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 14, 154, 11, WHITE, { align: 'left', font: 'label', literal: true });
+    // the two dials: torque and power, with the highest of this drive under each
+    dial(cv, 250, 100, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm);
+    dial(cv, 340, 100, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp);
 }
 
 /** The scene's test pattern (800x480): border, rulers every 40 px, frames at 40/80/120, BMW's own speed zone. */

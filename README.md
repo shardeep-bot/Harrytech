@@ -59,12 +59,15 @@ then `node kit/tools/preview.js dist/harry_hud` runs it on a PC with demo data.
 
 ## HT HUD Simple (apps/ht_hud_simple)
 
-A second, simpler head-up display next to HT HUD. The angled M bar is torque, the round dial is power (both against the dyno
-peaks in `config.engine`, 870 Nm / 391.5 kW, each held at its peak for 5 s with an amber "MAX" tag, then back to live), a thin
-regen / drive strip on top from the cluster's eDRIVE needle, the gear big on the left, and small WARM / WARMING / COLD
-(oil and coolant 80 C, gearbox oil 60 C), hybrid battery % with kWh (charge x `config.battery.usableKwh`, an estimate) and
-12 V. Read-only. Start on the test pattern, set Size and Position, then switch the HUD to On. The 12 V reading and the
-battery kWh are not yet confirmed on a car. Preview: `python3 kit/tools/build.py --preview-only ht_hud_simple`.
+A second, simpler head-up display next to HT HUD. A thin angled bar shows the revs; two round dials show torque and power
+(against the dyno peaks in `config.engine`, 870 Nm / 391.5 kW, each figure held at its peak for 5 s with an amber tick, then
+back to live; the highest of the drive is written under each dial). A thin regen / drive strip on top comes from the cluster's
+eDRIVE needle. The gear shows its programme (D4, S4, M4), and small readouts show WARM / WARMING / COLD (oil and coolant 80 C,
+gearbox oil 60 C), what drives the car (ENGINE, ELECTRIC, HYBRID), the hybrid battery % with kWh (charge x
+`config.battery.usableKwh`, an estimate) and 12 V. Turn-by-turn directions (nav.js and hud_nav.js, Redline's, as in HT HUD
+Widgets) have a small layer of their own under the picture, bottom right; setting "Directions on the HUD". Read-only. Start on
+the test pattern, set Size and Position, then switch the HUD to On. Not yet tried on a car: 12 V, kWh, the S / M programme, the
+drive source and the directions. Preview: `python3 kit/tools/build.py --preview-only ht_hud_simple`.
 
 ## HT HUD Widgets (apps/harry_hudwidgets)
 
