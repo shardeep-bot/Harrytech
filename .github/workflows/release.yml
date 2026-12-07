@@ -1,6 +1,6 @@
-# Publishes a GitHub release for every push to main that changes an app, the kit or the shared files.
+# Publishes a GitHub release for each app version that is new on a push to main (apps, kit or shared files changed).
 # mgu-store (source shardeep-bot/Harrytech, channel Releases) then sees it after "Check now".
-# The store compares the version inside each app's app.json, so bump that when an app changes.
+# One release per app and version (tag <id>@<version>), made only when that version is new: bump the version in app.json when an app changes.
 name: Release on push
 
 on:
@@ -21,11 +21,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Create the release
+      - name: Create one release per app version that is new
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="build-${{ github.run_number }}"
-          VERSIONS=$(for f in apps/*/app.json; do python3 -c "import json,sys;d=json.load(open('$f'));print('- '+d['title']+' '+d['version'])"; done)
-          gh release create "$TAG" --target "${{ github.sha }}" --title "Build ${{ github.run_number }}" \
-            --notes "$(printf 'Apps in this release:\n%s\n\nCommit: %s' "$VERSIONS" "$(git log -1 --pretty=%s)")"
+          # one release per app and version, tagged <id>@<version>: an app whose version did not change gets no new release,
+          # so it should not show an update when another app changes
+          for f in apps/*/app.json; do
+            ID=$(python3 -c "import json;print(json.load(open('$f'))['id'])")
+            VER=$(python3 -c "import json;print(json.load(open('$f'))['version'])")
+            TITLE=$(python3 -c "import json;print(json.load(open('$f'))['title'])")
+            TAG="$ID@$VER"
+            if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG exists, skipped"; continue; fi
+            gh release create "$TAG" --target "${{ github.sha }}" --title "$TITLE $VER" \
+              --notes "$(printf '%s %s\n\nCommit: %s' "$TITLE" "$VER" "$(git log -1 --pretty=%s)")"
+          done
