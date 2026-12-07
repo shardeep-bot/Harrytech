@@ -320,7 +320,7 @@ function startHud(ctx) {
             return 'HUD: on';
         };
         /** Lines for the app's own screen on the car: the wheel signal as it arrives, and the control-unit list while that setting is on. */
-        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', scanOn: settings.get('scanUnits') === true, scanState: scan ? scan.state : '', units: scan ? scan.rows : [] });
+        const diag = () => ({ wheels: slip ? slip.info() : 'wheel speeds: off', scanOn: settings.get('scanUnits') === true, scanState: scan ? scan.state : '', units: scan ? scan.rows : [], ids: scan ? scan.ids : [] });
         return { mode, status, frameData, drawOpts, car, diag };
 }
 
@@ -348,7 +348,8 @@ mgu.run({
             c.text(g.wheels, 40, 490, 20, t.text, { literal: true });
             if (g.scanOn) {
                 c.text('Control units: ' + g.scanState, 1020, 150, 22, t.text, { font: 'bold', literal: true });
-                g.units.slice(0, 52).forEach((u, i) => c.text(u, 1020 + (i % 4) * 145, 186 + Math.floor(i / 4) * 24, 18, t.dim, { literal: true }));
+                g.units.slice(0, 52).forEach((u, i) => c.text(u, 1020 + (i % 4) * 145, 176 + Math.floor(i / 4) * 20, 16, t.dim, { literal: true }));
+                g.ids.slice(0, 12).forEach((u, i) => c.text(u, 1020 + (i % 2) * 290, 396 + Math.floor(i / 2) * 18, 15, t.text, { literal: true }));
             }
             const d = car.data();
             c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 515, 22, t.dim, { literal: true });
