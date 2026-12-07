@@ -92,3 +92,14 @@ pack voltage `DDB4` and current `DD69` from the battery unit 0x07, kW = -V x A /
 moves as fast as the needle and the number is real kW. Under the bar: `+64 KW` / `-22 KW`, and this drive's regen energy
 (`REGEN 1.23 KWH`, the kW added up while moving; a quiet 10 minutes starts a new drive). eDrive does not have to be installed or open.
 Without battery readings the needle's shares alone drive the bar, and with eDrive open its shared file is the last fallback.
+
+## HT xDrive (apps/ht_xdrive)
+
+A centre-screen app (not the HUD): the live torque and power split between the front and rear axle, on a top-down outline of the X5 G05
+(drawn from its measures, 4922 x 2004 mm, wheelbase 2975, no BMW artwork). Bars across the axles show each axle's share, big numbers beside
+them (%, Nm, kW and HP), peaks since reset, and a two-minute trace of the split. Read-only: it never writes to the car.
+
+Sources (the first with data wins): the transfer case's front axle torque (LMV 0x19, UDS 22 DB32, as car_vitals in cauliflowermossgrape/idrive7-apps
+reads it, MIT) against engine torque x gear ratio; else the car's own split, `BasicDataSet` `valueDistributionLongitudinalTorqueRearAxisFrontAxis`
+(% to the rear axle). Nm and power per axle are estimates from the DME's engine torque (a plug-in hybrid's electric motor is not in it, and no
+drivetrain losses are taken off); the split is the car's or the transfer case's own.

@@ -1,0 +1,165 @@
+{
+  "id": "ht_xdrive",
+  "title": "HT xDrive",
+  "description": "Live torque and power split between the front and rear axle (xDrive), top-down X5 G05 view, peaks and a two-minute trace. Read-only.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAH4",
+  "iconGlyph": "gauge",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "idrive7-renderd": "2.1.15"
+  },
+  "signals": {
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {},
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "statusActualValueTorque2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "rs",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "VehicleCondition": "s"
+    },
+    "de.bmw.infrastructure.analytics.BasicDataSet": {
+      "_optional": "the car's own front/rear torque split (valueDistributionLongitudinalTorqueRearAxisFrontAxis)",
+      "basicDataSet": "s"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "HT xDrive",
+      "buttons": [
+        [
+          "BTN_ACTION",
+          "Reset peaks"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "config": {
+    "xdrive": {
+      "comment": "Read-only. The car's own split is BasicDataSet valueDistributionLongitudinalTorqueRearAxisFrontAxis (raw x 0.01 = % to the rear axle, 65535 = none). Front axle torque from the transfer case unit (LMV, 0x19) UDS 22 DB32: Nm = raw x 0.25, signed, bytes 0-1 (as cauliflowermossgrape/idrive7-apps car_vitals reads it). Rear = engine torque x gear ratio - front: an estimate.",
+      "front": [
+        {
+          "ecu": 25,
+          "did": "DB32",
+          "bytes": 2,
+          "at": 0,
+          "factor": 0.25,
+          "signed": true,
+          "min": -200,
+          "max": 2500
+        }
+      ],
+      "gearRatios": [
+        5.0,
+        3.2,
+        2.143,
+        1.72,
+        1.313,
+        1.0,
+        0.823,
+        0.64
+      ],
+      "gearRatiosNote": "ZF 8HP, 1st..8th"
+    }
+  },
+  "settings": [
+    {
+      "key": "theme",
+      "label": "Colour theme",
+      "type": "choice",
+      "default": "m_tricolour",
+      "options": [
+        [
+          "m_red",
+          "M Red"
+        ],
+        [
+          "m_tricolour",
+          "M Tricolour"
+        ],
+        [
+          "ice",
+          "Ice White"
+        ],
+        [
+          "amber",
+          "Night Amber"
+        ]
+      ]
+    },
+    {
+      "key": "powerUnit",
+      "label": "Power unit",
+      "type": "choice",
+      "default": "both",
+      "options": [
+        [
+          "both",
+          "kW and HP"
+        ],
+        [
+          "kw",
+          "kW"
+        ],
+        [
+          "hp",
+          "HP"
+        ]
+      ]
+    },
+    {
+      "key": "renderer",
+      "label": "Renderer",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "GPU 60 fps (default)"
+        ],
+        [
+          "software",
+          "Software"
+        ]
+      ]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "on",
+          "Always"
+        ],
+        [
+          "off",
+          "Never"
+        ]
+      ]
+    }
+  ]
+}
