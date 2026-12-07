@@ -889,7 +889,7 @@ class HudApp {
         this.car.setRedline(this.setting('redline'));
         this.gBuf = [];                  // [t, lat, long] of the last G_AVG_MS
         this.gSm = null;                 // { lat, long, at }: their average
-        this.car.onSample((d, t) => this._gSample(d, t), () => { this.gBuf = []; this.gSm = null; this.resetG(); });
+        this.car.onSample((d, t) => { this._gSample(d, t); this._peakUpdate(d, Date.now()); }, () => { this.gBuf = []; this.gSm = null; this.resetG(); });
         this.resetG();
         this.score = new ShiftScore(this.car, () => ({
             redline: this.setting('redline'), shiftBefore: this.setting('shiftBefore'), coldGuard: this.setting('coldGuard'),
@@ -1732,6 +1732,25 @@ class HudApp {
         return late.some((x) => x.v < x.cold) ? 'COLD' : 'WARMING';
     }
 
+    /** Harry: the 5 s peak hold of torque and power (as % of config.engine's dyno peaks) and the highest of this drive (Nm, kW).
+     * Called on every car sample (20 Hz) so a short peak is caught, and again when drawn. A drive ends after 10 min with the engine stopped. */
+    _peakUpdate(d, now) {
+        if (!isNum(d.torque)) return;
+        const e = this.config.engine || {}, tq = Math.max(0, d.torque), kw = isNum(d.rpm) ? tq * d.rpm / 9549 : null;
+        const cur = { torqueHoldPct: tq / (e.torqueNm || 500) * 100, powerHoldPct: kw === null ? null : kw / (e.powerKw || 285) * 100 };
+        Object.keys(cur).forEach((k) => {
+            if (cur[k] === null) return;
+            const h = this.holds[k] || (this.holds[k] = { v: null, at: 0 });
+            if (!isNum(h.v) || cur[k] >= h.v || now - h.at > (e.holdMs || 5000)) { h.v = cur[k]; h.at = now; }
+            h.cur = cur[k];
+        });
+        const dp = this.drivePk || (this.drivePk = { nm: 0, kw: 0, idleAt: 0 });
+        if (isNum(d.rpm) && d.rpm < 400) { if (!dp.idleAt) dp.idleAt = now; else if (now - dp.idleAt > 600000) { dp.nm = 0; dp.kw = 0; } }
+        else dp.idleAt = 0;
+        if (tq > dp.nm) dp.nm = tq;
+        if (kw !== null && kw > dp.kw) dp.kw = kw;
+    }
+
     /** Peak hold for a gauge: the highest value of the last `hold` ms (true: 3 s), as 0..1. */
     _peakHold(x, v, now, hold) {
         const ms = hold === true ? 3000 : hold;
@@ -1855,15 +1874,11 @@ class HudApp {
         if (name === 'torqueHoldPct' || name === 'powerHoldPct') {
             // Harry: torque / power as % of config.engine's dyno peaks, from the crank torque (never the car's own sport
             // %, which is of its own maximum), and the highest value held for config.engine.holdMs (5 s), then back to now
-            const e = this.config.engine || {}, d = this.car.data();
+            const d = this.car.data();
             if (!isNum(d.torque)) return null;
-            const isP = name === 'powerHoldPct';
-            if (isP && !isNum(d.rpm)) return null;
-            const cur = isP ? Math.max(0, d.torque) * d.rpm / 9549 / (e.powerKw || 285) * 100 : Math.max(0, d.torque) / (e.torqueNm || 500) * 100;
-            const h = this.holds[name] || (this.holds[name] = { v: null, at: 0 }), nowMs = Date.now();
-            if (!isNum(h.v) || cur >= h.v || nowMs - h.at > (e.holdMs || 5000)) { h.v = cur; h.at = nowMs; }
-            h.cur = cur;
-            return h.v;
+            this._peakUpdate(d, Date.now());
+            const h = this.holds[name];
+            return h && isNum(h.v) ? h.v : null;
         }
         if (name === 'torquePct' || name === 'powerPct') {
             // the car's own sport display % while it sends one, else from the crank torque and app.json
@@ -1931,6 +1946,8 @@ class HudApp {
             case 'runBest': { const v = this.runs.best[us ? 'us' : 'metric']; return v > 0 ? v.toFixed(2) : '-.--'; }
             case 'runState': return this.runs.word();
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
+            case 'nmDrive': { const p = this.drivePk; return p && p.nm > 0 ? 'MAX ' + Math.round(p.nm) + ' NM' : 'MAX -- NM'; }
+            case 'hpDrive': { const p = this.drivePk; return p && p.kw > 0 ? 'MAX ' + Math.round(p.kw * 1.341) + ' HP' : 'MAX -- HP'; }
             case 'nmHold': { const v = this._raw('torqueHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.torqueNm || 500))) : '--'; }
             case 'hpHold': { const v = this._raw('powerHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.powerKw || 285) * 1.341)) : '--'; }
             case 'warmState': return this._warmState();
