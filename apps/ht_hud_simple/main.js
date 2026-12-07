@@ -143,6 +143,9 @@ function startHud(ctx) {
 
         /** What the picture shows now (live values, or the demo drive's). */
         let avgSpeed = null, avgAt = 0, avgSecs = 0;
+        // the car's own trip figures (Apple Maps / Waze on CarPlay, or BMW navigation): read-only, started 30 s after the gauges are up, and guarded
+        let carEta = null;
+        { const tE = setTimeout(() => { try { carEta = require('./route_eta').start(ctx, log); } catch (e) { carEta = null; log.info('car trip figures off: ' + (e && e.message || e)); } }, 30000); if (tE.unref) tE.unref(); }
         const frameData = () => {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
@@ -208,6 +211,17 @@ function startHud(ctx) {
                     if (eta.km !== undefined || eta.min !== undefined) out.eta = eta;
                 }
             } catch (e) { out.eta = null; }
+            // the car's own figures win over the estimate: its arrival hour, minutes left and distance (metres) as sent
+            try {
+                const g = carEta && !d.demo ? carEta.get() : null;
+                if (g && (g.arrival || g.min !== null || g.km !== null)) {
+                    const e = {};
+                    if (g.arrival) e.arrive = ('0' + g.arrival.h).slice(-2) + ':' + ('0' + g.arrival.m).slice(-2);
+                    if (g.min !== null) e.min = g.min;
+                    if (g.km !== null) e.km = g.km >= 10 ? Math.round(g.km) : g.km.toFixed(1);
+                    out.eta = e;
+                }
+            } catch (e) { /* keep the estimate */ }
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
