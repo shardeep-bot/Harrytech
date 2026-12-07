@@ -157,7 +157,7 @@ mgu.run({
             return out;
         };
         const drawOpts = () => ({
-            redline: num('redline', 6500),
+            redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
             show: { strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
@@ -243,7 +243,7 @@ mgu.run({
         };
 
         const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+            f.evDrive, f.evRegen, f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;

@@ -17,7 +17,20 @@ const { withAlpha } = require('./kit/canvas');
 
 const IW = 560, IH = 196;
 // bright, saturated colours: the glass takes a lot of brightness off a picture, so nothing here is a soft shade
-const WHITE = '#FFFFFF', CELL = '#F6FFD0', RED = '#FF4B3B', AMBER = '#FFD12E', GREEN = '#3DFF93', BLUE = '#7FC2FF';
+// colour themes (the "Colours" setting): WHITE text, CELL lit cells and ticks, RED the rev limit, AMBER the held peak,
+// HOLD the held peak, GREEN regen / warm, BLUE cold, MSTRIPE the three M stripes (M theme only)
+const THEMES = {
+    classic: { WHITE: '#FFFFFF', CELL: '#F6FFD0', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#7FC2FF' },
+    m: { WHITE: '#FFFFFF', CELL: '#4DB9FF', RED: '#FF2D3C', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#3DFF93', BLUE: '#4DB9FF', MSTRIPE: ['#4DB9FF', '#2F6BFF', '#FF2D3C'] },
+    night: { WHITE: '#FFF1D6', CELL: '#FFB43A', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#8CFF6A', BLUE: '#7FC2FF' },
+    ice: { WHITE: '#FFFFFF', CELL: '#8FF0FF', RED: '#FF4B6B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#B7C8FF' },
+};
+let WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
+function useTheme(name) {
+    const t = THEMES[name] || THEMES.classic;
+    WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
+}
+useTheme('classic');
 const SCALE_MAX = 8000, CELLS = 46, RED_FROM = 0.85;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -79,11 +92,11 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max) {
         const on = m <= live || (hold && k === holdTick), half = on ? 1.4 : 0.8;
         const q = [[cx + r0 * c - s * half, cy + r0 * s + c * half], [cx + r1 * c - s * half, cy + r1 * s + c * half],
             [cx + r1 * c + s * half, cy + r1 * s - c * half], [cx + r0 * c + s * half, cy + r0 * s - c * half]];
-        const col = hold && k === holdTick ? AMBER : m >= RED_FROM ? RED : CELL;
+        const col = hold && k === holdTick ? HOLD : m >= RED_FROM ? RED : CELL;
         cv.quad(q, on ? col : withAlpha(col, 0.4));
     }
     cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 10, 34, WHITE, { align: 'center', font: 'num', literal: true });
-    cv.text(unit, cx, cy + 32, 15, hold ? AMBER : WHITE, { align: 'center', font: 'bold', literal: true });
+    cv.text(unit, cx, cy + 32, 15, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
     cv.text(title, cx, cy + 53, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 70, 14, WHITE, { align: 'center', font: 'bold', literal: true });
 }
@@ -101,6 +114,7 @@ function strip(cv, d) {
 
 function drawHud(cv, d, o) {
     o = o || {};
+    useTheme(o.theme);
     const show = o.show || {};
     if (show.strip !== false) strip(cv, d);
     revBar(cv, d, o);
@@ -120,6 +134,7 @@ function drawHud(cv, d, o) {
     }
     // the gear, big, at the foot of the bar
     cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
+    if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 174], [14 + i * 22 + 20, 174], [14 + i * 22 + 20, 180], [14 + i * 22, 180]], c));
     // the two dials: torque and power, with the highest of this drive under each
     dial(cv, 395, 120, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm);
     dial(cv, 495, 120, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp);
@@ -147,4 +162,4 @@ function drawTestPattern(cv) {
     cv.text('Find the lines you can see whole, then set Size and Position', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'bold', literal: true });
 }
 
-module.exports = { IW, IH, SCENE, drawHud, drawTestPattern, gearText };
+module.exports = { THEMES, IW, IH, SCENE, drawHud, drawTestPattern, gearText };
