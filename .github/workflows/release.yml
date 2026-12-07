@@ -1,0 +1,31 @@
+# Publishes a GitHub release for every push to main that changes an app, the kit or the shared files.
+# mgu-store (source shardeep-bot/Harrytech, channel Releases) then sees it after "Check now".
+# The store compares the version inside each app's app.json, so bump that when an app changes.
+name: Release on push
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'kit/**'
+      - 'shared/**'
+      - 'mgu-repo.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          VERSIONS=$(for f in apps/*/app.json; do python3 -c "import json,sys;d=json.load(open('$f'));print('- '+d['title']+' '+d['version'])"; done)
+          gh release create "$TAG" --target "${{ github.sha }}" --title "Build ${{ github.run_number }}" \
+            --notes "$(printf 'Apps in this release:\n%s\n\nCommit: %s' "$VERSIONS" "$(git log -1 --pretty=%s)")"
