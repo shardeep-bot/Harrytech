@@ -16,7 +16,8 @@
 const { withAlpha } = require('./kit/canvas');
 
 const IW = 400, IH = 160;
-const WHITE = '#FFFFFF', CELL = '#DDEBA9', RED = '#E8473B', AMBER = '#FFC21A', GREEN = '#2FD27A', BLUE = '#5AA8FF';
+// bright, saturated colours: the glass takes a lot of brightness off a picture, so nothing here is a soft shade
+const WHITE = '#FFFFFF', CELL = '#F6FFD0', RED = '#FF4B3B', AMBER = '#FFD12E', GREEN = '#3DFF93', BLUE = '#7FC2FF';
 const SCALE_MAX = 8000, CELLS = 40, RED_FROM = 0.85;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -53,7 +54,7 @@ function gearText(d) {
 /** A lit cell is solid, an unlit one a thin outline (nothing solid where nothing is lit). */
 function cell(cv, q, col, lit) {
     if (lit) { cv.quad(q, col); return; }
-    cv.stroke(q.concat([q[0]]), 1, withAlpha(col, 0.45));
+    cv.stroke(q.concat([q[0]]), 1.6, withAlpha(col, 0.6));
 }
 
 /** Revs: the thin angled bar with 0 2 4 6 8 under it, red from the rev limit. */
@@ -61,13 +62,13 @@ function revBar(cv, d, o) {
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
     for (let k = 0; k < CELLS; k++) {
         const mid = (k + 0.5) / CELLS * SCALE_MAX;
-        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 2.2), mid >= redline - 300 ? RED : CELL, mid <= rpm);
+        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 2.8), mid >= redline - 300 ? RED : CELL, mid <= rpm);
     }
     [0, 2, 4, 6, 8].forEach((v) => {
         const p = at(v * 1000 / SCALE_MAX);
-        cv.text(String(v), v === 0 ? p.x - 4 : Math.min(IW - 8, p.x), p.y + 14, 10, WHITE, { align: 'center', font: 'label', literal: true });
+        cv.text(String(v), v === 0 ? p.x - 4 : Math.min(IW - 8, p.x), p.y + 14, 10, WHITE, { align: 'center', font: 'bold', literal: true });
     });
-    cv.text((isNum(d.rpm) ? Math.round(d.rpm / 10) * 10 : '--') + ' RPM', 386, 36, 10, WHITE, { align: 'right', font: 'label', literal: true });
+    cv.text((isNum(d.rpm) ? Math.round(d.rpm / 10) * 10 : '--') + ' RPM', 386, 36, 10, WHITE, { align: 'right', font: 'bold', literal: true });
 }
 
 /** A round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick. */
@@ -76,15 +77,15 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max) {
     const hold = pk > live + 0.01, holdTick = Math.min(N - 1, Math.floor(pk * N));
     for (let k = 0; k < N; k++) {
         const m = (k + 0.5) / N, a = (135 + 270 * m) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-        const on = m <= live || (hold && k === holdTick), half = on ? 1.1 : 0.6;
+        const on = m <= live || (hold && k === holdTick), half = on ? 1.7 : 0.9;
         const q = [[cx + r0 * c - s * half, cy + r0 * s + c * half], [cx + r1 * c - s * half, cy + r1 * s + c * half],
             [cx + r1 * c + s * half, cy + r1 * s - c * half], [cx + r0 * c + s * half, cy + r0 * s - c * half]];
         const col = hold && k === holdTick ? AMBER : m >= RED_FROM ? RED : CELL;
-        cv.quad(q, on ? col : withAlpha(col, 0.3));
+        cv.quad(q, on ? col : withAlpha(col, 0.4));
     }
     cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 8, 28, WHITE, { align: 'center', font: 'num', literal: true });
-    cv.text(unit, cx, cy + 22, 11, hold ? AMBER : WHITE, { align: 'center', font: 'label', literal: true });
-    cv.text(title + (isNum(max) && max > 0 ? '  MAX ' + Math.round(max) : ''), cx, cy + 52, 10, WHITE, { align: 'center', font: 'label', literal: true });
+    cv.text(unit, cx, cy + 22, 11, hold ? AMBER : WHITE, { align: 'center', font: 'bold', literal: true });
+    cv.text(title + (isNum(max) && max > 0 ? '  MAX ' + Math.round(max) : ''), cx, cy + 52, 10, WHITE, { align: 'center', font: 'bold', literal: true });
 }
 
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
@@ -93,7 +94,7 @@ function strip(cv, d) {
     const rg = isNum(d.evRegen) ? Math.round(d.evRegen / 100 * n) : 0, dr = isNum(d.evDrive) ? Math.round(d.evDrive / 100 * n) : 0;
     const box = (x0, lit, col) => {
         const q = [[x0, 3], [x0 + w, 3], [x0 + w, 7], [x0, 7]];
-        if (lit) cv.quad(q, col); else cv.stroke(q.concat([q[0]]), 1, withAlpha(col, 0.35));
+        if (lit) cv.quad(q, col); else cv.stroke(q.concat([q[0]]), 1.4, withAlpha(col, 0.5));
     };
     for (let i = 0; i < n; i++) { box(c0 - 5 - (i + 1) * step, i < rg, GREEN); box(c0 + 5 + i * step, i < dr, CELL); }
 }
@@ -108,8 +109,8 @@ function drawHud(cv, d, o) {
     if (show.source !== false && d.src) cv.text(d.src, 386, 22, 10, WHITE, { align: 'right', font: 'bold', literal: true });
     // gear at the foot of the bar, hybrid battery and 12 V under it
     cv.text(gearText(d), 14, 127, 22, WHITE, { align: 'left', font: 'num', literal: true });
-    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 14, 141, 11, WHITE, { align: 'left', font: 'label', literal: true });
-    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 14, 154, 11, WHITE, { align: 'left', font: 'label', literal: true });
+    if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), 14, 141, 11, WHITE, { align: 'left', font: 'bold', literal: true });
+    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 14, 154, 11, WHITE, { align: 'left', font: 'bold', literal: true });
     // the two dials: torque and power, with the highest of this drive under each
     dial(cv, 250, 100, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm);
     dial(cv, 340, 100, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp);
@@ -122,19 +123,19 @@ function drawTestPattern(cv) {
     cv.strokeRoundRect(0, 0, SCENE.w, SCENE.h, 0, 2, withAlpha('#FFFFFF', 0.9));
     for (let x = 0; x <= SCENE.w; x += 40) {
         cv.line(x, 0, x, x % 120 === 0 ? 18 : 10, 1.5, withAlpha(G, 0.9));
-        if (x % 80 === 0) cv.text(String(x), x, 34, 13, G, { align: 'center', font: 'label', literal: true });
+        if (x % 80 === 0) cv.text(String(x), x, 34, 13, G, { align: 'center', font: 'bold', literal: true });
     }
     for (let y = 0; y <= SCENE.h; y += 40) {
         cv.line(0, y, y % 120 === 0 ? 18 : 10, y, 1.5, withAlpha(G, 0.9));
-        if (y % 80 === 0) cv.text(String(y), 22, y + 5, 13, G, { align: 'left', font: 'label', literal: true });
+        if (y % 80 === 0) cv.text(String(y), 22, y + 5, 13, G, { align: 'left', font: 'bold', literal: true });
     }
     [40, 80, 120].forEach((m, i) => {
         cv.strokeRoundRect(m, m, SCENE.w - 2 * m, SCENE.h - 2 * m, 0, 1.5, withAlpha(i === 2 ? Y : '#FFFFFF', i === 2 ? 0.9 : 0.5));
-        cv.text(String(m), m + 6, m + 16, 12, i === 2 ? Y : '#FFFFFF', { align: 'left', font: 'label', literal: true });
+        cv.text(String(m), m + 6, m + 16, 12, i === 2 ? Y : '#FFFFFF', { align: 'left', font: 'bold', literal: true });
     });
     cv.strokeRoundRect(116, 320, 236, 48, 4, 1.5, withAlpha(C, 0.9));
-    cv.text('BMW speed (G21)', 122, 340, 12, C, { align: 'left', font: 'label', literal: true });
-    cv.text('Find the lines you can see whole, then set Size and Position', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'label', literal: true });
+    cv.text('BMW speed (G21)', 122, 340, 12, C, { align: 'left', font: 'bold', literal: true });
+    cv.text('Find the lines you can see whole, then set Size and Position', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'bold', literal: true });
 }
 
 module.exports = { IW, IH, SCENE, drawHud, drawTestPattern, gearText };
