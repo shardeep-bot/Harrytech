@@ -265,6 +265,7 @@ const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client.js');
 const Layouts = require('./layouts');
 const { THEMES, M_STRIPE, LIGHTS, VERDICT, color } = require('./hud_themes');
 const { Gearbox } = require('./gearbox_oil');
+const { Battery12 } = require('./battery12');
 const { FastKw } = require('./fastkw');          // Harry: the battery's kW as fast as the eDRIVE needle (eDrive's logic, MIT)
 const ShiftScore = require('./shift_score');
 const visible = require('./visible');
@@ -574,6 +575,8 @@ class HudApp {
         this.needsEv = false;            // a shown widget uses the battery's power, charge or range
         this.needsWarm = false;          // Harry: a shown widget uses the warm-up state (the gearbox unit is only asked then)
         this.gearbox = null;             // Harry: gearbox_oil.js
+        this.battery12 = null;           // Harry: battery12.js (12 V voltage, read only)
+        this.needsV12 = false;
         this.holds = {};                 // Harry: peak-held torque / power (_raw torqueHoldPct, powerHoldPct)
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
         this.gradeMode = null;           // the same display for the shift grades: D / S / M, null while unknown
@@ -678,7 +681,8 @@ class HudApp {
         this.needsIntake = /intake/.test(j);
         this.needsHv = /hvSoc|evSoc|evLine/.test(j);
         this.needsFuel = /fuel/i.test(j);
-        this.needsWarm = /warmState|warmWho/.test(j);
+        this.needsWarm = /warmState|warmWho|warmBusy|warmOk/.test(j);
+        this.needsV12 = /v12Line/.test(j);
         this.needsEv = /evDrive|evRegen|evKw|evLine|evSoc|evRange|evRangeLine/.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
@@ -1022,6 +1026,10 @@ class HudApp {
             // Harry: the gearbox oil temperature for the warm-up state, read-only, asked only while a shown widget wants it
             this.gearbox = new Gearbox(this.ctx, this.log, () => this.needsWarm && !this.car.data().demo).start();
         } catch (err) { this.log.info('gearbox oil off: ' + (err && err.message || err)); }
+        try {
+            // Harry: the 12 V battery's voltage, read-only, asked only while a shown widget wants it
+            this.battery12 = new Battery12(this.ctx, this.log, () => this.needsV12 && !this.car.data().demo).start();
+        } catch (err) { this.log.info('12 V off: ' + (err && err.message || err)); }
         // Harry: eDrive (cauliflowermossgrape, in the default store) shares the battery's power (+ drive, - regen), charge and its learned
         // electric range in /tmp/mgu-edrive.json while another app asks for them in /tmp/mgu-edrive-wanted.json (renewed each second,
         // its documented hand-over, the one Cluster functions uses). Without eDrive nothing is there and the values stay empty.
@@ -1925,6 +1933,12 @@ class HudApp {
             case 'nmHold': { const v = this._raw('torqueHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.torqueNm || 500))) : '--'; }
             case 'hpHold': { const v = this._raw('powerHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.powerKw || 285) * 1.341)) : '--'; }
             case 'warmState': return this._warmState();
+            case 'warmBusy': { const ws = this._warmState(); return ws === 'WARM' ? '' : ws; }        // the big state at the top right, only while not warm
+            case 'warmOk': return this._warmState() === 'WARM' ? 'WARM' : '';                      // the small green one at the top left
+            case 'v12Line': {
+                const v = this.car.data().demo ? 14.1 : (this.battery12 ? this.battery12.volts() : null);
+                return isNum(v) ? '12 V  ' + v.toFixed(1) : '';
+            }
             case 'evKw': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0 ? '+' : e.kw < 0 ? '-' : '') + Math.abs(Math.round(e.kw)) : '--'; }
             case 'evSoc': { const e = this.edrive, v = e && isNum(e.soc) ? e.soc : this._raw('hvSoc'); return isNum(v) ? String(Math.round(v)) : '--'; }
             case 'evRange': { const e = this.edrive; return e && isNum(e.rangeKm) ? String(Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm)) : '--'; }
@@ -2125,7 +2139,7 @@ class HudApp {
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
             this._wazeWant();
-            this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false; this.needsWarm = false; this.needsEv = false;
+            this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false; this.needsWarm = false; this.needsEv = false; this.needsV12 = false;
             this.log.info('off: nothing drawn, BMW\'s own ' + (this.target === 'panel' ? 'cluster' : 'HUD') + ' shows');
             return;
         }
@@ -2842,6 +2856,7 @@ class HudApp {
             let role = w.color || 'fg';
             if (w.colorBy === 'verdict' && this.score.last) role = VERDICT[this.score.last.verdict] || role;
             if (w.near && this._nearMark(w.near[0]) === w.near[1]) role = w.nearColor || 'fg';
+            if (w.colorBy === 'warmOk') role = [47, 210, 122, 255];
             if (w.colorBy === 'warm') { const ws = this._warmState(); role = ws === 'COLD' ? VERDICT.COLD : ws === 'WARMING' ? LIGHTS.yellow.concat([255]) : (w.color || 'fg'); }
             // a readout slot goes red / blue at the shift point only while it shows engine speed or the shift point
             const shiftish = !w.slot || ['rpm', 'shiftAt'].indexOf((this.slotSensor(this.activeName, w.slot, this.layoutSlots) || {}).id) >= 0;

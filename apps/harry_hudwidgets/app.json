@@ -2,7 +2,7 @@
   "id": "harry_hudwidgets",
   "title": "HT HUD Widgets",
   "description": "Gear, shift lights, boost, oil, coolant and intake temperatures, a G-meter, trip figures and the song playing on the windshield HUD, in Classic, M or Night themes",
-  "version": "0.17.2",
+  "version": "0.17.3",
   "vendor": "custom",
   "loggingId": "OAH3",
   "autostart": true,
@@ -38,6 +38,7 @@
     "hud_holiday.js",
     "garland.js",
     "gearbox_oil.js",
+    "battery12.js",
     "fastkw.js"
   ],
   "signals": {
