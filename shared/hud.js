@@ -659,10 +659,10 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc|evSoc|evLine/.test(j);
+        this.needsHv = /hvSoc|evSoc|evLine|evRangeLine/.test(j);
         this.needsFuel = /fuel/i.test(j);
         this.needsWarm = /warmState|warmWho/.test(j);
-        this.needsEv = /evDrive|evRegen|evKw|evLine|evSoc|evRange/.test(j);
+        this.needsEv = /evDrive|evRegen|evKw|evLine|evSoc|evRange|evRangeLine/.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
     sensorValue(sn) { return sn ? this._token(sn.tok) : '--'; }
@@ -1878,6 +1878,12 @@ class HudApp {
             case 'evKw': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0 ? '+' : e.kw < 0 ? '-' : '') + Math.abs(Math.round(e.kw)) : '--'; }
             case 'evSoc': { const e = this.edrive, v = e && isNum(e.soc) ? e.soc : this._raw('hvSoc'); return isNum(v) ? String(Math.round(v)) : '--'; }
             case 'evRange': { const e = this.edrive; return e && isNum(e.rangeKm) ? String(Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm)) : '--'; }
+            case 'evKwLine': { const e = this.edrive; return e && isNum(e.kw) ? (e.kw > 0.5 ? '+' : e.kw < -0.5 ? '-' : '') + Math.abs(Math.round(e.kw)) + ' KW' : ''; }
+            case 'evRangeLine': {
+                const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc');
+                const km = e && isNum(e.rangeKm) ? Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm) : null;
+                return isNum(soc) ? Math.round(soc) + '%' + (km !== null ? '  ' + km + (us ? ' MI' : ' KM') : '') : '';
+            }
             case 'evLine': {       // "-22 KW  61%  38 KM": eDrive's kW (+ drive, - regen), the charge, the electric range; only what is known
                 const e = this.edrive, soc = e && isNum(e.soc) ? e.soc : this._raw('hvSoc');
                 const km = e && isNum(e.rangeKm) ? Math.round(us ? e.rangeKm * 0.621371 : e.rangeKm) : null;
