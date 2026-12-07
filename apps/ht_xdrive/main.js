@@ -29,13 +29,14 @@ mgu.run({
         const cfg = Object.assign({ front: [], gearRatios: [5.0, 3.2, 2.143, 1.72, 1.313, 1.0, 0.823, 0.64] }, (ctx.spec.config && ctx.spec.config.xdrive) || {});
 
         /* ---------- the car's own split (BasicDataSet), with the car signals ---------- */
-        const live = { splitRear: null, splitAt: 0, lmvFront: null, lmvAt: 0, lmvQual: null, lmvQualAt: 0 };
+        const live = { splitRawN: 0, splitRawLast: '', splitRear: null, splitAt: 0, lmvFront: null, lmvAt: 0, lmvQual: null, lmvQualAt: 0 };
         let splitLogged = 0;
         const extra = {
             'de.bmw.infrastructure.analytics.BasicDataSet': {
                 basicDataSet: (v) => {
                     const raw = v && v.valueDistributionLongitudinalTorqueRearAxisFrontAxis;
                     const q = v && v.qualifierValueDistributionLongitudinalTorqueRearAxisFrontAxis;
+                    if (raw !== undefined) { live.splitRawN++; live.splitRawLast = JSON.stringify([raw, q]); }
                     if (splitLogged < 6 && raw !== undefined) { splitLogged++; log.info('raw torque split [value, qualifier]: ' + JSON.stringify([raw, q])); }
                     // 65535 / 0: the car does not fill the field
                     const pct = isNum(raw) && raw > 0 && raw <= 10000 && SPLIT_OK(q) ? raw * 0.01 : null;      // 0 and 65535: the car does not fill it
@@ -60,7 +61,7 @@ mgu.run({
             try {
                 const d = car.data(), now = Date.now();
                 if (!rd || lmvBusy || d.demo || !cfg.front.length || now - lastFrame > 1500) return;
-                if (!(d.rpm > 400 || d.speed > 1)) return;                     // engine off and standing: nothing to read
+                if (!(d.rpm > 400 || d.speed > 1) && now - lmvTry < 3000) return;   // standing: asked every 3 s (the state word still answers)
                 if (lmvFails >= 5 && now - lmvTry < 15000) return;            // no answer five times: asked every 15 s
                 lmvBusy = true; lmvTry = now;
                 const c = Object.assign({}, cfg.front[0], { timeoutMs: 600, diagOpts: DIAG });
@@ -185,7 +186,11 @@ mgu.run({
             cv.text('REAR', 48, g.rAxle - 22, 22, t.dim, { font: 'bold', spacing: 2 });
             cv.text(isNum(fp) ? Math.round(fp) + '%' : '--', 520, g.fAxle - 22, 40, isNum(fp) ? t.accent : t.dim, { font: 'num', align: 'right' });
             cv.text(isNum(rp) ? Math.round(rp) + '%' : '--', 520, g.rAxle - 22, 40, isNum(rp) ? t.accent2 : t.dim, { font: 'num', align: 'right' });
-            cv.text((a.mode ? 'xDrive: ' + a.mode + '  ·  ' : '') + (a.from ? 'from ' + a.from : 'no split data yet'), 284, 496, 20, t.dim, { align: 'center' });
+            cv.text((a.mode ? 'xDrive: ' + a.mode + '  ·  ' : '') + (a.from ? 'from ' + a.from : 'no split data yet'), 284, 484, 20, t.dim, { align: 'center' });
+            if (!a.from && !car.data().demo) {
+                const why = rd && cfg.front.length ? ((rd.raws[rd.key(cfg.front[0])] || {}).why || 'no answer yet') : 'not available';
+                cv.text('transfer case: ' + why + '  ·  car split: ' + (live.splitRawN ? 'last ' + live.splitRawLast : 'not sent'), 284, 508, 16, t.dim, { align: 'center' });
+            }
         }
 
         function axleBlock(cv, t, y, label, color, nm, kw, peakNm, peakKw) {
