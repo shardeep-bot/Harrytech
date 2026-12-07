@@ -264,6 +264,7 @@ const sensors = require('./sensors');
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client.js');
 const Layouts = require('./layouts');
 const { THEMES, M_STRIPE, LIGHTS, VERDICT, color } = require('./hud_themes');
+const { Gearbox } = require('./gearbox_oil');
 const ShiftScore = require('./shift_score');
 const visible = require('./visible');
 const sun = require('./sun');
@@ -548,6 +549,8 @@ class HudApp {
         this.drivePhev = null;           // a plug-in hybrid's 'hybrid' / 'electric' (phevSlotOf), else null
         this.phevSeen = false;           // the car sent a plug-in hybrid mode: the page shows In Hybrid / In Electric
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
+        this.needsWarm = false;          // Harry: a shown widget uses the warm-up state (the gearbox unit is only asked then)
+        this.gearbox = null;             // Harry: gearbox_oil.js
         this.holds = {};                 // Harry: peak-held torque / power (_raw torqueHoldPct, powerHoldPct)
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
         this.gradeMode = null;           // the same display for the shift grades: D / S / M, null while unknown
@@ -652,6 +655,7 @@ class HudApp {
         this.needsIntake = /intake/.test(j);
         this.needsHv = /hvSoc/.test(j);
         this.needsFuel = /fuel/i.test(j);
+        this.needsWarm = /warmState|warmWho/.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
     sensorValue(sn) { return sn ? this._token(sn.tok) : '--'; }
@@ -979,6 +983,10 @@ class HudApp {
         if (this.target === 'hud') this.claimTimer = setInterval(() => this._guard('hud claim', () => this._hudClaim()), CLAIM_MS);
         this._status();
         this._startDme();
+        try {
+            // Harry: the gearbox oil temperature for the warm-up state, read-only, asked only while a shown widget wants it
+            this.gearbox = new Gearbox(this.ctx, this.log, () => this.needsWarm && !this.car.data().demo).start();
+        } catch (err) { this.log.info('gearbox oil off: ' + (err && err.message || err)); }
         if (this.waze) { this.waze.start(); this._wazeWant(); }
         this.screen.start();
     }
@@ -1093,6 +1101,7 @@ class HudApp {
     }
 
     stop() {
+        if (this.gearbox) { try { this.gearbox.stop(); } catch (e) { /* stopping anyway */ } }
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -1614,14 +1623,25 @@ class HudApp {
         return kind === 'p' ? (rear ? 2.5 : 2.3) : (rear ? 27 : 24);
     }
 
-    /** Harry: COLD under 60 C (oil or coolant), WARMING until both are at 80 C (Warm-Up's "warm at" 80 / 80, Redline's
-     * cold guard 60), then WARM; '' while the car has sent neither. The gearbox oil is not read by this app. */
-    _warmState() {
+    /** Harry: the three things Warm-Up waits for, each { name, v (C), warm, cold }: oil and coolant warm at 80 C (cold under
+     * 60), the gearbox oil at 60 C (cold under 40), the gearbox only on a car that tells it (Warm-Up's own rule). */
+    _warmItems() {
+        const out = [], g = this.car.data().demo ? null : (this.gearbox ? this.gearbox.temp() : null);
         const o = this._raw('oil'), c = this._raw('coolant');
-        const t = [o, c].filter(isNum);
-        if (!t.length) return '';
-        const lo = Math.min.apply(null, t);
-        return lo < 60 ? 'COLD' : lo < 80 ? 'WARMING' : 'WARM';
+        if (isNum(o)) out.push({ name: 'OIL', v: o, warm: 80, cold: 60 });
+        if (isNum(c)) out.push({ name: 'COOLANT', v: c, warm: 80, cold: 60 });
+        if (isNum(g)) out.push({ name: 'GEARBOX', v: g, warm: 60, cold: 40 });
+        return out;
+    }
+
+    /** Harry: WARM once oil, coolant and gearbox oil are all at their warm temperature; COLD while one is far under it,
+     * else WARMING; '' while the car has sent no temperature. */
+    _warmState() {
+        const it = this._warmItems();
+        if (!it.length) return '';
+        const late = it.filter((x) => x.v < x.warm);
+        if (!late.length) return 'WARM';
+        return late.some((x) => x.v < x.cold) ? 'COLD' : 'WARMING';
     }
 
     /** Peak hold for a gauge: the highest value of the last `hold` ms (true: 3 s), as 0..1. */
@@ -1813,6 +1833,10 @@ class HudApp {
             case 'nmHold': { const v = this._raw('torqueHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.torqueNm || 500))) : '--'; }
             case 'hpHold': { const v = this._raw('powerHoldPct'); const e = this.config.engine || {}; return isNum(v) ? String(Math.round(v / 100 * (e.powerKw || 285) * 1.341)) : '--'; }
             case 'warmState': return this._warmState();
+            case 'warmWho': {      // each one not yet warm, coldest first, e.g. "GEARBOX 42°  OIL 71°"
+                const late = this._warmItems().filter((x) => x.v < x.warm).sort((p, q) => (q.warm - q.v) - (p.warm - p.v));
+                return late.map((x) => x.name + ' ' + fix(usT ? x.v * 9 / 5 + 32 : x.v, 0) + '°').join('  ');
+            }
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);
             case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }
@@ -1997,7 +2021,7 @@ class HudApp {
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
             this._wazeWant();
-            this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false;
+            this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false; this.needsWarm = false;
             this.log.info('off: nothing drawn, BMW\'s own ' + (this.target === 'panel' ? 'cluster' : 'HUD') + ' shows');
             return;
         }

@@ -36,7 +36,8 @@
     "shift_cue.js",
     "smart_temps.js",
     "hud_holiday.js",
-    "garland.js"
+    "garland.js",
+    "gearbox_oil.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -117,6 +118,10 @@
     "de.bmw.infrastructure.VehicleCondition": {
       "VehicleCondition": "s",
       "_optional": "the car switching off: no new layer while it does (cluster-render's switch-off guard)"
+    },
+    "de.bmw.infrastructure.analytics.BasicDataSet": {
+      "_optional": "gearbox oil temperature (when the gearbox unit has none), for the warm-up state",
+      "basicDataSet": "s"
     }
   },
   "screens": [

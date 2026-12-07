@@ -77,6 +77,9 @@ menu.
 
 **Torque & power layout (Harry HUD Widgets):** the default layout. Torque (Nm) and power (HP) as thin bars at the top left,
 as a share of the dyno peaks in `app.json` `config.engine` (870 Nm, 525 hp = 391.5 kW; `holdMs` 5000), each held at its
-highest for 5 s before it falls back to the live value. The gear is at the top middle. The top right shows COLD (under 60 C),
-WARMING (until oil and coolant are both at 80 C, the Warm-Up app's limits) or WARM. The values come from the engine
+highest for 5 s before it falls back to the live value. The gear is at the top middle. The top right shows WARM only when oil and
+coolant are at 80 C and the gearbox oil at 60 C (the Warm-Up app's limits), else COLD (one is over 20 C under) or WARMING, with
+a line under it naming each one not yet warm and its temperature. The gearbox oil is read-only from the gearbox unit or the car's
+signal (`shared/gearbox_oil.js`, copied from cauliflowermossgrape's Warm-Up, MIT, licence in `LICENSE.cauliflowermossgrape`); a car that
+does not tell it is left out of the check. The values come from the engine
 unit's torque estimate and the rpm, not from a dyno, so check them against a pull before you trust the percentages.

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "Torque & power",
-  "_about": "Harry's minimal HUD: torque (Nm) and power (HP) as thin bars at the top left, each as a share of the dyno peaks in app.json config.engine (870 Nm, 525 hp) and held at its highest for config.engine.holdMs (5 s) before falling back to the live value; the gear at the top middle; the engine's warm-up state at the top right (COLD under 60 C, WARMING until oil and coolant are both at 80 C, then WARM; the same limits as the Warm-Up app). Kept inside the visible HUD, x 120..680, y 100..380, and clear of BMW's own speed at the bottom left. The numbers come from the engine control unit's torque estimate, not a dyno.",
+  "_about": "Harry's minimal HUD: torque (Nm) and power (HP) as thin bars at the top left, each as a share of the dyno peaks in app.json config.engine (870 Nm, 525 hp) and held at its highest for config.engine.holdMs (5 s) before falling back to the live value; the gear at the top middle; the engine's warm-up state at the top right (WARM only when oil and coolant are at 80 C and the gearbox oil at 60 C, the Warm-Up app's limits; COLD while one is more than 20 C under, else WARMING, and the line under it names each one not yet warm with its temperature; the gearbox is left out on a car that does not tell it). Kept inside the visible HUD, x 120..680, y 100..380, and clear of BMW's own speed at the bottom left. The numbers come from the engine control unit's torque estimate, not a dyno.",
   "widgets": [
     {
       "id": "tq_label",
@@ -140,6 +140,22 @@
       "align": "right",
       "class": "overlay",
       "colorBy": "warm"
+    },
+    {
+      "id": "warm_who",
+      "type": "text",
+      "z": 10,
+      "x": 400,
+      "y": 140,
+      "w": 270,
+      "h": 17,
+      "text": "{{warmWho}}",
+      "font": "small",
+      "color": "fg",
+      "align": "right",
+      "spacing": 1,
+      "colorBy": "warm",
+      "class": "overlay"
     }
   ]
 }
