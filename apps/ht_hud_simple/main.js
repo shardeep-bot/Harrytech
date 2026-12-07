@@ -125,7 +125,8 @@ mgu.run({
         const frameData = () => {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
-            const tq = isN(d.torque) ? Math.max(0, d.torque) : null;
+            // the car keeps sending a small torque (12 Nm seen, engine off, parked) when the engine is stopped: no engine torque then
+            const tq = isN(d.torque) ? (isN(d.rpm) && d.rpm < 400 ? 0 : Math.max(0, d.torque)) : null;
             const kw = tq !== null && isN(d.rpm) ? tq * d.rpm / 9549 : null;
             out.torqueNm = tq; out.hp = kw !== null ? kw * 1.341 : null;
             out.torquePct = tq !== null ? tq / TQ_MAX * 100 : null;
