@@ -142,6 +142,7 @@ function startHud(ctx) {
         };
 
         /** What the picture shows now (live values, or the demo drive's). */
+        let avgSpeed = null, avgAt = 0, avgSecs = 0;
         const frameData = () => {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
@@ -177,6 +178,11 @@ function startHud(ctx) {
             // the route: km left from the first event's distance to the destination, minutes left from a destination event's
             // travelTime (seconds, when the car fills it in), arrival from the clock
             out.eta = null;
+            // average moving speed (km/h), a 5 minute running mean of the car's speed while it drives: for an estimate of the time left
+            if (isN(d.speed) && !d.demo) {
+                if (d.speed > 15) { const dt = avgAt ? Math.min(5, (now - avgAt) / 1000) : 0; avgSpeed = avgSpeed === null ? d.speed : avgSpeed + (d.speed - avgSpeed) * (dt / 300); avgSecs += dt; }
+                avgAt = now;
+            }
             try {
                 const r = directions && !d.demo ? directions.route() : null;
                 if (r && r.items.length) {
@@ -188,6 +194,16 @@ function startHud(ctx) {
                         eta.min = Math.round(dest.tt / 60);
                         const t = new Date(Date.now() + dest.tt * 1000);
                         eta.arrive = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
+                    }
+                    // the car gave no time: an estimate from the km left and the average speed (shown with a ~), after 2 minutes of driving
+                    const kmNum = r.final > 0 ? r.final / 1000 : f.dtd > 0 ? f.dtd / 1000 : null;
+                    if (eta.min === undefined && kmNum !== null && avgSpeed !== null && avgSecs >= 120) {
+                        const secs = Math.round(kmNum / Math.max(20, avgSpeed) * 3600);
+                        if (secs < 86400) {
+                            eta.min = Math.round(secs / 60); eta.est = true;
+                            const t = new Date(Date.now() + secs * 1000);
+                            eta.arrive = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
+                        }
                     }
                     if (eta.km !== undefined || eta.min !== undefined) out.eta = eta;
                 }

@@ -174,8 +174,8 @@ function drawHud(cv, d, o) {
     // the route: arrival time, minutes left and km left, top right (drawn when the car says them)
     if (show.eta !== false && d.eta) {
         const R2 = { align: 'right', font: 'bold', literal: true };
-        if (d.eta.arrive) cv.text('ARR ' + d.eta.arrive, 550, 28, 18, WHITE, R2);
-        if (isNum(d.eta.min)) cv.text(d.eta.min + ' min', 550, 50, 18, WHITE, R2);
+        if (d.eta.arrive) cv.text('ARR ' + (d.eta.est ? '~' : '') + d.eta.arrive, 550, 28, 18, WHITE, R2);
+        if (isNum(d.eta.min)) cv.text((d.eta.est ? '~' : '') + d.eta.min + ' min', 550, 50, 18, WHITE, R2);
         if (isNum(d.eta.km)) cv.text(d.eta.km + ' km', 550, 70, 15, WHITE, R2);
     }
     // the rear axle's steering angle (Integral Active Steering), small, under the three stripes at the left
