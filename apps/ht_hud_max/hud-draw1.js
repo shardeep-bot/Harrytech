@@ -253,7 +253,7 @@ function baseBox(id, o) {
         case 'gear': return c({ x: cx - 32, y: dcy - 20, w: 64, h: 38 });
         case 'mstripes': return c({ x: cx - 31, y: dcy + 16, w: 62, h: 12 });
         case 'source': return c({ x: cx - 20, y: dcy + 28, w: 40, h: 16 });
-        case 'warmTemps': return c({ x: cx - 52, y: dcy + 42, w: 104, h: 16 });
+        case 'warmTemps': return c({ x: 4, y: dcy - 44, w: 62, h: 54, ax: 4 });
         case 'rear': return c({ x: cx - 52, y: dcy + 62, w: 104, h: 18 });
         case 'alerts': return c({ x: 350, y: 232, w: 206, h: 40 });
         case 'nav': return c(NAV_BOX);
@@ -346,11 +346,15 @@ function drawHud(cv, d, o) {
             }
         }
     });
+    // while not warm: the temperature furthest from warm (OIL, CLT coolant, GBX gearbox; blue while cold, amber while warming) at the left edge,
+    // and under it when it will be ready ("in 12 min", worked out from how fast it rises), "engine off" when only the engine warms it
     P('warmTemps', (cv) => {
         if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
-            const WARM_AT = { OIL: 80, COOLANT: 80, GEARBOX: 60 };
+            const WARM_AT = { OIL: 80, COOLANT: 80, GEARBOX: 60 }, SHORT = { OIL: 'OIL', COOLANT: 'CLT', GEARBOX: 'GBX' };
             const x = d.warmLate.slice().sort((p, q) => ((WARM_AT[q.name] || 80) - q.v) - ((WARM_AT[p.name] || 80) - p.v))[0];
-            cv.text(x.name + ' ' + Math.round(x.v) + '\u00B0', 170 + XO, dcy + 54, 13, x.cold ? BLUE : AMBER, { align: 'center', font: 'bold', literal: true });
+            cv.text((SHORT[x.name] || x.name) + ' ' + Math.round(x.v) + '\u00B0', 6, dcy - 30, 13, x.cold ? BLUE : AMBER, { align: 'left', font: 'bold', literal: true });
+            const r = x.ready;
+            if (r) cv.text(r.off ? 'engine off' : r.stalled ? 'not rising' : 'in ' + r.min + ' min', 6, dcy - 30 + 16, 13, WHITE, { align: 'left', font: 'bold', literal: true });
         }
     });
     P('rear', (cv) => { if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170 + XO, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true }); });
