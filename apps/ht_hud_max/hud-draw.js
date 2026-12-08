@@ -166,6 +166,33 @@ function drawSlip(cv, s) {
     cv.text('km/h', 550, 112, 15, WHITE, R);
 }
 
+/**
+ * Alerts ahead (speed camera, speed limit, traffic, hazard): the nearest of each kind, one at a time (changing every 3 s when
+ * there are more), in the free spot above the gear.
+ */
+function drawAlerts(cv, d) {
+    const list = Array.isArray(d.alerts) ? d.alerts : [];
+    if (!list.length) return;
+    const near = {};
+    list.forEach((x) => { const o = near[x.kind]; if (!o || (x.m !== null && (o.m === null || x.m < o.m))) near[x.kind] = x; });
+    const shown = ['camera', 'limit', 'traffic', 'hazard'].filter((k) => near[k]).map((k) => near[k]);
+    const x = shown[Math.floor(Date.now() / 3000) % shown.length];
+    const dist = x.m === null ? '' : x.m >= 1000 ? (x.m / 1000).toFixed(1) + ' km' : Math.round(x.m / 10) * 10 + ' m';
+    const y = 84, O = { align: 'left', font: 'bold', literal: true };
+    if (x.kind === 'limit') {                                        // the limit as a round sign
+        cv.circle(138, y, 12, RED); cv.circle(138, y, 9, '#FFFFFF');
+        cv.text(x.limit ? String(x.limit) : '!', 138, y + 5, x.limit && x.limit > 99 ? 11 : 14, '#000000', { align: 'center', font: 'bold', literal: true });
+        if (dist) cv.text(dist, 156, y + 5, 14, DIMA, O);
+        return;
+    }
+    const word = x.kind === 'camera' ? 'CAM' : x.kind === 'traffic' ? 'JAM' : 'CAUTION', col = x.kind === 'traffic' ? RED : AMBER;
+    const tx = word + (dist ? ' ' + dist : '');
+    const w = Math.min(96, cv.textWidth(tx, 13, O) + 14);
+    cv.roundRect(170 - w / 2, y - 11, w, 22, 5, col);
+    cv.text(tx, 170, y + 5, 13, '#000000', { align: 'center', font: 'bold', literal: true });
+}
+const DIMA = '#B8B8B8';
+
 function drawHud(cv, d, o) {
     o = o || {};
     useTheme(o.theme);
@@ -191,9 +218,14 @@ function drawHud(cv, d, o) {
         if (isNum(e.min)) rest.push(w + (e.min >= 60 ? Math.floor(e.min / 60) + ' h ' + (e.min % 60) + ' min' : e.min + ' min'));
         if (e.km !== undefined) rest.push(e.km + ' km');
         const t2 = rest.join('  \u00B7  ');
-        if (t2) cv.text(t2, 546, T, 15, DIM, R);
-        if (e.arrive) cv.text('ARR ' + w + e.arrive, 546 - (t2 ? cv.textWidth(t2, 15, R) + 12 : 0), T, 15, WHITE, R);
+        // a delay the car reports, in amber at the far right ("+5 min"), the rest moves left
+        const dl = show.delay !== false && isNum(e.delay) && e.delay >= 1 ? '+' + (e.delay >= 60 ? Math.floor(e.delay / 60) + ' h ' + (e.delay % 60) + ' min' : e.delay + ' min') : '';
+        let rx = 546;
+        if (dl) { cv.text(dl, rx, T, 15, AMBER, R); rx -= cv.textWidth(dl, 15, R) + 12; }
+        if (t2) cv.text(t2, rx, T, 15, DIM, R);
+        if (e.arrive) cv.text('ARR ' + w + e.arrive, rx - (t2 ? cv.textWidth(t2, 15, R) + 12 : 0), T, 15, WHITE, R);
     }
+    drawAlerts(cv, d);
     // the revs as a line on top, then the gear and the two dials (torque, power) under it; the right side is kept for the rich navigation
     if (show.rpm !== false) revBar(cv, d, o);
     const ds = Math.max(0.7, Math.min(1, o.dialScale || 1)), dcy = 73 + 46 * ds;

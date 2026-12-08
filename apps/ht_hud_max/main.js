@@ -221,9 +221,17 @@ function startHud(ctx) {
                     if (g.arrival) e.arrive = ('0' + g.arrival.h).slice(-2) + ':' + ('0' + g.arrival.m).slice(-2);
                     if (g.min !== null) e.min = g.min;
                     if (g.km !== null) e.km = g.km >= 10 ? Math.round(g.km) : g.km.toFixed(1);
+                    if (g.delayMin !== null && g.delayMin >= 1) e.delay = g.delayMin;
                     out.eta = e;
                 }
             } catch (e) { /* keep the estimate */ }
+            // alerts the car lists ahead: speed camera, speed limit, traffic (what the phone's maps send, if anything)
+            out.alerts = [];
+            try {
+                const al = directions && !d.demo ? directions.alerts() : [];
+                const want = { camera: settings.get('showCameras') !== false, limit: settings.get('showLimits') !== false, traffic: settings.get('showTraffic') !== false, hazard: settings.get('showTraffic') !== false };
+                al.forEach((x) => { if (want[x.kind]) out.alerts.push(x); });
+            } catch (e) { out.alerts = []; }
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
@@ -237,7 +245,7 @@ function startHud(ctx) {
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
             dialScale: (Number(settings.get('dialSize')) || 90) / 100,
-            show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'),
+            show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
@@ -324,7 +332,7 @@ function startHud(ctx) {
         };
 
         const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
@@ -381,7 +389,14 @@ function startHud(ctx) {
             } catch (e) { return 'route numbers: error'; }
         };
         const rpmInfo = () => { try { const d = car.data(); return d.rpmRaw === undefined ? 'rpm: nothing received yet' : 'rpm raw ' + d.rpmRaw + ' = ' + (d.rpm !== undefined ? Math.round(d.rpm) : '--') + ' rpm, ' + Math.round((Date.now() - d.rpmRawAt) / 1000) + ' s old'; } catch (e) { return 'rpm: error'; } };
-        const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '' });
+        const alertInfo = () => {
+            try {
+                if (!directions) return 'alerts: directions off';
+                const al = directions.alerts(), ks = directions.kinds();
+                return 'alerts: ' + (al.length ? al.map((x) => x.raw + (x.m === null ? '' : ' ' + x.m + ' m') + (x.limit ? ' limit ' + x.limit : '')).join(', ') : 'none') + '  (kinds in the last reply: ' + (ks.length ? ks.join(', ') : 'none') + ')';
+            } catch (e) { return 'alerts: error'; }
+        };
+        const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
         return { mode, status, frameData, drawOpts, car, diag };
 }
 
@@ -411,6 +426,7 @@ mgu.run({
             c.text(g.route, 1020, 148, 17, t.text, { literal: true });
             c.text(g.car, 1020, 184, 17, t.text, { literal: true });
             c.text(g.rpmLine, 1020, 220, 17, t.text, { literal: true });
+            c.text(g.alerts, 1020, 256, 17, t.text, { literal: true });
             const d = car.data();
             c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);

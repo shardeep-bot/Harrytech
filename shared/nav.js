@@ -140,6 +140,20 @@ function metres(m) {
 const SKIP = { pointOfInterest: 1, laneGuiding: 1, trafficEvent: 1, trafficFlowItem: 1, routeSegmentItem: 1, placeholderElement: 1,
     tunnel: 1, border: 1, tollgate: 1, passiveManeuver: 1, speedLimitAssist: 1, speedLimit: 1, speedCamera: 1, speedSectionCamera: 1,
     dangerousCurve: 1, schoolZone: 1 };
+/*
+ * Alerts: the kinds above that are not a turn (speed camera, speed limit, traffic...) become { kind: 'camera' | 'limit' | 'traffic' | 'hazard',
+ * m: metres ahead or null, limit: the number a speed limit carries or null }. Only what the car sends in its event list; the field
+ * names of these bodies are not seen on a car yet, so the number is the first plain number under a name with "limit" / "speed" in it.
+ */
+const ALERT_KIND = { speedCamera: 'camera', speedSectionCamera: 'camera', speedLimit: 'limit', speedLimitAssist: 'limit', trafficEvent: 'traffic', trafficFlowItem: 'traffic',
+    dangerousCurve: 'hazard', schoolZone: 'hazard' };
+function alertOf(u) {
+    const b = isObj(u.body) ? u.body : {}, d = distOf(b), m = metres(d);
+    let limit = null;
+    Object.keys(b).forEach((k) => { if (limit === null && /limit|speed/i.test(k) && typeof b[k] === 'number' && b[k] > 0 && b[k] < 400) limit = Math.round(b[k]); });
+    return { kind: ALERT_KIND[u.kind], raw: u.kind, m: m !== null && isFinite(m) ? Math.round(m) : null, limit: limit };
+}
+
 /** detailedGeometry when it says something (not UNDEFINED / NONE / missing). */
 function geomOf(b) { return enumOf('ManeuverGeometry', b.detailedGeometry); }
 
@@ -203,7 +217,7 @@ function decodeEvent(e) {
  * view (the turn isn't known; not the same as "no turns ahead").
  */
 function decodeEvents(reply) {
-    const out = { ok: false, error: null, events: [], raw: 0, uids: [] };
+    const out = { ok: false, error: null, events: [], raw: 0, uids: [], alerts: [], kinds: [] };
     if (!isObj(reply)) { out.error = 'no reply'; return out; }
     const err = reply.GuidanceEventListError;
     if (err !== undefined && err !== 'NO_ERROR' && err !== 0) { out.error = String(err); return out; }
@@ -213,6 +227,7 @@ function decodeEvents(reply) {
     out.ok = true; out.raw = evs.length;
     evs.forEach((e) => {
         const body = e && isObj(e.maneuver) ? e.maneuver : e, m = decodeEvent(body);
+        try { const k = unionOf(body); if (k) { out.kinds.push(k.kind); if (ALERT_KIND[k.kind]) out.alerts.push(alertOf(k)); } } catch (x) { /* no alert */ }
         if (!m) return;
         // each event's uid (CarPlay numbers its turns 1, 2, 3...: an older turn has a smaller one), null without
         const u = unionOf(body), uid = u && u.body ? Number(u.body.uid) : NaN;
@@ -387,6 +402,7 @@ function Tracker() {
     const route = { state: null, provider: null, carplay: false, aa: false, since: null, sureSince: -Infinity, resetAt: -Infinity, sureSeen: false };
     let turn = null, turnAt = 0, dart = null, dartAt = 0, lanes = null, lanesAt = -Infinity, lastErr = null;
     let rinfo = null, rinfoAt = -Infinity;
+    let alertList = [], alertsAt = -Infinity, lastKinds = [];
     // the last readable turn (giving way counts from it), the last reply of any kind, the current turn's identity
     let lastTurnAt = -Infinity, lastDataAt = -Infinity, turnKey = '';
     // given way for this route; when the directions were last asked for (coming back on after a pause restarts the count)
@@ -465,6 +481,7 @@ function Tracker() {
             const r = decodeEvents(reply);
             if (!r.ok) { lastErr = r.error; return r; }
             lastErr = null; lastDataAt = now;
+            alertList = r.alerts || []; alertsAt = now; lastKinds = r.kinds || [];
             try { rinfo = Object.assign(routeOfReply(reply), { src: 'events' }); rinfoAt = now; } catch (e) { /* no numbers */ }
             turn = r.events[0] ? Object.assign({}, r.events[0], { then: staleThen(r.uids) ? null : thenOf(r.events[0], r.events[1]) }) : null; turnAt = now;
             seen(turn, now);
@@ -474,7 +491,10 @@ function Tracker() {
         failed(err) { lastErr = String(err); },
         routing: routing,
         /** The route's numbers from the last reply or dart (null when older than 15 s). */
-        routeInfo(now) { return rinfo && now - rinfoAt <= 15000 ? rinfo : null; },
+        /** The alerts (camera, limit, traffic) in the last reply, none when it is older than 5 s. */
+        alerts(now) { return now - alertsAt <= 5000 ? alertList : []; },
+        kinds() { return lastKinds; },
+                routeInfo(now) { return rinfo && now - rinfoAt <= 15000 ? rinfo : null; },
         /** The next turn, with its lanes, or null. Phone turns first, then BMW's own. */
         current(now) {
             // BMW's own turn is only sent when it changes (standing at the lights it doesn't): fresh while its
@@ -661,6 +681,9 @@ function start(ctx, log, opts) {
             } catch (e) { return { show: null, giveWay: false }; }
         },
         routing: () => T.routing(),
+        /** Alerts the car lists ahead (see alertOf), the kinds seen in its last reply for the app screen. */
+        alerts() { try { return T.alerts(mono()); } catch (e) { return []; } },
+        kinds() { try { return T.kinds(); } catch (e) { return []; } },
         /** The route's numbers (see routeNumbers); one log line about every 20 s while there are some (30 at most). */
         route() {
             try {
