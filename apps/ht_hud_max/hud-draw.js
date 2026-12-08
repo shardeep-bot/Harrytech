@@ -216,7 +216,7 @@ function drawHud(cv, d, o) {
     }
     if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     // the three M stripes, between the gear and what drives the car
-    if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[138 + i * 22, dcy + 19], [138 + i * 22 + 20, dcy + 19], [138 + i * 22 + 20, dcy + 24], [138 + i * 22, dcy + 24]], c));
+    if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[138 + i * 22, dcy + 19], [138 + i * 22 + 20, dcy + 19], [138 + i * 22 + 20, dcy + 24], [138 + i * 22, dcy + 24]], c));
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
     if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 120, 186, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
 }
