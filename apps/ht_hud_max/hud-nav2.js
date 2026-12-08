@@ -1,0 +1,82 @@
+'use strict';
+/**
+ * HT HUD Max, Max 2 / Max 3: the directions as a sign panel (like the road signs of Apple Maps): a green panel with the
+ * arrow and the distance on top, the street (up to two lines) under them, and the lanes on a darker band at the bottom.
+ * Same object as shared/hud_nav.js drawRich (nav.js's), same size (RW x RH), so it drops into the same layer.
+ * Not drawn: an exit number or a road shield (I-97) - the car's data, as nav.js reads it, carries only the street or junction name.
+ */
+const N = require('./hud_nav');
+const { withAlpha, mix } = require('./kit/canvas');
+
+const RW = N.RW, RH = N.RH;
+// black and white, like the ETA card (black is see-through on the glass); only the road markers carry colour (Europe: A red, N yellow, E green, S / M blue, B / D yellow)
+const SHIELD = { A: ['#D3212D', '#FFFFFF'], N: ['#FFD100', '#000000'], E: ['#0A8F45', '#FFFFFF'], S: ['#1F5FBF', '#FFFFFF'], M: ['#1F5FBF', '#FFFFFF'], B: ['#FFD100', '#000000'], D: ['#FFD100', '#000000'] };
+const CODE = /(?:^|[\s,;/(])([ANESMBD])\s?-?(\d{1,3})(?=$|[\s,;/)])/gi;
+/** the road numbers in a street text (A2, N201, E35 ...) and the text without them */
+function codesOf(t) {
+    const codes = [];
+    const rest = t.replace(CODE, (all, l, n) => { codes.push(l.toUpperCase() + n); return ' '; });
+    return { codes: codes.slice(0, 3), rest: codes.length ? rest.replace(/[\s,;/-]+/g, ' ').trim() : t };
+}
+const B = { font: 'bold', literal: true }, R = { font: 'label', literal: true };
+const isNum = (x) => typeof x === 'number' && isFinite(x);
+
+function drawSign(cv, m, opts) {
+    cv.clear();
+    if (!m) return null;
+    const col = (opts && opts.color) || [255, 255, 255, 255];
+    const dim = mix('#000000', col, 0.45), soft = withAlpha(col, 0.88);
+    const unit = m.unit || '', hasL = !!(m.lanes && m.lanes.lanes && m.lanes.lanes.length);
+    const H = hasL ? RH : 104;
+    cv.roundRect(0, 0, RW, H, 12, withAlpha(col, 0.14));
+    if (hasL) cv.line(10, 105, RW - 10, 105, 1.5, withAlpha(col, 0.35));
+    // arrow top left, the distance beside it
+    N.drawArrow(cv, m, 38, 36, 0.78, col, dim);
+    const x = 76;
+    if (m.dist) {
+        const uw = cv.textWidth(unit, 20, B), d = String(m.dist);
+        const dw = cv.text(d, x, 46, 34, col, B);
+        cv.text(unit, x + dw + 4, 46, 20, col, B);
+        void uw;
+    }
+    // "then", the turn close behind this one
+    const th = m.then || null;
+    if (th) {
+        const y = 66, tx = x + cv.text('then', x, y, 15, soft, R) + 6, gap = N.gapText(th.gap, unit, m.uk);
+        N.drawArrow(cv, th, tx + 12, y - 6, 0.26, col, dim);
+        if (gap) cv.text(gap, tx + 28, y, 15, soft, R);
+    }
+    // the street or junction name: road numbers as coloured markers, the rest bold beside them (one line); with no marker up to two lines
+    const road = m.road ? N.foldText(m.road) : '';
+    if (road) {
+        const c = codesOf(road);
+        if (c.codes.length) {
+            let bx = 10;
+            c.codes.forEach((code) => {
+                const sh = SHIELD[code.charAt(0)] || SHIELD.N, tw = cv.textWidth(code, 15, B), w = Math.round(tw + 12);
+                cv.roundRect(bx, 73, w, 21, 5, sh[0]);
+                cv.text(code, bx + w / 2, 89, 15, sh[1], { font: 'bold', literal: true, align: 'center' });
+                bx += w + 5;
+            });
+            if (c.rest) { const t = N.wrap(cv, c.rest, 16, RW - bx - 6, B, 1)[0]; if (t) cv.text(t, bx + 2, 89, 16, col, B); }
+        } else {
+            const lines = N.wrap(cv, road, 16, RW - 16, B, 2);
+            lines.forEach((l, i) => cv.text(l, 10, 82 + i * 17, 16, col, B));
+        }
+    }
+    // the lanes on the band
+    if (hasL) {
+        const L = N.laneWindow(m.lanes), n = Math.min(L.lanes.length, 6), w = Math.min(32, (RW - 16) / n), k = Math.min(1.05, w / 22 * 1.05);
+        const x0 = Math.round((RW - n * w) / 2), cy = 130, h = 28, y0 = cy - h / 2;
+        for (let i = 0; i <= n; i++) {
+            const mk = L.markers && L.markers[i], lx = x0 + i * w;
+            if (mk === 'SOLID') cv.line(lx, y0, lx, y0 + h, 1.8, dim);
+            else for (let j = 0; j < 3; j++) cv.line(lx, y0 + j * h / 3 + 2, lx, y0 + j * h / 3 + h / 6 + 2, 1.5, dim);
+        }
+        for (let i = 0; i < n; i++) N.drawLaneArrows(cv, L.lanes[i], x0 + (i + 0.5) * w, cy, k, col, dim);
+    }
+    return {};
+}
+function signKey(m, opts) { return m ? 's|' + N.navKey(m, opts) : ''; }
+
+module.exports = { drawSign, signKey, RW, RH };

@@ -2,7 +2,7 @@
   "id": "ht_hud_max",
   "title": "HT HUD Max",
   "description": "Head-up display, the full version: rev line with its number, torque and power dials, the gear with the drive source and rear angle between them, a status row with the car's own arrival time, and rich directions on the right (turn, distance, next turn, street or junction name, lanes with BUS / HOV / TOLL marks). Use it instead of HT HUD Pro.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "vendor": "custom",
   "loggingId": "OAH8",
   "autostart": true,
@@ -22,7 +22,8 @@
       "statusCarSpeed2": "rs"
     },
     "de.bmw.infotainment.drivingexcitement.FES": {
-      "statusActualValueTorque2": "rs"
+      "statusActualValueTorque2": "rs",
+      "statusFESVehicleDynamicSwitchHMI": "rs"
     },
     "de.bmw.infrastructure.VehicleInformation": {
       "statusGearboxDrive": "rs",
@@ -89,13 +90,19 @@
     "de.bmw.chassis.SteeringAngle": {
       "_optional": "the steering wheel angle, to allow for bends in the slip alert",
       "ActualSteeringAngleDriver": "rs"
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "_optional": "the car's on-board computer: average consumption and speed, trip time and distance, fuel in the tank and range (Max 3's trip parts)",
+      "statusRangeTankStatus": "rs",
+      "statusBordcomputerAverage": "rs",
+      "statusBordcomputerTravelData": "rs"
     }
   },
   "screens": [
     {
       "name": "MAIN",
       "kind": "canvas",
-      "title": "HT HUD Pro",
+      "title": "HT HUD Max",
       "buttons": [
         [
           "BTN_ACTION",
@@ -286,6 +293,32 @@
       ]
     },
     {
+      "key": "look",
+      "label": "Look",
+      "type": "choice",
+      "default": "max1",
+      "options": [
+        [
+          "max1",
+          "Max 1 (the first look)"
+        ],
+        [
+          "max2",
+          "Max 2 (clean grid: big gear, thin rings)"
+        ],
+        [
+          "max3",
+          "Max 3 (Max 2 plus extra parts, switched off until you turn them on)"
+        ]
+      ]
+    },
+    {
+      "key": "hideRevSport",
+      "label": "Hide the rev line in Sport, Sport plus and Sport individual",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "redline",
       "label": "Rev limit on the rail",
       "type": "number",
@@ -427,6 +460,84 @@
       "default": true
     },
     {
+      "key": "showTorqueLine",
+      "label": "Max 3: torque as a line (like the revs)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showPowerLine",
+      "label": "Max 3: power (HP) as a line (like the revs)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showTorqueText",
+      "label": "Max 3: torque as text only",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showPowerText",
+      "label": "Max 3: power (HP) as text only",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showAvgCons1",
+      "label": "Max 3: average consumption, trip 1 (the car's own, in its unit)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showAvgCons2",
+      "label": "Max 3: average consumption, trip 2",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showAvgSpeed1",
+      "label": "Max 3: average speed",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showTripTime",
+      "label": "Max 3: trip time",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showTripDist",
+      "label": "Max 3: trip distance",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showTank",
+      "label": "Max 3: fuel in the tank",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showRange",
+      "label": "Max 3: range",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showCoolant",
+      "label": "Max 3: coolant temperature",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showOil",
+      "label": "Max 3: oil temperature",
+      "type": "bool",
+      "default": false
+    },
+    {
       "key": "showDelay",
       "label": "Delay on the route (+5 min, amber)",
       "type": "bool",
@@ -524,6 +635,19 @@
         [
           "{}",
           "Default"
+        ]
+      ],
+      "hidden": true
+    },
+    {
+      "key": "saved",
+      "label": "Saved layouts",
+      "type": "choice",
+      "default": "{}",
+      "options": [
+        [
+          "{}",
+          "None"
         ]
       ],
       "hidden": true

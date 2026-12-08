@@ -679,12 +679,18 @@ def build(app_id, language='en', preview_only=False):
     if missing:
         # what fit_to_unit took out: the app logs it at each start (kit/runtime/mgu.js)
         json.dump(missing, open(os.path.join(src, 'javascript', 'kit', 'missing-interfaces.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
+    # Barlow is the gear on Redline's HUD layouts and all the text of HT HUD Max: other apps don't carry its atlases
+    drop = []
     if app_id != 'redline':
-        # Barlow is only the gear on Redline's HUD layouts: other apps don't carry its atlas
-        for name in ('gear_barlow.json', 'OFL-Barlow.txt'):
-            p = os.path.join(src, 'javascript', 'kit', 'fonts', name)
-            if os.path.exists(p):
-                os.remove(p)
+        drop.append('gear_barlow.json')
+    if app_id != 'ht_hud_max':
+        drop.append('bsc.json')
+    if app_id not in ('redline', 'ht_hud_max'):
+        drop.append('OFL-Barlow.txt')
+    for name in drop:
+        p = os.path.join(src, 'javascript', 'kit', 'fonts', name)
+        if os.path.exists(p):
+            os.remove(p)
     if language != 'ru':
         for name in ('ru.json', 'ru.tsv'):
             p = os.path.join(src, 'javascript', 'kit', 'locales', name)

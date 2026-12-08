@@ -1,0 +1,403 @@
+'use strict';
+/**
+ * hud-draw.js - HT HUD Max's picture: a thin angled rev bar, two round dials (torque and power, each with its figure held at
+ * the peak for 5 s), a thin regen / drive strip on top, the gear and programme, warm-up, drive source, hybrid battery and 12 V.
+ *
+ * Nothing is filled behind it: every pixel the picture does not draw stays transparent (clear glass).
+ * Own code (GPL-3.0-or-later, like the rest of this repo's apps); the look follows the M-car HUD in the owner's photos.
+ *
+ *   IW x IH               the picture's size (the app scales it with the Size setting)
+ *   drawHud(cv, d, o)     cv: a Canvas IW x IH cleared to transparent (or a shifted() target: line, quad, stroke, text)
+ *   d = { rpm, gear, stage, program ('D' | 'S' | 'M'), torqueNm, torquePct, torqueMax (held peak, %), driveNm (highest of the drive),
+ *         hp, powerPct, powerMax, driveHp, evDrive, evRegen (0..100, the cluster's eDRIVE needle), src ('ENGINE' | 'ELECTRIC' | 'HYBRID' | ''),
+ *         warm ('WARM' | 'WARMING' | 'COLD' | ''), warmLate ([{ name, v (C), cold }]: the parts still behind their warm temperature), soc (%), kwh, volts12 }
+ *   o = { redline, show: { strip, warm, battery, volts, source } }
+ */
+const { withAlpha } = require('./kit/canvas');
+
+const IW = 560, IH = 280;                      // the visible HUD box (x 120..680, y 100..380 of the 800x480 scene), 2:1
+// the text is Barlow SemiCondensed at five sizes only (as HT HUD Widgets): 13 label, 15 small, 24 medium, 34 big, 96 the gear
+const F13 = 13, F15 = 15, F24 = 24, F34 = 34, F96 = 96;
+const TX = (align) => ({ align, font: 'bsc', literal: true });
+const TL = TX('left'), TC = TX('center'), TR = TX('right');
+// BMW's own speed-limit / traffic signs stack in the left column (picture x 30..90, y 185..292) and its speed sits under the middle (x 105..231, y 238..292): the picture keeps clear of them
+const SY = 42;                                 // the slip alert, centred in the taller picture
+// bright, saturated colours: the glass takes a lot of brightness off a picture, so nothing here is a soft shade
+// colour themes (the "Colours" setting): WHITE text, CELL lit cells and ticks, RED the rev limit, AMBER the held peak,
+// HOLD the held peak, GREEN regen / warm, BLUE cold, MSTRIPE the three M stripes (M theme only)
+const THEMES = {
+    classic: { RPM: '#F6FFD0', RPMRED: '#FF4B3B', WHITE: '#FFFFFF', CELL: '#F6FFD0', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#7FC2FF' },
+    m: { RPM: '#4DB9FF', RPMRED: '#FF2D3C', WHITE: '#FFFFFF', CELL: '#4DB9FF', RED: '#FF2D3C', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#3DFF93', BLUE: '#4DB9FF', MSTRIPE: ['#4DB9FF', '#2F6BFF', '#FF2D3C'] },
+    night: { RPM: '#FFB43A', RPMRED: '#FF4B3B', WHITE: '#FFF1D6', CELL: '#FFB43A', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#8CFF6A', BLUE: '#7FC2FF' },
+    ice: { RPM: '#8FF0FF', RPMRED: '#FF4B6B', WHITE: '#FFFFFF', CELL: '#8FF0FF', RED: '#FF4B6B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#B7C8FF' },
+    // all white: everything white, only the revs in colour
+    // day: only white, red and green (they stay legible in bright sun); warnings are red, nothing is dimmed or tinted
+    day: { RPM: '#FFFFFF', RPMRED: '#FF2D3C', WHITE: '#FFFFFF', CELL: '#FFFFFF', RED: '#FF2D3C', AMBER: '#FFFFFF', HOLD: '#FFFFFF', GREEN: '#3DFF93', BLUE: '#FFFFFF', WARN: '#FF2D3C', DAY: true },
+    white: { RPM: '#4DB9FF', RPMRED: '#FF2D3C', WHITE: '#FFFFFF', CELL: '#FFFFFF', RED: '#FFFFFF', AMBER: '#FFFFFF', HOLD: '#FFFFFF', GREEN: '#FFFFFF', BLUE: '#FFFFFF', PLAIN: true },
+};
+let WARN, DAY = false, RPM, RPMRED, PLAIN = false, WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
+function useTheme(name) {
+    const t = THEMES[name] || THEMES.classic;
+    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
+    DAY = !!t.DAY; WARN = t.WARN || t.AMBER;
+}
+useTheme('classic');
+const SCALE_MAX = 8000, CELLS = 46, RED_FROM = 0.85;
+const isNum = (v) => typeof v === 'number' && isFinite(v);
+
+/** The gear with its programme: D4, S4, M4; P, R, N alone. */
+function gearText(d) {
+    if (d.stage === 'P') return 'P';
+    if (d.stage === 'R' || d.gear === -1) return 'R';
+    if (d.stage === 'N' || d.gear === 0) return 'N';
+    if (!isNum(d.gear) || d.gear < 1) return '-';
+    return (d.program === 'S' || d.program === 'M' ? d.program : 'D') + d.gear;
+}
+
+/** Revs: one line, 0 to 3000 rpm (where the car is mostly driven) takes 70 % of its length, 3000 to 8000 the last 30 %. */
+const KNEE_RPM = 3000, KNEE_POS = 0.7;
+const posOf = (rpm) => (rpm <= KNEE_RPM ? KNEE_POS * rpm / KNEE_RPM : KNEE_POS + (1 - KNEE_POS) * (Math.min(rpm, SCALE_MAX) - KNEE_RPM) / (SCALE_MAX - KNEE_RPM));
+function revBar(cv, d, o) {
+    // a straight progress line: a dim track, the revs filled in over it, red from the rev limit, a bright tip; the number at its end
+    const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
+    const x0 = 54, x1 = 250, y = 76, h = 8, W = x1 - x0, px = (r) => x0 + W * posOf(Math.max(0, Math.min(SCALE_MAX, r)));
+    const rx = px(redline - 300);
+    cv.roundRect(x0, y - h / 2, W, h, h / 2, withAlpha(RPM, 0.25));
+    cv.roundRect(rx, y - h / 2, x1 - rx, h, h / 2, withAlpha(RPMRED, 0.5));
+    const fx = px(rpm);
+    if (fx - x0 > 1) {
+        const bw = Math.min(fx, rx) - x0;
+        if (bw > 1) cv.roundRect(x0, y - h / 2, bw, h, h / 2, RPM);
+        if (fx > rx) cv.roundRect(rx, y - h / 2, fx - rx, h, h / 2, RPMRED);
+        cv.circle(fx, y, 7, withAlpha(WHITE, 0.25));
+        cv.circle(fx, y, 4.5, WHITE);
+    }
+    cv.text(isNum(d.rpm) ? String(Math.round(d.rpm)) : '--', x1 + 56, y + 8, F24, WHITE, TR);
+    cv.text('rpm', x1 + 62, y + 5, F13, WHITE, TL);
+}
+
+/** A round dial: a thin solid ring, 270 degrees from the bottom left round to the bottom right, the number inside, two label rows under it; the held peak is one short bright tick on the ring. */
+const RING_A0 = 225, RING_A1 = 495;
+function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom) {
+    s = s || 1;
+    const r1 = 38 * s, r0 = r1 - 7 * Math.max(0.85, s), rf = redFrom === undefined ? RED_FROM : redFrom;
+    const live = isNum(pct) ? Math.max(0, Math.min(1, pct / 100)) : 0, pk = isNum(held) ? Math.max(0, Math.min(1, held / 100)) : live;
+    const ang = (p) => RING_A0 + (RING_A1 - RING_A0) * p;
+    cv.arc(cx, cy, r0, r1, RING_A0, RING_A1, withAlpha(CELL, 0.28));
+    cv.arc(cx, cy, r0, r1, ang(rf), RING_A1, withAlpha(RED, 0.5));
+    if (live > 0.004) {
+        cv.arc(cx, cy, r0, r1, RING_A0, ang(Math.min(live, rf)), CELL);
+        if (live > rf) cv.arc(cx, cy, r0, r1, ang(rf), ang(live), RED);
+    }
+    if (pk > live + 0.01) cv.arc(cx, cy, r0 - 3, r1 + 3, ang(pk) - 2.4, ang(pk) + 2.4, HOLD);
+    cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 12 * s, F34, WHITE, TC);
+    cv.text(title + ' ' + unit, cx, cy + r1 + 16, F13, WHITE, TC);
+    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + r1 + 33, F13, hold(pk, live) ? HOLD : WHITE, TC);
+}
+const hold = (pk, live) => pk > live + 0.01;
+
+/** The top bar, 14 px thick: regen (green) to the left of the middle, electric drive to the right of it, from the cluster's eDRIVE needle; REGEN and DRIVE at its ends. */
+function strip(cv, d) {
+    const c0 = 280, gap = 4, y = 14, h = 14, x0 = 62, span = c0 - gap - x0;      // 14 px in: the very top rows of the glass can be cut off
+    const rg = isNum(d.evRegen) ? Math.max(0, Math.min(1, d.evRegen / 100)) : 0, dr = isNum(d.evDrive) ? Math.max(0, Math.min(1, d.evDrive / 100)) : 0;
+    cv.roundRect(c0 - gap - span, y, span, h, 3, withAlpha(GREEN, 0.3));
+    cv.roundRect(c0 + gap, y, span, h, 3, withAlpha(CELL, 0.3));
+    if (rg * span > 1) cv.roundRect(c0 - gap - rg * span, y, rg * span, h, 3, GREEN);
+    if (dr * span > 1) cv.roundRect(c0 + gap, y, dr * span, h, 3, CELL);
+    cv.text('REGEN', 10, y + 12, F13, GREEN, TL);
+    cv.text('DRIVE', 550, y + 12, F13, CELL, TR);
+}
+
+/** The slip alert: replaces the picture for a few seconds. A top view of the car with each wheel's speed; the wheels that differ in red. */
+function drawSlip(cv, s) {
+    const RD = PLAIN ? WHITE : '#FF2D3C';
+    cv.text(s.title, 14, 44 + SY, F34, RD, TL);
+    cv.text(s.sub, 14, 80 + SY, F24, WHITE, TL);
+    const secs = Math.max(0, Math.ceil((s.until - Date.now()) / 1000));
+    cv.text(secs + ' s', 14, 176 + SY, F24, AMBER, TL);
+    const rect = (x, y, w, h, col, t) => { cv.line(x, y, x + w, y, t, col); cv.line(x + w, y, x + w, y + h, t, col); cv.line(x + w, y + h, x, y + h, t, col); cv.line(x, y + h, x, y, t, col); };
+    rect(358, 18 + SY, 52, 160, WHITE, 2);                       // the car's body
+    const pos = { FL: [270, 22 + SY], FR: [418, 22 + SY], RL: [270, 108 + SY], RR: [418, 108 + SY] };
+    Object.keys(pos).forEach((k) => {
+        const bad = s.bad.indexOf(k) >= 0, col = bad ? RD : WHITE, x = pos[k][0], y = pos[k][1];
+        rect(x, y, 70, 66, col, bad ? 5 : 2);
+        cv.text(String(s.wheels[k]), x + 35, y + 36, F34, col, TC);
+        cv.text(k, x + 35, y + 58, F15, col, TC);
+    });
+    cv.text('CAR', 550, 60 + SY, F15, WHITE, TR);
+    cv.text(String(s.car), 550, 94 + SY, F34, WHITE, TR);
+    cv.text('km/h', 550, 112 + SY, F13, WHITE, TR);
+}
+
+/**
+ * Alerts ahead (speed camera, speed limit, traffic, hazard): the nearest of each kind, one at a time (changing every 3 s when
+ * there are more), in the bottom right under the directions.
+ */
+function drawAlerts(cv, d) {
+    const list = Array.isArray(d.alerts) ? d.alerts : [];
+    if (!list.length) return;
+    const near = {};
+    list.forEach((x) => { const o = near[x.kind]; if (!o || (x.m !== null && (o.m === null || x.m < o.m))) near[x.kind] = x; });
+    const shown = ['camera', 'limit', 'traffic', 'hazard'].filter((k) => near[k]).map((k) => near[k]);
+    const x = shown[Math.floor(Date.now() / 3000) % shown.length];
+    const dist = x.m === null ? '' : x.m >= 1000 ? (x.m / 1000).toFixed(1) + ' km' : Math.round(x.m / 10) * 10 + ' m';
+    const cx = 450, y = 252;
+    if (x.kind === 'limit') {                                        // the limit as a round sign
+        cv.circle(cx - 50, y, 21, RED); cv.circle(cx - 50, y, 16, '#FFFFFF');
+        cv.text(x.limit ? String(x.limit) : '!', cx - 50, y + 8, x.limit && x.limit > 99 ? F15 : F24, '#000000', TC);
+        if (dist) cv.text(dist, cx - 22, y + 8, F24, DAY ? WHITE : DIMA, TL);
+        return;
+    }
+    const word = x.kind === 'camera' ? 'CAM' : x.kind === 'traffic' ? 'JAM' : 'CAUTION', col = x.kind === 'traffic' ? RED : AMBER;
+    const tx = word + (dist ? ' ' + dist : ''), w = Math.min(190, cv.textWidth(tx, F24, TL) + 24);
+    cv.roundRect(cx - w / 2, y - 17, w, 34, 8, col);
+    cv.text(tx, cx, y + 8, F24, '#000000', TC);
+}
+const DIMA = '#B8B8B8';
+
+/**
+ * A drawing target that moves and scales what is drawn on c: x -> ox + x * k, sizes times k. Used for a part of the picture
+ * moved / zoomed on its own (the Layout editor) and for the app screen's preview. opts.noClear: clear() does nothing.
+ */
+function affine(c, k, ox, oy, opts) {
+    const X = (x) => ox + x * k, Y = (y) => oy + y * k, P = (pts) => pts.map((q) => [X(q[0]), Y(q[1])]);
+    const poly = (name, fb) => (pts, col, a) => { const f = c[name] || c[fb]; return f ? f.call(c, P(pts), col, a) : c.fill(P(pts), col); };
+    return {
+        k, ox, oy,
+        get w() { return opts && opts.w ? opts.w : (c.w || 0) / k; }, get h() { return opts && opts.h ? opts.h : (c.h || 0) / k; },
+        clear: (col) => { if (!(opts && opts.noClear) && c.clear) c.clear(col); },
+        fillRect: (x, y, w, h, col) => c.fillRect(X(x), Y(y), w * k, h * k, col),
+        roundRect: (x, y, w, h, r, col) => c.roundRect(X(x), Y(y), w * k, h * k, r * k, col),
+        strokeRoundRect: (x, y, w, h, r, width, col) => c.strokeRoundRect(X(x), Y(y), w * k, h * k, r * k, width * k, col),
+        circle: (x, y, r, col) => c.circle(X(x), Y(y), r * k, col),
+        arc: (x, y, r0, r1, a0, a1, col, o) => c.arc(X(x), Y(y), r0 * k, r1 * k, a0, a1, col, o),
+        line: (a, b, x, y, w, col) => c.line(X(a), Y(b), X(x), Y(y), w * k, col),
+        polyline: (pts, w, col) => c.polyline(P(pts), w * k, col),
+        stroke: (pts, w, col) => c.stroke(P(pts), w * k, col),
+        quad: (pts, col) => c.quad(P(pts), col),
+        convex: poly('convex', 'quad'),
+        triangle: poly('triangle', 'convex'),
+        fill: (pts, col, strip) => c.fill(P(pts), col, strip),
+        text: (str, x, y, size, col, o) => c.text(str, X(x), Y(y), size * k, col, o) / k,
+        textWidth: (str, size, o) => (c.textWidth ? c.textWidth(str, size * k, o) / k : 0),
+    };
+}
+
+/*
+ * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
+ * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
+ */
+const PART_NAMES = { avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque text', powerText: 'HP text', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'nav'];
+// Max 3: four more parts, all off until switched on (Settings or the Layout editor)
+const STATS = ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range', 'coolant', 'oil'];     // small value + label parts, in the right zone's slots
+const PART_ORDER_3 = PART_ORDER.concat(['torqueLine', 'powerLine', 'torqueText', 'powerText'], STATS);
+const NAV_BOX = { x: 350, y: 74, w: 206, h: 148 };
+function dialMetrics(o) {
+    const ds = Math.max(0.7, Math.min(1.1, (o && o.dialScale) || 1));
+    return { ds, dcy: 98 + 38 * ds };
+}
+const CX_T = 114, CX_G = 214, CX_P = 312;      // the torque ring, the gear and the power ring
+/** Where part id sits with no layout (picture pixels); ax / ay: the point it is zoomed about (the middle, or the edge its text is set against). */
+function baseBox(id, o) {
+    const m = dialMetrics(o), ds = m.ds, dcy = m.dcy;
+    const c = (b) => Object.assign({ ax: b.x + b.w / 2, ay: b.y + b.h / 2 }, b);
+    switch (id) {
+        case 'strip': return c({ x: 0, y: 10, w: 560, h: 22 });
+        case 'warm': return c({ x: 10, y: 38, w: 92, h: 18, ax: 10 });
+        case 'battery': return c({ x: 106, y: 38, w: 144, h: 18, ax: 106 });
+        case 'volts': return c({ x: 244, y: 38, w: 78, h: 18, ax: 244 });
+        case 'eta': return c({ x: 350, y: 30, w: 200, h: 40, ax: 550 });
+        case 'rev': return c({ x: 50, y: 62, w: 290, h: 28, ax: 50 });
+        case 'torque': return c({ x: CX_T - 46 * ds, y: dcy - 40 * ds, w: 92 * ds, h: 38 * ds + 38 * ds + 40 });
+        case 'power': return c({ x: CX_P - 46 * ds, y: dcy - 40 * ds, w: 92 * ds, h: 38 * ds + 38 * ds + 40 });
+        case 'gear': return c({ x: CX_G - 54, y: dcy - 38, w: 108, h: 76 });
+        case 'mstripes': return c({ x: CX_G - 31, y: dcy + 40, w: 62, h: 8 });
+        case 'source': return c({ x: CX_G - 20, y: dcy + 52, w: 40, h: 16 });
+        case 'warmTemps': return c({ x: CX_G - 52, y: dcy + 62, w: 104, h: 16 });
+        case 'rear': return c({ x: CX_G - 52, y: dcy + 78, w: 104, h: 16 });
+        case 'torqueLine': return c({ x: 244, y: 214, w: 104, h: 22, ax: 244 });
+        case 'powerLine': return c({ x: 244, y: 238, w: 104, h: 22, ax: 244 });
+        case 'torqueText': return c({ x: 244, y: 259, w: 52, h: 14, ax: 244 });
+        case 'powerText': return c({ x: 300, y: 259, w: 52, h: 14, ax: 300 });
+        case 'avgCons1': case 'avgCons2': case 'avgSpeed1': case 'tripTime': case 'tripDist': case 'tank': case 'range': case 'coolant': case 'oil': {
+            const n = STATS.indexOf(id);
+            return c({ x: 350 + (n % 2) * 104, y: 62 + Math.floor(n / 2) * 36, w: 100, h: 34, ax: 350 + (n % 2) * 104 });
+        }
+        case 'alerts': return c({ x: 350, y: 232, w: 206, h: 40 });
+        case 'nav': return c(NAV_BOX);
+        default: return null;
+    }
+}
+/** A box with a layout { dx, dy, k } applied (zoom about its anchor, then the move). */
+function boxWith(b, L) {
+    L = L || {};
+    const k = L.k || 1, dx = L.dx || 0, dy = L.dy || 0;
+    return { x: b.ax + dx + (b.x - b.ax) * k, y: b.ay + dy + (b.y - b.ay) * k, w: b.w * k, h: b.h * k };
+}
+/** Every part's box with its layout applied: [{ id, name, x, y, w, h }] (picture pixels). */
+function partBoxes(o) {
+    const lay = (o && o.layout) || {};
+    return (o && o.look === 'max3' ? PART_ORDER_3 : PART_ORDER).map((id) => Object.assign({ id, name: PART_NAMES[id] }, boxWith(baseBox(id, o), lay[id])));
+}
+/** The drawing target for part id: cv itself with no layout, else cv moved and zoomed about the part's anchor. */
+function partTarget(cv, id, o) {
+    const L = o && o.layout && o.layout[id];
+    if (!L || (!L.dx && !L.dy && (!L.k || L.k === 1))) return cv;
+    const b = baseBox(id, o), k = L.k || 1;
+    return affine(cv, k, b.ax - b.ax * k + (L.dx || 0), b.ay - b.ay * k + (L.dy || 0));
+}
+
+/** Torque / power as a thin line like the revs: the name at the left, the number and unit at the right, the line under them, the held peak as a bright tick. */
+function miniLine(cv, b, pct, held, title, value, unit) {
+    const live = isNum(pct) ? Math.max(0, Math.min(1, pct / 100)) : 0, pk = isNum(held) ? Math.max(0, Math.min(1, held / 100)) : live;
+    const x = b.x, w = b.w, y = b.y + 18, h = 5, rx = x + w * RED_FROM, fx = x + w * live;
+    cv.text(title, x, b.y + 11, F13, WHITE, TL);
+    cv.text((isNum(value) ? String(Math.round(value)) : '--') + ' ' + unit, x + w, b.y + 11, F15, WHITE, TR);
+    cv.roundRect(x, y - h / 2, w, h, h / 2, withAlpha(CELL, 0.25));
+    cv.roundRect(rx, y - h / 2, x + w - rx, h, h / 2, withAlpha(RED, 0.5));
+    if (fx - x > 1) {
+        const bw = Math.min(fx, rx) - x;
+        if (bw > 1) cv.roundRect(x, y - h / 2, bw, h, h / 2, CELL);
+        if (fx > rx) cv.roundRect(rx, y - h / 2, fx - rx, h, h / 2, RED);
+    }
+    if (pk > live + 0.01) cv.roundRect(x + w * pk - 1.5, y - 6, 3, 12, 1.5, HOLD);
+}
+
+/** The trip / engine figures: a number over its label, from d.trip (the car's on-board computer, KombiIF); '--' while the car has not sent it. */
+function statText(id, d) {
+    const t = d.trip || {}, f = (x, n) => (isNum(x) ? x.toFixed(n === undefined ? 0 : n) : '--');
+    const u = (x, dflt) => String((x && x.u) || dflt).toUpperCase();
+    switch (id) {
+        case 'avgCons1': return [f(t.cons1 && t.cons1.v, 1), 'AVG 1 ' + u(t.cons1, 'L/100KM')];
+        case 'avgCons2': return [f(t.cons2 && t.cons2.v, 1), 'AVG 2 ' + u(t.cons2, 'L/100KM')];
+        case 'avgSpeed1': return [f(t.speed1 && t.speed1.v, 0), 'AVG ' + u(t.speed1, 'KM/H')];
+        case 'tripTime': return [t.time || '--', 'TRIP TIME'];
+        case 'tripDist': return [f(t.dist), 'TRIP KM'];
+        case 'tank': return [f(t.tank), 'FUEL L'];
+        case 'range': return [f(t.range), 'RANGE KM'];
+        case 'coolant': return [f(t.coolant), 'COOLANT \u00B0C'];
+        default: return [f(t.oil), 'OIL \u00B0C'];
+    }
+}
+/** Run fn with part id's own colour (layout[id].col) in place of the theme's main colours. */
+function tint(o, id, fn) {
+    const col = o.layout && o.layout[id] && o.layout[id].col;
+    if (!col) return fn();
+    const sv = [WHITE, CELL, RPM, HOLD, GREEN];
+    WHITE = CELL = RPM = HOLD = col;
+    try { return fn(); } finally { WHITE = sv[0]; CELL = sv[1]; RPM = sv[2]; HOLD = sv[3]; GREEN = sv[4]; }
+}
+
+function drawHud(cv, d, o) {
+    o = o || {};
+    useTheme(o.theme);
+    const show = o.show || {};
+    if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
+    const P = (id, fn) => tint(o, id, () => fn(partTarget(cv, id, o)));
+    P('strip', (cv) => { if (show.strip !== false) strip(cv, d); });
+    // the status row: a dot for the warm-up state, the hybrid battery with its charge, 12 V; the route on the right
+    const T = 52, DIM = DAY ? WHITE : withAlpha(WHITE, 0.7);
+    P('warm', (cv) => {
+        if (show.warm !== false && d.warm) {
+            cv.circle(16, T - 5, 4.5, PLAIN ? WHITE : d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE);
+            cv.text(d.warm, 27, T, F13, WHITE, TL);
+        }
+    });
+    P('battery', (cv) => {
+        if (show.battery !== false && isNum(d.soc)) {
+            const bx = 108, soc = Math.max(0, Math.min(100, d.soc));
+            cv.roundRect(bx, T - 12, 28, 14, 4, withAlpha(WHITE, 0.25));
+            if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, soc < 20 ? WARN : PLAIN ? WHITE : GREEN);
+            cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, F13, soc < 20 ? WARN : WHITE, TL);
+        }
+    });
+    P('volts', (cv) => { if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, F13, d.volts12 < 12.5 ? RED : DIM, TL); });
+    // the route as a small card: arrival time, minutes left (green, amber when the car reports a delay) and kilometres left, each with its name under it (a ~ marks an estimate)
+    P('eta', (cv) => {
+        if (show.eta === false || !d.eta) return;
+        const e = d.eta, w = e.est ? '~' : '', cols = [];
+        if (e.arrive) cols.push([w + e.arrive, 'arrival', WHITE]);
+        const dly = show.delay !== false && isNum(e.delay) && e.delay >= 1;
+        if (isNum(e.min)) cols.push(e.min >= 60 ? [w + Math.floor(e.min / 60) + ':' + ('0' + (e.min % 60)).slice(-2), 'h:min' + (dly ? ' +' + e.delay : ''), dly ? WARN : GREEN] : [w + e.min, 'min' + (dly ? ' +' + e.delay : ''), dly ? WARN : GREEN]);
+        if (e.km !== undefined) cols.push([String(e.km), 'km', WHITE]);
+        if (!cols.length) return;
+        const X0 = 350, CW = 200, CH = 40, Y0 = 30;
+        cv.roundRect(X0, Y0, CW, CH, 10, withAlpha(WHITE, 0.14));
+        const cw = CW / cols.length;
+        cols.forEach((c, i) => {
+            const cx = X0 + cw * (i + 0.5);
+            cv.text(c[0], cx, Y0 + 24, F24, c[2], TC);
+            cv.text(c[1], cx, Y0 + 36, F13, DIM, TC);
+        });
+    });
+    P('alerts', (cv) => drawAlerts(cv, d));
+    // the revs as a line, then the torque ring, the big gear and the power ring under it; the right side is kept for the rich navigation
+    P('rev', (cv) => { if (show.rpm !== false && !d.sport) revBar(cv, d, o); });
+    const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
+    P('torque', (cv) => { if (show.torque !== false) dial(cv, CX_T, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds); });
+    P('power', (cv) => { if (show.power !== false) dial(cv, CX_P, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
+    // between the two rings: the gear (the hero), the M stripes, then only dots for what drives the car (red = the engine, green = the electric
+    // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
+    P('gear', (cv) => { if (show.gear !== false) cv.text(gearText(d), CX_G, dcy + 34, F96, WHITE, TC); });
+    P('mstripes', (cv) => { if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[CX_G - 31 + i * 22, dcy + 42], [CX_G - 31 + i * 22 + 18, dcy + 42], [CX_G - 31 + i * 22 + 18, dcy + 47], [CX_G - 31 + i * 22, dcy + 47]], c)); });
+    P('source', (cv) => {
+        if (show.source !== false && d.src) {
+            if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', CX_G, dcy + 66, F13, WHITE, TC);
+            else {
+                const dots = d.src === 'HYBRID' ? ['#FF3B2F', '#3DFF93'] : [d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93'];
+                dots.forEach((c, i) => cv.circle(CX_G + (i - (dots.length - 1) / 2) * 16, dcy + 59, 5.5, c));
+            }
+        }
+    });
+    P('warmTemps', (cv) => {
+        if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
+            const WARM_AT = { OIL: 80, COOLANT: 80, GEARBOX: 60 };
+            const x = d.warmLate.slice().sort((p, q) => ((WARM_AT[q.name] || 80) - q.v) - ((WARM_AT[p.name] || 80) - p.v))[0];
+            cv.text(x.name + ' ' + Math.round(x.v) + '°', CX_G, dcy + 75, F13, x.cold ? BLUE : AMBER, TC);
+        }
+    });
+    P('rear', (cv) => { if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '°', CX_G, dcy + 91, F13, WHITE, TC); });
+    // Max 3's extra parts: each only when switched on
+    if (o.look === 'max3') {
+        const B = (id) => baseBox(id, o);
+        P('torqueLine', (cv) => { if (show.torqueLine === true) miniLine(cv, B('torqueLine'), d.torquePct, d.torqueMax, 'TORQUE', d.torqueNm, 'NM'); });
+        P('powerLine', (cv) => { if (show.powerLine === true) miniLine(cv, B('powerLine'), d.powerPct, d.powerMax, 'POWER', d.hp, 'HP'); });
+        P('torqueText', (cv) => { if (show.torqueText === true) cv.text((isNum(d.torqueNm) ? Math.round(d.torqueNm) : '--') + ' NM', 244, 271, F15, WHITE, TL); });
+        P('powerText', (cv) => { if (show.powerText === true) cv.text((isNum(d.hp) ? Math.round(d.hp) : '--') + ' HP', 300, 271, F15, WHITE, TL); });
+    }
+    if (o.look === 'max3') {
+        STATS.forEach((id) => P(id, (cv) => {
+            if (show[id] !== true) return;
+            const b = baseBox(id, o), v = statText(id, d);
+            cv.text(v[0], b.x, b.y + 21, F24, WHITE, TL);
+            cv.text(v[1], b.x, b.y + 34, F13, DAY ? WHITE : withAlpha(WHITE, 0.75), TL);
+        }));
+    }
+    // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
+    if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 244, 262, F24, '#FF2D3C', TL);
+}
+
+/** The scene's test pattern (800x480): border, rulers every 40 px, frames at 40/80/120, BMW's own speed zone. */
+const SCENE = { w: 800, h: 480 };
+function drawTestPattern(cv) {
+    const G = '#39FF8C', Y = '#FFD23F', C = '#4FD6FF';
+    cv.strokeRoundRect(0, 0, SCENE.w, SCENE.h, 0, 2, withAlpha('#FFFFFF', 0.9));
+    for (let x = 0; x <= SCENE.w; x += 40) {
+        cv.line(x, 0, x, x % 120 === 0 ? 18 : 10, 1.5, withAlpha(G, 0.9));
+        if (x % 80 === 0) cv.text(String(x), x, 34, 13, G, { align: 'center', font: 'bold', literal: true });
+    }
+    for (let y = 0; y <= SCENE.h; y += 40) {
+        cv.line(0, y, y % 120 === 0 ? 18 : 10, y, 1.5, withAlpha(G, 0.9));
+        if (y % 80 === 0) cv.text(String(y), 22, y + 5, 13, G, { align: 'left', font: 'bold', literal: true });
+    }
+    [40, 80, 120].forEach((m, i) => {
+        cv.strokeRoundRect(m, m, SCENE.w - 2 * m, SCENE.h - 2 * m, 0, 1.5, withAlpha(i === 2 ? Y : '#FFFFFF', i === 2 ? 0.9 : 0.5));
+        cv.text(String(m), m + 6, m + 16, 12, i === 2 ? Y : '#FFFFFF', { align: 'left', font: 'bold', literal: true });
+    });
+    cv.strokeRoundRect(116, 320, 236, 48, 4, 1.5, withAlpha(C, 0.9));
+    cv.text('BMW speed (G21)', 122, 340, 12, C, { align: 'left', font: 'bold', literal: true });
+    cv.text('Find the lines you can see whole, then set Zoom and Move', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'bold', literal: true });
+}
+
+module.exports = { THEMES, IW, IH, SCENE, drawHud, drawTestPattern, gearText, affine, partBoxes, partTarget, baseBox, boxWith, PART_NAMES, PART_ORDER, PART_ORDER_3, STATS, NAV_BOX };

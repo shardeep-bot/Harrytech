@@ -32,6 +32,8 @@ FAMILIES = {
     'light': ('Ubuntu[wdth,wght].ttf', (85, 300), [(32, TEXT), (64, TEXT), (110, DIGITS)]),
     'gear':  ('Ubuntu[wdth,wght].ttf', (75, 700), [(200, GEAR), (300, GEAR)]),
     'gear_barlow': ('Barlow-SemiBold.ttf', None, [(200, GEAR), (300, GEAR)]),
+    # HT HUD Max: one family at five sizes (13, 15, 24, 34 and the 96 hero; 48 and 64 only for parts zoomed in the layout editor), Barlow SemiCondensed SemiBold (SIL OFL 1.1, same licence as above)
+    'bsc': ('BarlowSemiCondensed-SemiBold.ttf', None, [(13, TEXT), (15, TEXT), (24, TEXT), (34, TEXT), (48, TEXT), (64, TEXT), (96, GEAR)]),
 }
 
 

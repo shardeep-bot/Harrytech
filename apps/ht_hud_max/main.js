@@ -23,7 +23,14 @@ const { Misfire } = require('./misfire');
 const { WheelSlip } = require('./slip');
 const { RearSteer } = require('./rear_steer');
 const Nav = require('./nav');
-const NavPic = require('./hud_nav');
+const NavPic0 = require('./hud_nav');
+const NavSign = require('./hud-nav2');
+// Max 1 keeps the plain directions; Max 2 / 3 draw them as a sign panel
+let navLook = 'max1';
+const NavPic = Object.assign({}, NavPic0, {
+    drawRich: (cv, m, op) => (navLook === 'max1' ? NavPic0.drawRich(cv, m, op) : NavSign.drawSign(cv, m, op)),
+    richKey: (m, op) => (navLook === 'max1' ? NavPic0.richKey(m, op) : NavSign.signKey(m, op)),
+});
 
 let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
@@ -47,7 +54,43 @@ function startHud(ctx) {
         let batSeen = 0;
         let slip = null;
         try { slip = new WheelSlip({ log, sameAxleOnly: true }); } catch (e) { log.info('wheel slip off: ' + (e && e.message || e)); }
+        // the parts that are off until switched on (Max 3): id -> its setting
+        const EXTRA_SETTINGS = { torqueLine: ['showTorqueLine'], powerLine: ['showPowerLine'], torqueText: ['showTorqueText'], powerText: ['showPowerText'],
+            avgCons1: ['showAvgCons1'], avgCons2: ['showAvgCons2'], avgSpeed1: ['showAvgSpeed1'], tripTime: ['showTripTime'], tripDist: ['showTripDist'],
+            tank: ['showTank'], range: ['showRange'], coolant: ['showCoolant'], oil: ['showOil'] };
+        // the car's on-board computer (KombiIF, as Live Data reads it): average consumption and speed of trip 1 and 2 in the car's own unit, trip time and distance, fuel in the tank and range
+        const CONS_UNIT = { VERBRAUCH_IN_L_S_100KM: 'l/100km', VERBRAUCH_IN_MPG_UK: 'mpg', VERBRAUCH_IN_MPG_US: 'mpg US', VERBRAUCH_IN_KM_S_L: 'km/l', 1: 'l/100km', 2: 'mpg', 3: 'mpg US', 4: 'km/l' };
+        const SPEED_UNIT = { KM_S_H__KM: 'km/h', MPH__MLS: 'mph', 1: 'km/h', 2: 'mph' };
+        const trip = live.trip = {};
         const extra = {
+            'de.bmw.infotainment.KombiIF': {
+                statusRangeTankStatus: (v) => {
+                    const f = v && v.fluidLevelFuelTank, r = v && v.range;
+                    trip.tank = typeof f === 'number' && f >= 0 && f < 255 ? f : null;
+                    trip.range = typeof r === 'number' && r >= 0 && r < 4095 ? r : null;
+                },
+                statusBordcomputerAverage: (v) => {
+                    if (!v) return;
+                    const cu = CONS_UNIT[v.statusUnitOfMeasurementConsumptionBC] || '', su = SPEED_UNIT[v.statusUnitOfMeasurementSpeedBC] || '';
+                    const g = (x, u) => (typeof x === 'number' && x >= 0 && x < 65535 ? { v: x * 0.1, u } : null);
+                    trip.cons1 = g(v.consumptionAverage1BC1, cu); trip.cons2 = g(v.consumptionAverage2BC2, cu);
+                    trip.speed1 = g(v.speedAverage1BC1, su); trip.speed2 = g(v.speedAverage2BC2, su);
+                },
+                statusBordcomputerTravelData: (v) => {
+                    if (!v) return;
+                    const h = v.rideDurationHours, m = v.rideDurationMinutes, w = v.wayPassed;
+                    trip.time = typeof h === 'number' && typeof m === 'number' && h < 65535 && m < 60 ? h + ':' + String(m).padStart(2, '0') : null;
+                    trip.dist = typeof w === 'number' && w >= 0 && w < 65535 ? w : null;
+                },
+            },
+            'de.bmw.infotainment.drivingexcitement.FES': {
+                // the driving mode (Live Data reads it the same way): Sport, Sport plus and Sport individual hide the rev line
+                statusFESVehicleDynamicSwitchHMI: (v) => {
+                    const r = v && v.actualValueModeDrivingExperience;
+                    live.sport = r === 'SPORT_DYNAMIC' || r === 'SPORT_EXPERT' || r === 1 || r === 2 || r === 3;
+                    live.sportAt = Date.now();
+                },
+            },
             'de.bmw.powertrain.Powertrain': {
                 ActualValueRPMWheel: (v) => { if (slip) slip.feed(v); },
             },
@@ -167,6 +210,9 @@ function startHud(ctx) {
             out.warm = ws.state; out.warmLate = ws.late;
             out.misfire = misfire ? misfire.alert(now) : null;
             { const ra = rear && !d.demo && settings.get('showRearSteer') !== false ? rear.angle() : null; out.rearDeg = ra && ra.valid === 1 ? ra.deg : null; }
+            out.sport = settings.get('hideRevSport') !== false && live.sport === true && Date.now() - (live.sportAt || 0) < 3600000;
+            out.trip = { cons1: trip.cons1 || null, cons2: trip.cons2 || null, speed1: trip.speed1 || null, time: trip.time || null, dist: isN(trip.dist) ? trip.dist : null,
+                tank: isN(trip.tank) ? trip.tank : null, range: isN(trip.range) ? trip.range : null, coolant: isN(d.coolant) ? d.coolant : null, oil: isN(d.oil) ? d.oil : null };
             out.slip = slip && !d.demo && settings.get('showSlip') === true ? slip.update(d.speed, now) : null;
             // the route: km left from the first event's distance to the destination, minutes left from a destination event's
             // travelTime (seconds, when the car fills it in), arrival from the clock
@@ -230,21 +276,35 @@ function startHud(ctx) {
             return out;
         };
         /* the layout editor's result: each part's move and zoom (see hud-draw.js partBoxes), kept in the hidden setting "layout" */
-        let layout = {};
-        const loadLayout = () => { try { const v = JSON.parse(settings.get('layout') || '{}'); layout = v && typeof v === 'object' ? v : {}; } catch (e) { layout = {}; } };
+        // one layout per look: the setting holds { max1: {...}, max2: {...}, max3: {...} } (a flat one from 0.5.0 is Max 1's)
+        let layout = {}, layouts = {};
+        const lookNow = () => (navLook = Draw.lookOf({ look: settings.get('look') }));
+        const loadLayout = () => {
+            try {
+                const v = JSON.parse(settings.get('layout') || '{}');
+                layouts = v && typeof v === 'object' ? v : {};
+                if (!Draw.LOOKS.some((k) => layouts[k] && typeof layouts[k] === 'object')) layouts = Object.keys(layouts).length ? { max1: layouts } : {};
+            } catch (e) { layouts = {}; }
+            const k = lookNow();
+            layout = layouts[k] && typeof layouts[k] === 'object' ? layouts[k] : (layouts[k] = {});
+        };
         loadLayout();
         const saveLayout = () => {
-            Object.keys(layout).forEach((id) => { const L = layout[id]; if (!L || (!L.dx && !L.dy && (!L.k || L.k === 1))) delete layout[id]; });
-            settings.set('layout', JSON.stringify(layout));
+            Object.keys(layout).forEach((id) => { const L = layout[id]; if (!L || (!L.dx && !L.dy && !L.col && (!L.k || L.k === 1))) delete layout[id]; });
+            layouts[lookNow()] = layout;
+            settings.set('layout', JSON.stringify(layouts));
         };
         const on = (k) => settings.get(k) !== false;
-        const drawOpts = () => ({
-            redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
+        let drawOpts = () => ({
+            redline: num('redline', 6500), theme: settings.get('theme') || 'classic', look: lookNow(),
             dialScale: (Number(settings.get('dialSize')) || 100) / 100, layout,
             show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
+                
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
+        const drawOpts0 = drawOpts;
+        drawOpts = () => { const o = drawOpts0(); Object.keys(EXTRA_SETTINGS).forEach((id) => { o.show[id] = settings.get(EXTRA_SETTINGS[id][0]) === true; }); return o; };
         /** Where the picture shows in the HUD's 800x480 scene. */
         const placeOf = () => {
             // Zoom, Move left / right and Move up / down: steps, as in BMW's own HUD settings (zoom 5 % a step, a move 6 px a step)
@@ -341,8 +401,8 @@ function startHud(ctx) {
             log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
         };
 
-        const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
+        const keyOf = (f, o) => [f.sport ? 1 : 0, Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
@@ -373,7 +433,7 @@ function startHud(ctx) {
             } catch (e) { log.warn('hud: apply: ' + (e && e.stack || e)); }
         };
         settings.onChange((key) => {
-            if (key === 'layout') { loadLayout(); navLast = ''; }
+            if (key === 'layout' || key === 'look') { loadLayout(); navLast = ''; navLayoutKey = ''; }
             if (shown === 'test') shown = '';                           // redraw the pattern with the new size / position
             if ((key === 'hudFps' || key === 'navDirections') && shown === 'hud') shown = '';
             first = true; lastKey = '';
@@ -409,7 +469,7 @@ function startHud(ctx) {
             } catch (e) { return 'alerts: error'; }
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        return { mode, status, frameData, drawOpts, car, diag, layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
 }
 
 mgu.run({
@@ -426,36 +486,49 @@ mgu.run({
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
         label();
-        /* ---------- the layout editor, on the app screen's preview ----------
-         * EDIT LAYOUT shows every part framed; tap or long press one to select it, drag it to move it, ZOOM + / - to size it.
-         * (The car's touch gives one finger: no pinch.) DONE keeps it; the result is saved on the car. */
-        const PV = { x: 60, y: 170, k: 1.6 };                                   // the preview's place on the page
-        const E = { on: false, sel: null };
+        /* ---------- the Configurator, on the app screen ----------
+         * Left 60 %: the HUD's outline in its real 2:1 shape with its zones (status, gauges, navigation, alerts) and BMW's own speed and
+         * signs greyed out; tap or long press a part to select it, drag it, and under it SAVE / LOAD 1 2 3. Right 40 %: every component
+         * by function (tabs), each with an ON / OFF switch, and for the selected one ZOOM, RESET and its colour.
+         * (The car's touch gives one finger: no pinch.) Everything is kept as it is changed, on the car. */
+        const CW = 1600, CH = 700;
+        const PV = { x: 40, y: 110, k: 880 / IW };                              // the preview's place on the page: 880 x 440, 2:1
+        const E = { sel: null, tab: 0 };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
+        const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
+            src: 'HYBRID', warm: 'WARM', warmLate: [], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120 } };
+        const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96 };
         const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
-        const BTN = () => (E.on ? [['done', 'DONE'], ['zin', 'ZOOM +'], ['zout', 'ZOOM -'], ['onoff', E.sel ? (partOn(E.sel) ? 'TURN OFF' : 'TURN ON') : 'ON / OFF'], ['rpart', 'RESET PART'], ['rall', 'RESET ALL']] : [['edit', 'EDIT LAYOUT']]).map((q, i) => ({ id: q[0], label: q[1], x: 1020, y: 330 + i * 58, w: 300, h: 48 }));
-        const btnAt = (x, y) => BTN().find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
-        const drawButtons = (c, t) => {
-            BTN().forEach((b) => {
-                c.roundRect(b.x, b.y, b.w, b.h, 10, b.id === 'done' ? '#2FBF71' : '#33373D');
-                c.text(b.label, b.x + b.w / 2, b.y + 33, 24, '#FFFFFF', { align: 'center', font: 'bold', literal: true });
-            });
-            if (E.on) {
-                c.text(E.sel ? Draw.PART_NAMES[E.sel] + ' selected: drag it, ZOOM + / -' : 'Tap or long press a part to select it', 1020, 300, 20, '#FFD12E', { literal: true });
-            }
+        const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
+        /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
+        const PART_SETTING = Object.assign({ strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
+            gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'] }, hud.extraSettings);
+        const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
+        const setPart = (id, on) => {
+            if (id === 'nav') { settings.set('navDirections', on ? 'route' : 'off'); return; }
+            (PART_SETTING[id] || []).forEach((k) => settings.set(k, on));
         };
-        const frameOf = (c, pv, b, col, w) => {
-            const x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
-            pv.line(x0, y0, x1, y0, w, col); pv.line(x1, y0, x1, y1, w, col); pv.line(x1, y1, x0, y1, w, col); pv.line(x0, y1, x0, y0, w, col);
+        /* saved layouts: three slots per look, each keeps the parts' places, zoom, colours and which parts are on (hidden setting "saved") */
+        const SLOTS = [1, 2, 3];
+        const lookKey = () => Draw.lookOf({ look: settings.get('look') });
+        const readSaved = () => { try { const v = JSON.parse(settings.get('saved') || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+        const slotOf = (n) => (readSaved()[lookKey()] || {})[n];
+        const flagKeys = () => { const m = {}; Object.keys(PART_SETTING).forEach((id) => PART_SETTING[id].forEach((k) => { m[k] = 1; })); m.navDirections = 1; return Object.keys(m); };
+        let note = '', noteAt = 0;
+        const say = (t) => { note = t; noteAt = Date.now(); };
+        const saveSlot = (n) => {
+            const all = readSaved(), k = lookKey(), flags = {};
+            flagKeys().forEach((f) => { flags[f] = settings.get(f); });
+            all[k] = all[k] || {}; all[k][n] = { lay: JSON.parse(JSON.stringify(hud.layout())), flags };
+            settings.set('saved', JSON.stringify(all)); say('Saved as layout ' + n);
         };
-        const editOverlay = (c, pv, o) => {
-            try { NavPic.drawRich(Draw.affine(Draw.partTarget(pv, 'nav', o), 1, Draw.NAV_BOX.x, Draw.NAV_BOX.y, { noClear: true }), SAMPLE_NAV, { color: [255, 255, 255, 255], align: 'right' }); } catch (e) { /* the sample directions are only a guide */ }
-            Draw.partBoxes(o).forEach((b) => {
-                const on = b.id === E.sel, off = !partOn(b.id);
-                frameOf(c, pv, b, on ? '#FFD12E' : off ? 'rgba(255,90,90,0.6)' : 'rgba(255,255,255,0.35)', on ? 2 : 0.8);
-                if (on || off) pv.text(b.name + (off ? ' (off)' : ''), b.x + 2, Math.max(10, b.y - 3), 11, on ? '#FFD12E' : '#FF6B6B', { align: 'left', font: 'bold', literal: true });
-            });
+        const loadSlot = (n) => {
+            const sl = slotOf(n);
+            if (!sl) { say('Layout ' + n + ' is empty: save one first'); return; }
+            hud.setLayout(JSON.parse(JSON.stringify(sl.lay || {})));
+            Object.keys(sl.flags || {}).forEach((f) => { if (flagKeys().indexOf(f) >= 0) settings.set(f, sl.flags[f]); });
+            E.sel = null; hud.saveLayout(); say('Loaded layout ' + n);
         };
         /** Keep part id's box inside the picture. */
         const fit = (id) => {
@@ -466,23 +539,63 @@ mgu.run({
             if (bb.y < 0) my = -bb.y; else if (bb.y + bb.h > Draw.IH) my = Draw.IH - bb.y - bb.h;
             L.dx = Math.round((L.dx || 0) + mx); L.dy = Math.round((L.dy || 0) + my);
         };
-        /* what the ON / OFF button switches: the part's own setting(s), the same ones as in Settings */
-        const PART_SETTING = { strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
-            gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'] };
-        const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => settings.get(k) !== false));
-        const setPart = (id, on) => {
-            if (id === 'nav') { settings.set('navDirections', on ? 'route' : 'off'); return; }
-            (PART_SETTING[id] || []).forEach((k) => settings.set(k, on));
+        /* ---- the buttons: rebuilt each frame (what is on screen depends on the look, the tab and the selection) ---- */
+        const tabParts = () => Draw.groups(drawOpts());                          // [[name, [ids]]]
+        const UI = () => {
+            const b = [], o = drawOpts(), g = tabParts();
+            ['max1', 'max2', 'max3'].forEach((k, i) => b.push({ id: 'look:' + k, label: 'MAX ' + (i + 1), x: 650 + i * 96, y: 20, w: 88, h: 42, kind: 'look', on: lookKey() === k }));
+            SLOTS.forEach((n, i) => b.push({ id: 'sv' + n, label: 'SAVE ' + n, x: 40 + i * 148, y: 590, w: 136, h: 52, kind: 'save' }));
+            SLOTS.forEach((n, i) => b.push({ id: 'ld' + n, label: slotOf(n) ? 'LOAD ' + n : 'LOAD ' + n + ' (empty)', x: 40 + (i + 3) * 148, y: 590, w: 136, h: 52, kind: 'load', dim: !slotOf(n) }));
+            g.forEach((q, i) => b.push({ id: 'tab:' + i, label: q[0], x: 980 + i * 121, y: 108, w: 115, h: 42, kind: 'tab', on: E.tab === i }));
+            const ids = (g[E.tab] || [0, []])[1];
+            ids.forEach((id, i) => {
+                const y = 164 + i * 40;
+                b.push({ id: 'row:' + id, part: id, x: 980, y, w: 500, h: 36, kind: 'row', on: E.sel === id, label: Draw.PART_NAMES[id] });
+                b.push({ id: 'sw:' + id, part: id, x: 1490, y, w: 90, h: 36, kind: 'switch', on: partOn(id) });
+            });
+            const sel = E.sel, ok = !!sel;
+            b.push({ id: 'zout', label: 'ZOOM -', x: 980, y: 584, w: 190, h: 46, kind: 'btn', dim: !ok });
+            b.push({ id: 'zin', label: 'ZOOM +', x: 1180, y: 584, w: 190, h: 46, kind: 'btn', dim: !ok });
+            b.push({ id: 'rpart', label: 'RESET PART', x: 1380, y: 584, w: 200, h: 46, kind: 'btn', dim: !ok });
+            COLOURS.forEach((q, i) => b.push({ id: 'col:' + (q[1] || 'auto'), label: q[0], col: q[1], x: 1066 + i * 46 + (i ? 14 : 0), y: 642, w: i ? 38 : 60, h: 38, kind: 'colour', dim: !ok }));
+            b.push({ id: 'rall', label: 'RESET ALL', x: 1490, y: 642, w: 90, h: 38, kind: 'btn', small: true });
+            return b;
+        };
+        const btnAt = (x, y) => UI().find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+        const rrect = (c, x, y, w, h, r, col) => c.roundRect(x, y, w, h, r, col);
+        const drawUI = (c, t) => {
+            const lay = hud.layout(), cur = E.sel && lay[E.sel] ? lay[E.sel].col : null;
+            UI().forEach((q) => {
+                const cx = q.x + q.w / 2, tx = (str, size, col, al) => c.text(str, al === 'left' ? q.x + 16 : cx, q.y + q.h / 2 + size * 0.36, size, col, { align: al || 'center', font: 'bold', literal: true });
+                if (q.kind === 'look') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#2F6BFF' : '#2A2E35'); tx(q.label, 18, q.on ? '#FFFFFF' : '#AEB4BD'); }
+                else if (q.kind === 'save') { rrect(c, q.x, q.y, q.w, q.h, 10, '#2F6BFF'); tx(q.label, 21, '#FFFFFF'); }
+                else if (q.kind === 'load') { rrect(c, q.x, q.y, q.w, q.h, 10, '#33373D'); tx(q.label, q.dim ? 16 : 21, q.dim ? '#8A9099' : '#FFFFFF'); }
+                else if (q.kind === 'tab') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#E8EBEF' : '#2A2E35'); tx(q.label, 15, q.on ? '#14171B' : '#AEB4BD'); }
+                else if (q.kind === 'row') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#3A3320' : '#23272D'); if (q.on) c.fillRect(q.x, q.y + 6, 4, q.h - 12, '#FFD12E'); tx(q.label, 21, q.on ? '#FFD12E' : partOn(q.part) ? '#FFFFFF' : '#8A9099', 'left'); }
+                else if (q.kind === 'switch') { rrect(c, q.x, q.y, q.w, q.h, 18, q.on ? '#1E8E55' : '#3A3F47'); c.circle(q.on ? q.x + q.w - 18 : q.x + 18, q.y + 18, 12, '#FFFFFF'); }
+                else if (q.kind === 'btn') { rrect(c, q.x, q.y, q.w, q.h, 10, '#33373D'); tx(q.label, q.small ? 15 : 21, q.dim ? '#6B7079' : '#FFFFFF'); }
+                else if (q.kind === 'colour') {
+                    const picked = (q.col || null) === (cur || null) && E.sel;
+                    rrect(c, q.x, q.y, q.w, q.h, 8, q.col || '#33373D');
+                    if (!q.col) tx('AUTO', 15, q.dim ? '#6B7079' : '#FFFFFF');
+                    if (picked) c.strokeRoundRect(q.x - 3, q.y - 3, q.w + 6, q.h + 6, 10, 3, '#FFD12E');
+                    if (q.dim) rrect(c, q.x, q.y, q.w, q.h, 8, withAlpha('#14161A', 0.55));
+                }
+            });
         };
         const press = (id) => {
             const lay = hud.layout();
-            if (id === 'edit') { E.on = true; E.sel = null; return; }
-            if (id === 'done') { E.on = false; E.sel = null; hud.saveLayout(); return; }
-            if (id === 'rall') { hud.setLayout({}); E.sel = null; hud.saveLayout(); return; }
-            if (!E.sel) return;
+            if (id.indexOf('look:') === 0) { settings.set('look', id.slice(5)); E.sel = null; E.tab = 0; return; }
+            if (id.indexOf('tab:') === 0) { E.tab = Number(id.slice(4)); return; }
+            if (id.indexOf('row:') === 0) { E.sel = id.slice(4); return; }
+            if (id.indexOf('sw:') === 0) { const p = id.slice(3); E.sel = p; setPart(p, !partOn(p)); return; }
+            if (/^sv[123]$/.test(id)) { saveSlot(Number(id.slice(2))); return; }
+            if (/^ld[123]$/.test(id)) { loadSlot(Number(id.slice(2))); return; }
+            if (id === 'rall') { hud.setLayout({}); E.sel = null; hud.saveLayout(); say('All parts back in their places'); return; }
+            if (!E.sel) { say('Select a component first'); return; }
             if (id === 'rpart') { delete lay[E.sel]; hud.saveLayout(); return; }
-            if (id === 'onoff') { setPart(E.sel, !partOn(E.sel)); return; }
             const L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
+            if (id.indexOf('col:') === 0) { const v = id.slice(4); if (v === 'auto') delete L.col; else L.col = v; hud.saveLayout(); return; }
             L.k = Math.max(0.5, Math.min(E.sel === 'nav' ? 1.5 : 2, Math.round(((L.k || 1) + (id === 'zin' ? 0.05 : -0.05)) * 100) / 100));
             fit(E.sel); hud.saveLayout();
         };
@@ -491,7 +604,7 @@ mgu.run({
             if (phase === 1) {
                 const b = btnAt(x, y);
                 down = { x, y, lx: x, ly: y, btn: b ? b.id : null, part: null, drag: false, moved: false, changed: false, timer: null };
-                if (!b && E.on) {
+                if (!b) {
                     const px = (x - PV.x) / PV.k, py = (y - PV.y) / PV.k;
                     const hit = Draw.partBoxes(drawOpts()).filter((q) => px >= q.x && px < q.x + q.w && py >= q.y && py < q.y + q.h).sort((a, c) => a.w * a.h - c.w * c.h)[0];
                     if (hit && hit.id === E.sel) down.drag = true;
@@ -509,29 +622,62 @@ mgu.run({
                 const d = down; down = null;
                 if (d.timer) clearTimeout(d.timer);
                 if (d.btn) { const b = btnAt(x, y); if (b && b.id === d.btn) press(d.btn); }
-                else if (E.on && !d.moved && !d.drag && d.part) E.sel = d.part;
+                else if (!d.moved && !d.drag && d.part) E.sel = d.part;
                 if (d.changed) hud.saveLayout();
             }
         };
         if (ctx.onTouch) ctx.onTouch(touch);
+        /* ---- the picture: the HUD's outline, its zones, BMW's own readouts greyed, then the HUD itself and the parts' frames ---- */
+        const ZONES = [
+            { x: 4, y: 6, w: 552, h: 52, name: 'STATUS', lx: 280, ly: 37, al: 'center', col: withAlpha('#5A8CFF', 0.10) },
+            { x: 4, y: 62, w: 340, h: 164, name: 'GAUGES', lx: 8, ly: 73, al: 'left', col: withAlpha('#3DFF93', 0.07) },
+            { x: 348, y: 60, w: 208, h: 156, name: 'NAVIGATION', lx: 352, ly: 70, al: 'left', col: withAlpha('#FFD12E', 0.07) },
+            { x: 348, y: 222, w: 208, h: 54, name: 'ALERTS', lx: 552, ly: 273, al: 'right', col: withAlpha('#FF5A5A', 0.07) },
+        ];
+        const BMW = [{ x: 30, y: 185, w: 60, h: 95, name: 'SIGNS' }, { x: 105, y: 238, w: 126, h: 42, name: 'BMW SPEED' }];      // estimated from the owner's photo of the car's own overlays
+        const merged = (f0) => {
+            const m = Object.assign({}, SAMPLE);
+            Object.keys(f0).forEach((k) => { if (f0[k] !== null && f0[k] !== undefined) m[k] = f0[k]; });
+            m.trip = Object.assign({}, SAMPLE_TRIP); Object.keys(f0.trip || {}).forEach((k) => { if (f0.trip[k] !== null && f0.trip[k] !== undefined) m.trip[k] = f0.trip[k]; });
+            m.alerts = SAMPLE_ALERTS; m.slip = null; m.misfire = null;
+            return m;
+        };
+        const paintPicture = (c, pv, o, f0) => {
+            c.fillRect(PV.x - 2, PV.y - 2, IW * PV.k + 4, IH * PV.k + 4, '#3A3F47');
+            c.fillRect(PV.x, PV.y, IW * PV.k, IH * PV.k, '#07090B');
+            ZONES.forEach((z) => { pv.fillRect(z.x, z.y, z.w, z.h, z.col); pv.text(z.name, z.lx, z.ly, 11, withAlpha('#FFFFFF', 0.45), { align: z.al, font: 'bold', literal: true }); });
+            if (partOn('nav')) try { NavPic.drawRich(Draw.affine(Draw.partTarget(pv, 'nav', o), 1, Draw.baseBox('nav', o).x, Draw.baseBox('nav', o).y, { noClear: true, w: NavPic.RW, h: NavPic.RH }), SAMPLE_NAV, { color: [255, 255, 255, 255], align: 'right' }); } catch (e) { /* the sample directions are only a guide */ }
+            Draw.drawHud(pv, merged(f0), o);
+            BMW.forEach((z) => {
+                pv.fillRect(z.x, z.y, z.w, z.h, withAlpha('#969AA0', 0.5));
+                for (let k = 12; k < z.w + z.h; k += 12) pv.line(z.x + Math.min(k, z.w), z.y + k - Math.min(k, z.w), z.x + k - Math.min(k, z.h), z.y + Math.min(k, z.h), 0.6, withAlpha('#D2D6DC', 0.35));
+                pv.text(z.name, z.x + z.w / 2, z.y + z.h / 2 + 4, 11, withAlpha('#FFFFFF', 0.9), { align: 'center', font: 'bold', literal: true });
+            });
+            Draw.partBoxes(o).forEach((b) => {
+                const off = !partOn(b.id);
+                if (b.id !== E.sel) return;                                        // only the selected part is framed
+                const x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h, col = '#FFD12E', w = 1.6;
+                pv.line(x0, y0, x1, y0, w, col); pv.line(x1, y0, x1, y1, w, col); pv.line(x1, y1, x0, y1, w, col); pv.line(x0, y1, x0, y0, w, col);
+                pv.text(b.name + (off ? ' (off)' : ''), x0 + 2, Math.max(10, y0 - 3), 11, '#FFD12E', { align: 'left', font: 'bold', literal: true });
+            });
+            pv.line(0, 0, IW, 0, 1, '#5A606A'); pv.line(IW, 0, IW, IH, 1, '#5A606A'); pv.line(IW, IH, 0, IH, 1, '#5A606A'); pv.line(0, IH, 0, 0, 1, '#5A606A');
+        };
         ctx.loop('MAIN', 5, async () => {
-            const t = ctx.theme(), c = ctx.canvas(1600, 700).clear(t.bg);
-            c.text('HT HUD Max', 40, 70, 44, t.text, { font: 'bold', literal: true });
-            c.text(status(), 40, 120, 26, t.dim, { literal: true });
-            c.fillRect(40, 150, IW * 1.6 + 40, IH * 1.6 + 40, '#000000');
-            const o = drawOpts(), f0 = frameData(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
-            Draw.drawHud(pv, E.on ? Object.assign({}, f0, { alerts: SAMPLE_ALERTS }) : f0, o);
-            if (E.on) editOverlay(c, pv, o);
-            drawButtons(c, t);
-            const g = diag();
-            c.text(g.wheels, 1020, 112, 17, t.text, { literal: true });
-            if (g.rear) c.text(g.rear, 1020, 76, 20, t.text, { font: 'bold', literal: true });
-            c.text(g.route, 1020, 148, 17, t.text, { literal: true });
-            c.text(g.car, 1020, 184, 17, t.text, { literal: true });
-            c.text(g.rpmLine, 1020, 220, 17, t.text, { literal: true });
-            c.text(g.alerts, 1020, 256, 17, t.text, { literal: true });
+            const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
+            c.text('CONFIGURATOR', 40, 60, 40, t.text, { font: 'bold', literal: true });
+            c.text(status(), 40, 96, 18, t.dim, { literal: true });
+            const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
+            paintPicture(c, pv, o, frameData());
+            c.text('SAVED LAYOUTS', 40, 578, 15, t.dim, { font: 'bold', literal: true });
+            c.fillRect(960, 20, 2, 660, '#2A2E35');
+            c.text('COMPONENTS', 980, 62, 30, t.text, { font: 'bold', literal: true });
+            c.text(E.sel ? 'Selected: ' + Draw.PART_NAMES[E.sel] + ' (drag it on the left)' : 'Tap a component, then drag it on the left', 980, 560, 19, '#FFD12E', { literal: true });
+            c.text('COLOUR', 980, 668, 15, t.dim, { font: 'bold', literal: true });
+            if (!(Draw.groups(o)[E.tab] || [0, []])[1].length) c.text('Not part of this look (Max 3 has them)', 980, 190, 20, t.dim, { literal: true });
+            drawUI(c, t);
+            if (note && Date.now() - noteAt < 6000) c.text(note, 40, 672, 20, '#3DFF93', { literal: true });
             const d = car.data();
-            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 690, 22, t.dim, { literal: true });
+            c.text((d.demo ? 'Demo data' : 'Live car data') + ' - greyed areas: BMW own speed and signs', 40, 694, 15, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
         });
     },

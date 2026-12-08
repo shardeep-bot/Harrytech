@@ -83,6 +83,22 @@ right side is rich directions (picture 206 x 148, nav.js and hud_nav.js drawRich
 turn close behind, the street or junction name, and the lanes (the lanes to be in bright) with BUS / HOV / TOLL / BIKE marks; what
 shows depends on what the phone's maps send. Setting "Directions on the HUD". Not yet tried on a car.
 
+Setting "Look" picks one of three pictures (560 x 280, the visible HUD box); each keeps its own Layout-editor positions:
+Max 1 is the first look described above. Max 2 is a clean grid like HT HUD Widgets: Barlow SemiCondensed at five sizes only
+(13, 15, 24, 34 and a 96 px gear), a 14 px regen / drive bar with REGEN and DRIVE at its ends, the revs as one line, a big gear
+between two thin solid torque / power rings (number inside, two label rows under), clear of BMW's own speed and signs. Max 3 is
+Max 2 plus extra parts that are all off until switched on (Settings, or the ON/OFF switch in the Configurator): torque line, power
+line, torque text, HP text, coolant, oil, and trip figures read from the instrument cluster (KombiIF, same source as the Live Data
+app): average consumption 1 and 2, average speed, trip time, trip distance, fuel tank and range. These cluster values are not yet
+verified on the car.
+In Sport, Sport plus and Sport individual (read from the car's driving mode, as Live Data does) the rev line is hidden in all three looks; setting "Hide the rev line in Sport..." turns this off.
+In Max 2 / Max 3 the route is a small ETA card (arrival, minutes left, km left) and the directions are a black and white panel (arrow, distance, street, lanes on a lower band) with road numbers found in the street text (A2, N201, E35...) drawn as coloured markers (A red, N yellow, E green, S / M blue). Exit numbers and shields are not drawn: the car's data is not known to carry them.
+The MGU screen is the Configurator: the HUD picture in its real 2:1 shape on the left 60 % (zones for status, gauges, navigation and
+alerts; grey areas where BMW draws its own speed and signs, which are estimates), and all parts grouped by function on the right
+(Engine, Drivetrain, Energy, Navigation, Trip) with an ON/OFF switch each. Tap a part to select it, drag it in the picture, ZOOM -/+,
+RESET PART, and pick a colour for it (AUTO keeps the HUD colours). SAVE 1 / 2 / 3 keep the layout for the look in use (place, zoom,
+colour, which parts are on) and LOAD 1 / 2 / 3 bring it back.
+
 ## HT HUD Widgets (apps/harry_hudwidgets)
 
 A fork of **HUD Widgets** from [bimmer-lab/apps](https://github.com/bimmer-lab/apps) (MIT, copyright 2026 bimmer-lab;
