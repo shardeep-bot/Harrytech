@@ -62,8 +62,7 @@ then `node kit/tools/preview.js dist/harry_hud` runs it on a PC with demo data.
 0.10.0: the 0.9.16 look (angled rev bar of cells, torque and power tick dials, cell strip, gear, E red / E green for engine / electric)
 in the full 560 x 280 HUD box, built on HT HUD Max's engine: a Configurator on the app screen (move, zoom, colour, switch every part,
 SAVE / LOAD 1-3, Glass view), the ETA card with a route progress line, sign-style directions with coloured road numbers, alerts
-(they take the ETA card's place while shown), RPM / torque / power as text, and the twin RPM + torque meters (arc or bars; switching
-one on switches the rev bar off). Wheel slip only for wheels on the same axle (shared slip.js). Zoom / Move replace Size / Position.
+(they take the ETA card's place while shown), RPM / torque / power as text, and the RPM + torque bars (switching them on switches the rev bar off). Wheel slip only for wheels on the same axle (shared slip.js). Zoom / Move replace Size / Position.
 
 A second, simpler head-up display next to HT HUD. A thin angled bar shows the revs; two round dials (picture 560 x 196) show torque and power
 (against the dyno peaks in `config.engine`, 870 Nm / 391.5 kW, each figure held at its peak for 5 s with an amber tick, then
@@ -99,13 +98,12 @@ app): average consumption 1 and 2, average speed, trip time, trip distance, fuel
 verified on the car.
 In Sport, Sport plus and Sport individual (read from the car's driving mode, as Live Data does) the rev line is hidden in all three looks; setting "Hide the rev line in Sport..." turns this off.
 Max 3 also has the BMW M style rev counter (L shape, off until switched on): a thin line climbing a short diagonal from the bottom left, bending, and running on across the top, with 0 2 4 6 8 along it; the revs fill it, thick at the start and thin at the end, red from the rev limit.
-Max 3 also has an RPM + torque arc (BMW M style, off until switched on): an arc over the gear with a thin rail, the revs as a band under it (ticks every 1000 rpm, a yellow and a red block for the rev limit) and eight cells over it for the torque (six yellow, two red, filled to the torque). Switch the torque and power rings and the Rev line off when you use it.
-Max 3 also has the same meter as straight bars (RPM + torque bars, off until switched on): the eight torque cells on top, a rail, and the revs band under it.
+Max 3 also has RPM + torque bars (off until switched on): two straight bars, RPM and torque, each with its value on the right.
 In Max 2 / Max 3 the route is a small ETA card (arrival, minutes left, km left) and the directions are a black and white panel (arrow, distance, street, lanes on a lower band) with road numbers found in the street text (A2, N201, E35...) drawn as coloured markers (A red, N yellow, E green, S / M blue). Exit numbers and shields are not drawn: the car's data is not known to carry them.
-Glass rules (0.6.1, Max 2 / 3): no filled cards or dim tracks (on the glass they are haze), empty tracks as thin outlines, text at least 15 px, white values with one blue accent, amber / red only when a limit is reached; HV battery amber below 20 %, 12 V bold red below 12.5 V. Switching on the M rev counter, the arc or the bars switches the Rev line off.
+Glass rules (0.6.1, Max 2 / 3): no filled cards or dim tracks (on the glass they are haze), empty tracks as thin outlines, text at least 15 px, white values with one blue accent, amber / red only when a limit is reached; HV battery amber below 20 %, 12 V bold red below 12.5 V. Switching on the M rev counter or the bars switches the Rev line off; torque / power as text only (with MAX) sit in their dial's place and switch that dial off.
 The MGU screen is the Configurator: the HUD picture in its real 2:1 shape on the left 60 % (zones for status, gauges, navigation and
 alerts; grey areas where BMW draws its own speed and signs, which are estimates), and all parts grouped by function on the right
-(Engine, Drivetrain, Energy, Navigation, Trip) with an ON/OFF switch each, 52 px rows, five at a time (swipe for more). GLASS VIEW shows the picture as on the glass; RESET ALL needs two taps. Tap a part to select it, drag it in the picture, ZOOM -/+,
+(Engine, Drivetrain, Energy, Navigation, Trip) with an ON/OFF switch each, 52 px rows, five at a time (swipe for more). GLASS VIEW shows the picture as on the glass; RESET ALL needs two taps. Every part can be set to HIDDEN IN SPORT (hidden while the car is in Sport, Sport plus or Sport individual). The page is 1600 x 520, the size the HMI shows. Tap a part to select it, drag it in the picture, ZOOM -/+,
 RESET PART, and pick a colour for it (AUTO keeps the HUD colours). SAVE 1 / 2 / 3 keep the layout for the look in use (place, zoom,
 colour, which parts are on) and LOAD 1 / 2 / 3 bring it back.
 

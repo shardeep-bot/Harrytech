@@ -138,50 +138,36 @@ function drawSlip(cv, s) {
     cv.text('km/h', 550, 112 + 42, 15, WHITE, R);
 }
 
-function mArc(cv, d, o, cx, cy) {
-    const A0 = 360 - 32, A1 = 360 + 32, SP = A1 - A0, rail = 108;
-    const pt = (r, a) => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
-    const rpm = isNum(d.rpm) ? Math.max(0, Math.min(SCALE_MAX, d.rpm)) : 0, redline = o.redline || 6500;
-    const ang = (r) => A0 + SP * Math.max(0, Math.min(1, r / SCALE_MAX));
-    const r0 = rail - 14, r1 = rail - 3;                              // the revs' band
-    const yFrom = redline - 1000, rFrom = redline - 300;
-    outlineArc(cv, cx, cy, r0, r1, A0, A1, RPM);
-    const live = ang(rpm);
-    if (rpm > 20) cv.arc(cx, cy, r0, r1, A0, Math.min(live, ang(yFrom)), RPM);
-    if (rpm > yFrom) cv.arc(cx, cy, r0, r1, ang(yFrom), Math.min(live, ang(rFrom)), AMBER);
-    if (rpm > rFrom) cv.arc(cx, cy, r0, r1, ang(rFrom), live, RED);
-    [yFrom, rFrom].forEach((r) => { const a = ang(r), p = pt(r0 - 2, a), q = pt(r1 + 2, a); cv.line(p[0], p[1], q[0], q[1], OUTW, WHITE); });
-    cv.arc(cx, cy, rail - 1.5, rail + 0.5, A0 - 1.5, A1 + 1.5, WHITE);                  // the rail
-    for (let k = 0; k <= 8; k++) { const a = ang(k * 1000), p = pt(rail - 2, a), q = pt(rail - 7, a); cv.line(p[0], p[1], q[0], q[1], 1.6, withAlpha(WHITE, 0.85)); }
-    // the torque cells
-    const n = 8, gap = 2.6, cw = SP / n, ro0 = rail + 5, ro1 = rail + 17;
-    const lit = isNum(d.torquePct) ? Math.round(Math.max(0, Math.min(100, d.torquePct)) / 100 * n) : 0;
-    for (let i = 0; i < n; i++) {
-        const a0 = A0 + i * cw + gap / 2, a1 = A0 + (i + 1) * cw - gap / 2, col = i >= 7 ? RED : i >= 6 ? AMBER : CELL;
-        if (i < lit) cv.arc(cx, cy, ro0, ro1, a0, a1, col);
-        else outlineArc(cv, cx, cy, ro0, ro1, a0, a1, WHITE);
-    }
-}
 
+/**
+ * RPM + torque bars (0.6.2): two straight bars, one over the other, each with its short name on the left and its value on the right.
+ * RPM: thin outline, filled with the revs, ticks every 1000 rpm under it, amber from 1000 rpm before the limit and red from the limit
+ * (only once reached; a white tick marks where they start). Torque: the same bar for the torque, the held peak as a short bar.
+ * 250 x 40 picture pixels, its top left at (ox, oy).
+ */
 function mBar(cv, d, o, ox, oy) {
-    const W = 250, rpm = isNum(d.rpm) ? Math.max(0, Math.min(SCALE_MAX, d.rpm)) : 0, redline = o.redline || 6500;
-    const X = (r) => ox + W * Math.max(0, Math.min(1, r / SCALE_MAX));
-    const n = 8, gap = 4, cw = (W - gap * (n - 1)) / n, ch = 13, t = 1.5;
-    const lit = isNum(d.torquePct) ? Math.round(Math.max(0, Math.min(100, d.torquePct)) / 100 * n) : 0;
-    for (let i = 0; i < n; i++) {
-        const x = ox + i * (cw + gap), col = i >= 7 ? RED : i >= 6 ? AMBER : CELL;
-        if (i < lit) cv.roundRect(x, oy, cw, ch, 2.5, col);
-        else outlineRect(cv, x, oy, cw, ch, WHITE, t);
-    }
-    const ry = oy + ch + 4, by = ry + 3, bh = 13;                    // the rail and the revs' band under it
-    const yFrom = redline - 1000, rFrom = redline - 300;
-    outlineRect(cv, ox, by, W, bh, RPM);
-    if (rpm > 20) cv.fillRect(ox, by, Math.min(X(rpm), X(yFrom)) - ox, bh, RPM);
-    [yFrom, rFrom].forEach((r) => cv.fillRect(X(r), by - 2, OUTW, bh + 4, WHITE));
-    if (rpm > yFrom) cv.fillRect(X(yFrom), by, Math.min(X(rpm), X(rFrom)) - X(yFrom), bh, AMBER);
-    if (rpm > rFrom) cv.fillRect(X(rFrom), by, X(rpm) - X(rFrom), bh, RED);
-    cv.fillRect(ox - 2, ry, W + 4, 2.5, WHITE);
-    for (let k = 0; k <= 8; k++) cv.fillRect(X(k * 1000) - (k === 8 ? 1.6 : k === 0 ? 0 : 0.8), by, 1.6, 6, withAlpha(WHITE, 0.85));
+    const rpm = isNum(d.rpm) ? Math.max(0, Math.min(SCALE_MAX, d.rpm)) : 0, redline = o.redline || 6500;
+    const LX = ox, BX = ox + 38, BW = 146, VX = ox + 250, H = 10;
+    const yFrom = redline - 1000, rFrom = redline - 300, X = (r) => BX + BW * Math.max(0, Math.min(1, r / SCALE_MAX));
+    const L = { align: 'left', font: 'bsc', literal: true }, R = { align: 'right', font: 'bsc', literal: true };
+    // RPM
+    let y = oy + 4;
+    cv.text('RPM', LX, y + 9, 15, WHITE, L);
+    outlineRect(cv, BX, y, BW, H, RPM);
+    if (rpm > 20) cv.fillRect(BX, y, Math.min(X(rpm), X(yFrom)) - BX, H, RPM);
+    if (rpm > yFrom) cv.fillRect(X(yFrom), y, Math.min(X(rpm), X(rFrom)) - X(yFrom), H, AMBER);
+    if (rpm > rFrom) cv.fillRect(X(rFrom), y, X(rpm) - X(rFrom), H, RED);
+    cv.fillRect(X(rFrom), y - 3, 1.5, H + 6, WHITE);
+    for (let k = 1; k < 8; k++) cv.fillRect(X(k * 1000) - 0.75, y + H + 2, 1.5, k % 2 ? 3 : 5, WHITE);
+    cv.text(isNum(d.rpm) ? String(Math.round(d.rpm / 10) * 10) : '--', VX, y + 12, 24, rpm > rFrom ? RED : WHITE, R);
+    // torque
+    y = oy + 25;
+    const tq = isNum(d.torquePct) ? Math.max(0, Math.min(100, d.torquePct)) / 100 : 0, pk = isNum(d.torqueMax) ? Math.max(0, Math.min(100, d.torqueMax)) / 100 : 0;
+    cv.text('NM', LX, y + 9, 15, WHITE, L);
+    outlineRect(cv, BX, y, BW, H, WHITE);
+    if (tq > 0.005) cv.fillRect(BX, y, BW * tq, H, WHITE);
+    if (pk > tq + 0.01) cv.fillRect(BX + BW * pk - 1.5, y - 2, 3, H + 4, HOLD);
+    cv.text(isNum(d.torqueNm) ? String(Math.round(d.torqueNm)) : '--', VX, y + 12, 24, WHITE, R);
 }
 
 function drawAlerts(cv, d) {
@@ -232,12 +218,11 @@ function affine(c, k, ox, oy, opts) {
 
 /* ---- the parts ---- */
 const PART_NAMES = { strip: 'Top strip', warm: 'Warm-up', battery: 'Battery', volts: '12 V', source: 'Engine / electric (E E)', rev: 'Rev bar', rpmText: 'RPM text',
-    torque: 'Torque dial', power: 'Power dial', torqueText: 'Torque text', powerText: 'Power text', mArc: 'RPM + torque arc', mBar: 'RPM + torque bars',
+    torque: 'Torque dial', power: 'Power dial', torqueText: 'Torque (text only)', powerText: 'Power (text only)', mBar: 'RPM + torque bars',
     gear: 'Gear', mstripes: 'M stripes', warmTemps: 'Warm-up temps', rear: 'Rear angle', eta: 'ETA card', alerts: 'Alerts', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mArc', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'nav'];
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'nav'];
 const NAV_BOX = { x: 118, y: 84, w: 206, h: 148 };
 const dialMetrics = (o) => { const ds = Math.max(0.7, Math.min(1, (o && o.dialScale) || 0.9)); return { ds, dcy: 120 - 60 * (1 - ds) + OY }; };
-const ARC_C = [221, 166];
 function baseBox(id, o) {
     const m = dialMetrics(o), ds = m.ds, dcy = m.dcy;
     const c = (b) => Object.assign({ ax: b.x + b.w / 2, ay: b.y + b.h / 2 }, b);
@@ -256,10 +241,9 @@ function baseBox(id, o) {
         case 'mstripes': return c({ x: 12, y: 178, w: 68, h: 10, ax: 14 });
         case 'rear': return c({ x: 12, y: 189, w: 100, h: 16, ax: 14 });
         case 'warmTemps': return c({ x: 118, y: 92, w: 176, h: 90 });
-        case 'torqueText': return c({ x: 234, y: 236, w: 56, h: 40 });
-        case 'powerText': return c({ x: 292, y: 236, w: 56, h: 40 });
-        case 'mArc': return c({ x: ARC_C[0] - 68, y: 38, w: 136, h: 50 });
-        case 'mBar': return c({ x: 96, y: 44, w: 250, h: 42 });
+        case 'torqueText': return c({ x: 395 - 45, y: dcy - 28, w: 90, h: 50 });
+        case 'powerText': return c({ x: 495 - 45, y: dcy - 28, w: 90, h: 50 });
+        case 'mBar': return c({ x: 96, y: 44, w: 250, h: 40 });
         case 'eta': return c({ x: 350, y: 204, w: 200, h: 54, ax: 550 });
         case 'alerts': return c({ x: 350, y: 206, w: 200, h: 40 });
         case 'nav': return c(NAV_BOX);
@@ -295,7 +279,8 @@ function drawHud(cv, d, o) {
     useTheme(o.theme);
     const show = o.show || {};
     if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
-    const P = (id, fn) => tint(o, id, () => fn(partTarget(cv, id, o)));
+    // a part set to "hide in Sport" (Configurator) is left out while the car is in Sport / Sport plus / Sport individual
+    const P = (id, fn) => { if (d.sportMode && o.layout && o.layout[id] && o.layout[id].sport) return; tint(o, id, () => fn(partTarget(cv, id, o))); };
     const T = 31 + OY, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true };
     P('strip', (cv) => { if (show.strip !== false) strip(cv, d); });
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
@@ -330,14 +315,13 @@ function drawHud(cv, d, o) {
     const txt = (id, x, v, unit, max) => P(id, (cv) => {
         if (show[id] !== true) return;
         const b = baseBox(id, o);
-        const n = isNum(v) ? String(Math.round(v)) : '--', nw = cv.textWidth(n, F24, TL), uw = cv.textWidth(unit, F15, TL), x0 = b.x + (b.w - nw - 3 - uw) / 2;
-        cv.text(n, x0, b.y + 20, F24, WHITE, TL); cv.text(unit, x0 + nw + 3, b.y + 20, F15, WHITE, TL);
-        cv.text('MAX ' + (isNum(max) && max > 0 ? Math.round(max) : '--'), b.x + b.w / 2, b.y + 37, F15, WHITE, TC);
+        const n = isNum(v) ? String(Math.round(v)) : '--', nw = cv.textWidth(n, 34, TL), uw = cv.textWidth(unit, F15, TL), x0 = b.x + (b.w - nw - 4 - uw) / 2;
+        cv.text(n, x0, b.y + 30, 34, WHITE, TL); cv.text(unit, x0 + nw + 4, b.y + 30, F15, WHITE, TL);
+        cv.text('MAX ' + (isNum(max) && max > 0 ? Math.round(max) : '--'), b.x + b.w / 2, b.y + 48, F15, DIMA, TC);
     });
     txt('torqueText', 238, d.torqueNm, 'NM', d.driveNm);
     txt('powerText', 294, d.hp, 'HP', d.driveHp);
     // the twin RPM + torque meters (off until switched on; switching one on switches the rev bar off)
-    P('mArc', (cv) => { if (show.mArc === true) mArc(cv, d, o, ARC_C[0], ARC_C[1]); });
     P('mBar', (cv) => { if (show.mBar === true) { const b = baseBox('mBar', o); mBar(cv, d, o, b.x, b.y); } });
     // alerts ahead; while one shows in its usual place the ETA card under it steps aside
     const alerting = show.alerts !== false && Array.isArray(d.alerts) && d.alerts.length > 0;

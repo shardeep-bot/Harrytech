@@ -293,7 +293,8 @@ function drawHud(cv, d, o) {
     useTheme(o.theme);
     const show = o.show || {};
     if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
-    const P = (id, fn) => tint(o, id, () => fn(partTarget(cv, id, o)));
+    // a part set to "hide in Sport" (Configurator) is left out while the car is in Sport / Sport plus / Sport individual
+    const P = (id, fn) => { if (d.sportMode && o.layout && o.layout[id] && o.layout[id].sport) return; tint(o, id, () => fn(partTarget(cv, id, o))); };
     P('strip', (cv) => { if (show.strip !== false) strip(cv, d); });
     // the status row: a dot for the warm-up state, the hybrid battery with its charge, 12 V (dimmed); the route on the right
     const T = 42, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true }, DIM = DAY ? WHITE : withAlpha(WHITE, 0.62);

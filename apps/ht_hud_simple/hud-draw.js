@@ -8,7 +8,7 @@ const DP = require('./hud-draw-pro');
 const LOOKS = ['pro'];
 // the Configurator's tabs: the parts by function
 const GROUPS = [
-    ['ENGINE', ['rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mArc', 'mBar']],
+    ['ENGINE', ['rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar']],
     ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear']],
     ['ENERGY', ['strip', 'battery', 'volts']],
     ['NAVIGATION', ['nav', 'eta', 'alerts']],
