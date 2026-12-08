@@ -1,0 +1,436 @@
+{
+  "id": "ht_hud_max",
+  "title": "HT HUD Max",
+  "description": "Head-up display, the full version: rev line with its number, torque and power dials, the gear with the drive source and rear angle between them, a status row with the car's own arrival time, and rich directions on the right (turn, distance, next turn, street or junction name, lanes with BUS / HOV / TOLL marks). Use it instead of HT HUD Pro.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAH8",
+  "autostart": true,
+  "iconGlyph": "gauge",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "idrive7-renderd": "2.1.15"
+  },
+  "signals": {
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "statusActualValueTorque2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "rs",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "VehicleCondition": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
+      "_optional": "plug-in hybrid battery charge (raw shape not confirmed) and the cluster's eDRIVE needle for the regen / drive strip",
+      "statusChargeOfBatteryHybrid": "rs",
+      "statusPowerRelativHybrid": "s"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    },
+    "de.bmw.infotainment.misc.MDrive": {
+      "_optional": "the gearbox programme (S / M) shown next to the gear",
+      "dataDisplayGearbox": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.Guidance": {
+      "_optional": "directions on the HUD: the route state, BMW navigation's turns and lanes",
+      "_instances": "Main_Instance",
+      "guidanceState": "rs",
+      "guidingProvider": "rs",
+      "conclusiveDart": "rs",
+      "currentLaneGuiding": "rs",
+      "finalDestinationInfo": "rs",
+      "nextDestinationInfo": "rs",
+      "allDestinationsInfo": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
+      "_optional": "directions on the HUD: the phone's turns (CarPlay, Android Auto)",
+      "_instances": "Main_Instance",
+      "_methods": [
+        "queryContent"
+      ]
+    },
+    "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
+      "_optional": "directions on the HUD: the phone's lanes",
+      "_instances": "Main_Instance",
+      "currentLaneGuiding": "rs",
+      "waypoints": "rs"
+    },
+    "de.bmw.infotainment.a4a.carplay.CarPlayManager": {
+      "_optional": "directions on the HUD: whether CarPlay is guiding",
+      "_instances": "CarPlayManagerInst1",
+      "projectedGuidanceActive": "rs"
+    },
+    "de.bmw.infrastructure.analytics.BasicDataSet": {
+      "_optional": "gearbox oil temperature (when the gearbox unit has none), for the warm-up state",
+      "basicDataSet": "s"
+    },
+    "de.bmw.powertrain.Powertrain": {
+      "_optional": "the four wheel speeds, for the wheel slip alert",
+      "ActualValueRPMWheel": "rs"
+    },
+    "de.bmw.chassis.SteeringAngle": {
+      "_optional": "the steering wheel angle, to allow for bends in the slip alert",
+      "ActualSteeringAngleDriver": "rs"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "HT HUD Pro",
+      "buttons": [
+        [
+          "BTN_ACTION",
+          "HUD mode"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "hud",
+      "label": "HUD",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "test",
+          "Test pattern"
+        ],
+        [
+          "on",
+          "On"
+        ]
+      ]
+    },
+    {
+      "key": "hudSize",
+      "label": "Size",
+      "type": "number",
+      "unit": "%",
+      "default": 100,
+      "steps": [
+        75,
+        80,
+        85,
+        90,
+        95,
+        100
+      ]
+    },
+    {
+      "key": "hudX",
+      "label": "Position left / right",
+      "type": "number",
+      "unit": "px",
+      "default": 0,
+      "steps": [
+        -25,
+        -20,
+        -15,
+        -10,
+        -5,
+        0,
+        5,
+        10,
+        15,
+        20,
+        25
+      ]
+    },
+    {
+      "key": "hudY",
+      "label": "Position up / down",
+      "type": "number",
+      "unit": "px",
+      "default": 0,
+      "steps": [
+        -25,
+        -20,
+        -15,
+        -10,
+        -5,
+        0,
+        5,
+        10,
+        15,
+        20,
+        25
+      ]
+    },
+    {
+      "key": "theme",
+      "label": "Colours",
+      "type": "choice",
+      "default": "classic",
+      "options": [
+        [
+          "classic",
+          "Classic (cream and green)"
+        ],
+        [
+          "m",
+          "BMW M (light blue and red)"
+        ],
+        [
+          "night",
+          "Night (amber)"
+        ],
+        [
+          "ice",
+          "Ice (cyan)"
+        ],
+        [
+          "white",
+          "All white (only the revs in colour)"
+        ]
+      ]
+    },
+    {
+      "key": "redline",
+      "label": "Rev limit on the rail",
+      "type": "number",
+      "unit": "rpm",
+      "default": 6500,
+      "steps": [
+        5500,
+        6000,
+        6500,
+        7000
+      ]
+    },
+    {
+      "key": "showStrip",
+      "label": "Show the regen / drive strip",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showWarm",
+      "label": "Warm-up status (top left)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showBattery",
+      "label": "Show hybrid battery (% and kWh)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showVolts",
+      "label": "Show 12 V battery",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showSource",
+      "label": "Show what drives the car (engine / electric / hybrid)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showRpm",
+      "label": "Rev bar",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showGear",
+      "label": "Gear",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showTorque",
+      "label": "Torque dial",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showPower",
+      "label": "Power dial",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showMax",
+      "label": "MAX figures under the dials",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "dialSize",
+      "label": "Dial size (% of full)",
+      "type": "choice",
+      "default": "90",
+      "options": [
+        [
+          "100",
+          "100 %"
+        ],
+        [
+          "95",
+          "95 %"
+        ],
+        [
+          "90",
+          "90 %"
+        ],
+        [
+          "85",
+          "85 %"
+        ],
+        [
+          "80",
+          "80 %"
+        ]
+      ]
+    },
+    {
+      "key": "showWarmTemps",
+      "label": "Warm-up temperature (middle, while warming)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showMisfire",
+      "label": "Misfire alert",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showEta",
+      "label": "Route: km left, minutes left and arrival time (top right)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showSlip",
+      "label": "Wheel slip alert (10 s, which wheels) - experimental, off until the wheel speeds are decoded",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showRearSteer",
+      "label": "Rear axle steering angle (HUD and app screen)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showElectric",
+      "label": "Electric motor in torque and power",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "navDirections",
+      "label": "Directions on the HUD",
+      "type": "choice",
+      "default": "route",
+      "options": [
+        [
+          "route",
+          "While a route runs"
+        ],
+        [
+          "near",
+          "Near turns"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ]
+    },
+    {
+      "key": "hudFps",
+      "label": "HUD update rate",
+      "type": "number",
+      "unit": "fps",
+      "default": 10,
+      "steps": [
+        5,
+        10,
+        15,
+        20
+      ]
+    },
+    {
+      "key": "autoStart",
+      "label": "Start with the car",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "on",
+          "Always"
+        ],
+        [
+          "off",
+          "Never"
+        ]
+      ]
+    }
+  ],
+  "shared": [
+    "battery12.js",
+    "gearbox_oil.js",
+    "nav.js",
+    "hud_nav.js",
+    "misfire.js",
+    "slip.js",
+    "rear_steer.js",
+    "route_eta.js"
+  ],
+  "config": {
+    "engine": {
+      "torqueNm": 870,
+      "powerKw": 391.5,
+      "holdMs": 5000
+    },
+    "battery": {
+      "usableKwh": 21
+    },
+    "electric": {
+      "maxNm": 265,
+      "maxKw": 82
+    }
+  }
+}

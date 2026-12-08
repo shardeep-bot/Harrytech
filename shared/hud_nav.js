@@ -572,10 +572,61 @@ function navKey(m, opts) {
     return [m.kind, m.dir, m.geom, m.exit, m.exitAngle, m.side, m.flag, m.stop, m.dist, m.unit, m.road, L, T, colorOf(opts).join(','), opts && opts.align].join('|');
 }
 
+/*
+ * The rich directions picture (HT HUD Pro): a RW x RH picture for the free right side of the HUD. The big arrow with the distance
+ * beside it, "then" (the turn right after) under the distance, the street / junction name, and the lanes with their special
+ * markings (BUS, HOV, TOLL, BIKE) when there are some. Same object as drawNav's.
+ */
+const RW = 206, RH = 148;
+const LANE_BADGE = { BUS: 'BUS', HOV: 'HOV', SCOOTER: 'MOTO', BIKE: 'BIKE', TOLL_ETC: 'TOLL', TOLL_CASH: 'TOLL', TOLL_ETC_CASH: 'TOLL' };
+function drawRich(cv, m, opts) {
+    cv.clear();
+    if (!m) return null;
+    const col = colorOf(opts), dim = mix('#000000', col, 0.42), soft = withAlpha(col, 0.85);
+    const unit = m.unit || '', hasL = !!(m.lanes && m.lanes.lanes && m.lanes.lanes.length);
+    // the arrow, big, top left
+    drawArrow(cv, m, 40, 40, 0.95, col, dim);
+    // the distance beside it
+    const x = 90;
+    const dist = m.dist ? fit(cv, String(m.dist), 40, RW - x - 4 - cv.textWidth(unit, 22, UOPTS), DOPTS) : '';
+    if (dist) { const dw = cv.text(dist, x, 46, 40, col, DOPTS); cv.text(unit, x + dw + 4, 46, 22, col, UOPTS); }
+    // "then": the turn close behind this one
+    const th = m.then || null;
+    if (th) {
+        const y = 76, tx = x + cv.text('then', x, y, 16, soft, ROPTS) + 6, gap = gapText(th.gap, unit, m.uk);
+        drawArrow(cv, th, tx + 14, y - 7, 0.3, col, dim);
+        if (gap) cv.text(gap, tx + 32, y, 16, soft, ROPTS);
+    }
+    // the street or junction name: one line with lanes under it, else up to two a size bigger
+    const road = m.road ? foldText(m.road) : '';
+    if (road) {
+        const lines = wrap(cv, road, hasL ? 16 : 19, RW - 4, ROPTS, hasL ? 1 : 2);
+        lines.forEach((l, i) => cv.text(l, 2, (hasL ? 94 : 108) + i * 22, hasL ? 16 : 19, soft, ROPTS));
+    }
+    // the lanes along the bottom, each cell as wide as the room allows; a badge over a lane with a special use
+    if (hasL) {
+        const L = laneWindow(m.lanes), n = Math.min(L.lanes.length, LANES_MAX), w = Math.min(32, (RW - 8) / n), k = Math.min(1.05, w / LANE_W * 1.05);
+        const x0 = Math.round((RW - n * w) / 2), cy = 126, h = 30, y0 = cy - h / 2;
+        for (let i = 0; i <= n; i++) {
+            const mk = L.markers && L.markers[i], lx = x0 + i * w;
+            if (mk === 'SOLID') cv.line(lx, y0, lx, y0 + h, 1.8, dim);
+            else for (let j = 0; j < 3; j++) cv.line(lx, y0 + j * h / 3 + 2, lx, y0 + j * h / 3 + h / 6 + 2, 1.5, dim);
+        }
+        for (let i = 0; i < n; i++) {
+            const lane = L.lanes[i], cx = x0 + (i + 0.5) * w;
+            drawLaneArrows(cv, lane, cx, cy, k, col, dim);
+            const b = LANE_BADGE[lane.info];
+            if (b) cv.text(b, cx, y0 - 2, 10, lane.hi ? col : dim, { align: 'center', font: 'bold', literal: true });
+        }
+    }
+    return {};
+}
+function richKey(m, opts) { return m ? 'r|' + navKey(m, opts) : ''; }
+
 /** TurnDirection's names (the car's catalog, navigation.GuidingTypes): a lane glyph is drawn only for these. */
 const TURN_DIRECTIONS = ['STRAIGHT_ON', 'SLIGHT_LEFT', 'LEFT', 'HARD_LEFT', 'UTURN_LEFT', 'SLIGHT_RIGHT', 'RIGHT', 'HARD_RIGHT', 'UTURN_RIGHT', 'NONE'];
 /** A sample: straight on with three lanes. */
 const SAMPLE = { kind: 'turn', dir: 'STRAIGHT_ON', dist: '700', unit: 'm', road: 'Example Road',
         lanes: { lanes: [{ follow: 'STRAIGHT_ON', others: [], hi: true, info: 'NONE' }, { follow: 'STRAIGHT_ON', others: [], hi: true, info: 'NONE' }, { follow: 'NONE', others: ['RIGHT'], hi: false, info: 'NONE' }], rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'SOLID'] } };
 
-module.exports = { wrap, gapText, roundaboutPlan, roundaboutGeom, laneWindow, HEAD_RUN, drawLaneArrows, drawNav, drawArrow, navKey, foldText, shapeOf, exitAngleOf, SAMPLE, NW, NH, TURN_DIRECTIONS };
+module.exports = { drawRich, richKey, RW, RH, wrap, gapText, roundaboutPlan, roundaboutGeom, laneWindow, HEAD_RUN, drawLaneArrows, drawNav, drawArrow, navKey, foldText, shapeOf, exitAngleOf, SAMPLE, NW, NH, TURN_DIRECTIONS };

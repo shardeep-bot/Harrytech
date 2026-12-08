@@ -69,6 +69,20 @@ Widgets) have a small layer of their own under the picture, bottom right; settin
 the test pattern, set Size and Position, then switch the HUD to On. Not yet tried on a car: 12 V, kWh, the S / M programme, the
 drive source and the directions. Preview: `python3 kit/tools/build.py --preview-only ht_hud_simple`.
 
+## HT HUD Max (apps/ht_hud_max)
+
+HT HUD Pro's successor, a separate app (use it instead of Pro; the HUD claim lets only one show). Picture 560 x 196. Top: thin
+solid regen (green, left) and electric-drive (blue, right) lines from the cluster's eDRIVE needle, then a status row: a dot for the
+warm-up state (WARM green, WARMING amber, COLD blue), the hybrid battery with its charge, 12 V dimmed, and on the right the
+car's own arrival time, time left and km left (shared/route_eta.js: Apple Maps / Waze on CarPlay or BMW navigation, read-only,
+confirmed on the car with Apple Maps; with no figures from the car, an estimate marked ~). Left: the revs as a straight line with
+its number (0 to 3000 rpm on 70 % of its length, 3000 to 8000 on the rest, red from the redline), under it the torque and power
+dials (setting "Dial size") with the gear (D / S / M and number), the three M stripes, the drive source as dots (red engine, green
+electric, both hybrid), the part furthest from its warm temperature while warming (OIL 62), and the rear angle between them. The
+right side is rich directions (picture 206 x 148, nav.js and hud_nav.js drawRich): the big turn arrow with the distance, "then" the
+turn close behind, the street or junction name, and the lanes (the lanes to be in bright) with BUS / HOV / TOLL / BIKE marks; what
+shows depends on what the phone's maps send. Setting "Directions on the HUD". Not yet tried on a car.
+
 ## HT HUD Widgets (apps/harry_hudwidgets)
 
 A fork of **HUD Widgets** from [bimmer-lab/apps](https://github.com/bimmer-lab/apps) (MIT, copyright 2026 bimmer-lab;
