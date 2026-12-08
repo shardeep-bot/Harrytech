@@ -17,6 +17,7 @@ const { withAlpha } = require('./kit/canvas');
 
 const IW = 560, IH = 280;                      // the visible HUD box (x 120..680, y 100..380 of the 800x480 scene), 2:1
 const SH = 18;                                 // the left block sits this far lower than in the old 560 x 196 picture; its bottom stays above BMW's speed (picture y 220..268, x < 232)
+const XO = 40;                                 // the left block sits this far to the right: BMW's own speed-limit / traffic signs stack in the left column (picture x 30..90, y 185..292) and its speed under the middle (x 105..231, y 238..292)
 const SY = 42;                                 // the slip alert, centred in the taller picture
 // bright, saturated colours: the glass takes a lot of brightness off a picture, so nothing here is a soft shade
 // colour themes (the "Colours" setting): WHITE text, CELL lit cells and ticks, RED the rev limit, AMBER the held peak,
@@ -81,7 +82,7 @@ const rpmOf = (t) => (t <= KNEE_POS ? t / KNEE_POS * KNEE_RPM : KNEE_RPM + (t - 
 function revBar(cv, d, o) {
     // a straight progress line, no numbers: a dim track, the revs filled in over it, red from the rev limit, a bright tip
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
-    const x0 = 14, x1 = 200, y = 58 + SH, h = 6, W = x1 - x0, px = (r) => x0 + W * posOf(Math.max(0, Math.min(SCALE_MAX, r)));
+    const x0 = 14 + XO, x1 = 200 + XO, y = 58 + SH, h = 6, W = x1 - x0, px = (r) => x0 + W * posOf(Math.max(0, Math.min(SCALE_MAX, r)));
     const rx = px(redline - 300);
     cv.roundRect(x0, y - h / 2, W, h, h / 2, withAlpha(RPM, 0.22));
     cv.roundRect(rx, y - h / 2, x1 - rx, h, h / 2, withAlpha(RPMRED, 0.45));
@@ -180,7 +181,7 @@ function drawAlerts(cv, d) {
     const shown = ['camera', 'limit', 'traffic', 'hazard'].filter((k) => near[k]).map((k) => near[k]);
     const x = shown[Math.floor(Date.now() / 3000) % shown.length];
     const dist = x.m === null ? '' : x.m >= 1000 ? (x.m / 1000).toFixed(1) + ' km' : Math.round(x.m / 10) * 10 + ' m';
-    const cx = 440, y = 252, O = { align: 'left', font: 'bold', literal: true };
+    const cx = 450, y = 252, O = { align: 'left', font: 'bold', literal: true };
     if (x.kind === 'limit') {                                        // the limit as a round sign
         cv.circle(cx - 50, y, 21, RED); cv.circle(cx - 50, y, 16, '#FFFFFF');
         cv.text(x.limit ? String(x.limit) : '!', cx - 50, y + 7, x.limit && x.limit > 99 ? 17 : 22, '#000000', { align: 'center', font: 'bold', literal: true });
@@ -194,62 +195,140 @@ function drawAlerts(cv, d) {
 }
 const DIMA = '#B8B8B8';
 
+/**
+ * A drawing target that moves and scales what is drawn on c: x -> ox + x * k, sizes times k. Used for a part of the picture
+ * moved / zoomed on its own (the Layout editor) and for the app screen's preview. opts.noClear: clear() does nothing.
+ */
+function affine(c, k, ox, oy, opts) {
+    const X = (x) => ox + x * k, Y = (y) => oy + y * k, P = (pts) => pts.map((q) => [X(q[0]), Y(q[1])]);
+    const poly = (name, fb) => (pts, col, a) => { const f = c[name] || c[fb]; return f.call(c, P(pts), col, a); };
+    return {
+        k, ox, oy,
+        get w() { return (c.w || 0) / k; }, get h() { return (c.h || 0) / k; },
+        clear: (col) => { if (!(opts && opts.noClear) && c.clear) c.clear(col); },
+        fillRect: (x, y, w, h, col) => c.fillRect(X(x), Y(y), w * k, h * k, col),
+        roundRect: (x, y, w, h, r, col) => c.roundRect(X(x), Y(y), w * k, h * k, r * k, col),
+        strokeRoundRect: (x, y, w, h, r, width, col) => c.strokeRoundRect(X(x), Y(y), w * k, h * k, r * k, width * k, col),
+        circle: (x, y, r, col) => c.circle(X(x), Y(y), r * k, col),
+        arc: (x, y, r0, r1, a0, a1, col, o) => c.arc(X(x), Y(y), r0 * k, r1 * k, a0, a1, col, o),
+        line: (a, b, x, y, w, col) => c.line(X(a), Y(b), X(x), Y(y), w * k, col),
+        polyline: (pts, w, col) => c.polyline(P(pts), w * k, col),
+        stroke: (pts, w, col) => c.stroke(P(pts), w * k, col),
+        quad: (pts, col) => c.quad(P(pts), col),
+        convex: poly('convex', 'quad'),
+        triangle: poly('triangle', 'convex'),
+        fill: (pts, col, strip) => c.fill(P(pts), col, strip),
+        text: (str, x, y, size, col, o) => c.text(str, X(x), Y(y), size * k, col, o) / k,
+        textWidth: (str, size, o) => (c.textWidth ? c.textWidth(str, size * k, o) / k : 0),
+    };
+}
+
+/*
+ * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
+ * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
+ */
+const PART_NAMES = { strip: 'Top bar', status: 'Status row', route: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', middle: 'Gear column', alerts: 'Alerts', nav: 'Directions' };
+const PART_ORDER = ['strip', 'status', 'route', 'rev', 'torque', 'power', 'middle', 'alerts', 'nav'];
+const NAV_BOX = { x: 350, y: 62, w: 206, h: 148 };
+function dialMetrics(o) {
+    const ds = Math.max(0.7, Math.min(1.1, (o && o.dialScale) || 1));
+    return { ds, dcy: 73 + SH + 46 * ds };
+}
+function baseBox(id, o) {
+    const m = dialMetrics(o), ds = m.ds, dcy = m.dcy;
+    switch (id) {
+        case 'strip': return { x: 0, y: 7, w: 560, h: 16 };
+        case 'status': return { x: 4, y: 26, w: 336, h: 24 };
+        case 'route': return { x: 344, y: 26, w: 212, h: 24 };
+        case 'rev': return { x: 50, y: 62, w: 250, h: 30 };
+        case 'torque': return { x: 75 + XO - 52 * ds, y: dcy - 50 * ds, w: 104 * ds, h: 124 * ds };
+        case 'power': return { x: 265 + XO - 52 * ds, y: dcy - 50 * ds, w: 104 * ds, h: 124 * ds };
+        case 'middle': return { x: 170 + XO - 48, y: dcy - 28, w: 96, h: 112 };
+        case 'alerts': return { x: 350, y: 232, w: 206, h: 40 };
+        case 'nav': return NAV_BOX;
+        default: return null;
+    }
+}
+/** Every part's box with its layout applied: [{ id, name, x, y, w, h }] (picture pixels). */
+function partBoxes(o) {
+    const lay = (o && o.layout) || {};
+    return PART_ORDER.map((id) => {
+        const b = baseBox(id, o), L = lay[id] || {}, k = L.k || 1;
+        const cx = b.x + b.w / 2 + (L.dx || 0), cy = b.y + b.h / 2 + (L.dy || 0);
+        return { id, name: PART_NAMES[id], x: cx - b.w * k / 2, y: cy - b.h * k / 2, w: b.w * k, h: b.h * k };
+    });
+}
+/** The drawing target for part id: cv itself with no layout, else cv moved and zoomed about the part's centre. */
+function partTarget(cv, id, o) {
+    const L = o && o.layout && o.layout[id];
+    if (!L || (!L.dx && !L.dy && (!L.k || L.k === 1))) return cv;
+    const b = baseBox(id, o), k = L.k || 1, ax = b.x + b.w / 2, ay = b.y + b.h / 2;
+    return affine(cv, k, ax - ax * k + (L.dx || 0), ay - ay * k + (L.dy || 0));
+}
+
 function drawHud(cv, d, o) {
     o = o || {};
     useTheme(o.theme);
     const show = o.show || {};
     if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
-    if (show.strip !== false) strip(cv, d);
-    // the status row: a dot for the warm-up state, the hybrid battery with its charge, 12 V (dimmed), the route on the right
+    const P = (id, fn) => fn(partTarget(cv, id, o));
+    P('strip', (cv) => { if (show.strip !== false) strip(cv, d); });
+    // the status row: a dot for the warm-up state, the hybrid battery with its charge, 12 V (dimmed); the route on the right
     const T = 42, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true }, DIM = withAlpha(WHITE, 0.62);
-    if (show.warm !== false && d.warm) {
-        cv.circle(19, T - 5, 4.5, PLAIN ? WHITE : d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE);
-        cv.text(d.warm, 30, T, 13, WHITE, B);
-    }
-    if (show.battery !== false && isNum(d.soc)) {
-        const bx = 108, soc = Math.max(0, Math.min(100, d.soc));
-        cv.roundRect(bx, T - 12, 28, 14, 4, withAlpha(WHITE, 0.25));
-        if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, soc < 20 ? AMBER : PLAIN ? WHITE : GREEN);
-        cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, 13, soc < 20 ? AMBER : WHITE, B);
-    }
-    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, 13, d.volts12 < 12.5 ? RED : DIM, B);
+    P('status', (cv) => {
+        if (show.warm !== false && d.warm) {
+            cv.circle(19, T - 5, 4.5, PLAIN ? WHITE : d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE);
+            cv.text(d.warm, 30, T, 13, WHITE, B);
+        }
+        if (show.battery !== false && isNum(d.soc)) {
+            const bx = 108, soc = Math.max(0, Math.min(100, d.soc));
+            cv.roundRect(bx, T - 12, 28, 14, 4, withAlpha(WHITE, 0.25));
+            if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, soc < 20 ? AMBER : PLAIN ? WHITE : GREEN);
+            cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, 13, soc < 20 ? AMBER : WHITE, B);
+        }
+        if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, 13, d.volts12 < 12.5 ? RED : DIM, B);
+    });
     // the route: arrival time in white, time left and distance dimmed (a ~ marks an estimate)
-    if (show.eta !== false && d.eta) {
-        const e = d.eta, w = e.est ? '~' : '', rest = [];
-        if (isNum(e.min)) rest.push(w + (e.min >= 60 ? Math.floor(e.min / 60) + ' h ' + (e.min % 60) + ' min' : e.min + ' min'));
-        if (e.km !== undefined) rest.push(e.km + ' km');
-        const t2 = rest.join('  \u00B7  ');
-        // a delay the car reports, in amber at the far right ("+5 min"), the rest moves left
-        const dl = show.delay !== false && isNum(e.delay) && e.delay >= 1 ? '+' + (e.delay >= 60 ? Math.floor(e.delay / 60) + ' h ' + (e.delay % 60) + ' min' : e.delay + ' min') : '';
-        let rx = 546;
-        if (dl) { cv.text(dl, rx, T, 15, AMBER, R); rx -= cv.textWidth(dl, 15, R) + 12; }
-        if (t2) cv.text(t2, rx, T, 15, DIM, R);
-        if (e.arrive) cv.text('ARR ' + w + e.arrive, rx - (t2 ? cv.textWidth(t2, 15, R) + 12 : 0), T, 15, WHITE, R);
-    }
-    drawAlerts(cv, d);
+    P('route', (cv) => {
+        if (show.eta !== false && d.eta) {
+            const e = d.eta, w = e.est ? '~' : '', rest = [];
+            if (isNum(e.min)) rest.push(w + (e.min >= 60 ? Math.floor(e.min / 60) + ' h ' + (e.min % 60) + ' min' : e.min + ' min'));
+            if (e.km !== undefined) rest.push(e.km + ' km');
+            const t2 = rest.join('  \u00B7  ');
+            // a delay the car reports, in amber at the far right ("+5 min"), the rest moves left
+            const dl = show.delay !== false && isNum(e.delay) && e.delay >= 1 ? '+' + (e.delay >= 60 ? Math.floor(e.delay / 60) + ' h ' + (e.delay % 60) + ' min' : e.delay + ' min') : '';
+            let rx = 546;
+            if (dl) { cv.text(dl, rx, T, 15, AMBER, R); rx -= cv.textWidth(dl, 15, R) + 12; }
+            if (t2) cv.text(t2, rx, T, 15, DIM, R);
+            if (e.arrive) cv.text('ARR ' + w + e.arrive, rx - (t2 ? cv.textWidth(t2, 15, R) + 12 : 0), T, 15, WHITE, R);
+        }
+    });
+    P('alerts', (cv) => drawAlerts(cv, d));
     // the revs as a line on top, then the gear and the two dials (torque, power) under it; the right side is kept for the rich navigation
-    if (show.rpm !== false) revBar(cv, d, o);
-    const ds = Math.max(0.7, Math.min(1.1, o.dialScale || 1)), dcy = 73 + SH + 46 * ds;
-    if (show.torque !== false) dial(cv, 75, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds);
-    if (show.power !== false) dial(cv, 265, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds);
+    P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
+    const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
+    P('torque', (cv) => { if (show.torque !== false) dial(cv, 75 + XO, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds); });
+    P('power', (cv) => { if (show.power !== false) dial(cv, 265 + XO, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
     // between the two dials: the gear, the M stripes, then only dots for what drives the car (red = the engine, green = the electric
     // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
-    if (show.gear !== false) cv.text(gearText(d), 170, dcy + 12, 38, WHITE, { align: 'center', font: 'num', literal: true });
-    if (show.source !== false && d.src) {
-        if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 170, dcy + 44, 14, WHITE, { align: 'center', font: 'bold', literal: true });
-        else {
-            const dots = d.src === 'HYBRID' ? ['#FF3B2F', '#3DFF93'] : [d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93'];
-            dots.forEach((c, i) => cv.circle(170 + (i - (dots.length - 1) / 2) * 16, dcy + 36, 5.5, c));
+    P('middle', (cv) => {
+        if (show.gear !== false) cv.text(gearText(d), 170 + XO, dcy + 12, 38, WHITE, { align: 'center', font: 'num', literal: true });
+        if (show.source !== false && d.src) {
+            if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 170 + XO, dcy + 44, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+            else {
+                const dots = d.src === 'HYBRID' ? ['#FF3B2F', '#3DFF93'] : [d.src === 'ENGINE' ? '#FF3B2F' : '#3DFF93'];
+                dots.forEach((c, i) => cv.circle(170 + XO + (i - (dots.length - 1) / 2) * 16, dcy + 36, 5.5, c));
+            }
         }
-    }
-    if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
-        const WARM_AT = { OIL: 80, COOLANT: 80, GEARBOX: 60 };
-        const x = d.warmLate.slice().sort((p, q) => ((WARM_AT[q.name] || 80) - q.v) - ((WARM_AT[p.name] || 80) - p.v))[0];
-        cv.text(x.name + ' ' + Math.round(x.v) + '\u00B0', 170, dcy + 54, 13, x.cold ? BLUE : AMBER, { align: 'center', font: 'bold', literal: true });
-    }
-    if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true });
-    // the three M stripes, between the gear and what drives the car
-    if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[141 + i * 20, dcy + 19], [141 + i * 20 + 18, dcy + 19], [141 + i * 20 + 18, dcy + 24], [141 + i * 20, dcy + 24]], c));
+        if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
+            const WARM_AT = { OIL: 80, COOLANT: 80, GEARBOX: 60 };
+            const x = d.warmLate.slice().sort((p, q) => ((WARM_AT[q.name] || 80) - q.v) - ((WARM_AT[p.name] || 80) - p.v))[0];
+            cv.text(x.name + ' ' + Math.round(x.v) + '\u00B0', 170 + XO, dcy + 54, 13, x.cold ? BLUE : AMBER, { align: 'center', font: 'bold', literal: true });
+        }
+        if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170 + XO, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+        // the three M stripes, between the gear and what drives the car
+        if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[141 + XO + i * 20, dcy + 19], [141 + XO + i * 20 + 18, dcy + 19], [141 + XO + i * 20 + 18, dcy + 24], [141 + XO + i * 20, dcy + 24]], c));
+    });
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
     if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 244, 262, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
 }
@@ -276,4 +355,4 @@ function drawTestPattern(cv) {
     cv.text('Find the lines you can see whole, then set Zoom and Move', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'bold', literal: true });
 }
 
-module.exports = { THEMES, IW, IH, SCENE, drawHud, drawTestPattern, gearText };
+module.exports = { THEMES, IW, IH, SCENE, drawHud, drawTestPattern, gearText, affine, partBoxes, partTarget, baseBox, PART_NAMES, PART_ORDER, NAV_BOX };

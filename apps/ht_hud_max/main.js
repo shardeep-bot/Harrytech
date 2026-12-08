@@ -35,18 +35,6 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const asBuffer = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.length);
 const MODES = ['off', 'test', 'on'];
 
-/** A drawing target that moves and scales what hud-draw draws (the car's screen canvas has no scaled image copy). */
-function shifted(c, ox, oy, k) {
-    const p = (pts) => pts.map((q) => [ox + q[0] * k, oy + q[1] * k]);
-    return {
-        line: (a, b, x, y, w, col) => c.line(ox + a * k, oy + b * k, ox + x * k, oy + y * k, w * k, col),
-        quad: (pts, col) => c.quad(p(pts), col),
-        stroke: (pts, w, col) => c.stroke(p(pts), w * k, col),
-        text: (s, x, y, size, col, opts) => c.text(s, ox + x * k, oy + y * k, size * k, col, opts),
-        roundRect: (x, y, w, h, r, col) => c.roundRect(ox + x * k, oy + y * k, w * k, h * k, r * k, col),
-        circle: (x, y, r, col) => c.circle(ox + x * k, oy + y * k, r * k, col),
-    };
-}
 
 /** The HUD itself: reads the car and draws the picture. Runs with the app's screens or, with "Start with the car", by itself. */
 function startHud(ctx) {
@@ -58,7 +46,7 @@ function startHud(ctx) {
         const TQ_MAX = eng.torqueNm || 870, PW_MAX = eng.powerKw || 391.5, HOLD_MS = eng.holdMs || 5000;
         let batSeen = 0;
         let slip = null;
-        try { slip = new WheelSlip({ log }); } catch (e) { log.info('wheel slip off: ' + (e && e.message || e)); }
+        try { slip = new WheelSlip({ log, sameAxleOnly: true }); } catch (e) { log.info('wheel slip off: ' + (e && e.message || e)); }
         const extra = {
             'de.bmw.powertrain.Powertrain': {
                 ActualValueRPMWheel: (v) => { if (slip) slip.feed(v); },
@@ -241,10 +229,18 @@ function startHud(ctx) {
             }
             return out;
         };
+        /* the layout editor's result: each part's move and zoom (see hud-draw.js partBoxes), kept in the hidden setting "layout" */
+        let layout = {};
+        const loadLayout = () => { try { const v = JSON.parse(settings.get('layout') || '{}'); layout = v && typeof v === 'object' ? v : {}; } catch (e) { layout = {}; } };
+        loadLayout();
+        const saveLayout = () => {
+            Object.keys(layout).forEach((id) => { const L = layout[id]; if (!L || (!L.dx && !L.dy && (!L.k || L.k === 1))) delete layout[id]; });
+            settings.set('layout', JSON.stringify(layout));
+        };
         const on = (k) => settings.get(k) !== false;
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
-            dialScale: (Number(settings.get('dialSize')) || 110) / 100,
+            dialScale: (Number(settings.get('dialSize')) || 100) / 100, layout,
             show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
@@ -261,14 +257,26 @@ function startHud(ctx) {
         /* ---------- the HUD layer ---------- */
         const claim = new HudClaim('ht_hud_max', log);
         /* directions: the next turn in a small layer of its own under the picture, bottom right (as HT HUD Widgets does) */
-        let directions = null, navLayer = 0, navLast = '';
-        const NK = 1.15, NW = Math.round(NavPic.RW * NK), NHt = Math.round(NavPic.RH * NK);
-        const navSc = new ScaledCanvas(NavPic.RW, NavPic.RH, NK), navCv = navSc.canvas;   // the directions drawn at their real size: sharp
+        let directions = null, navLayer = 0, navLast = '', navLayoutKey = '';
+        const NAVW = 310, NAVH = 222;                 // the directions layer: room for the panel up to zoom 1.5
+        const navBig = new Canvas(NAVW, NAVH), navScs = {};
         const navMode = () => { const m = settings.get('navDirections'); return m === 'off' || m === 'near' ? m : 'route'; };
+        const navK = () => clamp((layout.nav && layout.nav.k) || 1, 0.5, 1.5);
+        const navScFor = (k) => { const key = Math.round(k * 100); return navScs[key] || (navScs[key] = new ScaledCanvas(NavPic.RW, NavPic.RH, key / 100)); };
+        /** The directions drawn at their zoom (sharp), into the layer's canvas. */
+        const paintNav = (m, op) => {
+            const sc = navScFor(navK());
+            NavPic.drawRich(sc, m || null, op);
+            navBig.clear(TRANSPARENT);
+            const src = sc.canvas;
+            for (let y = 0; y < src.h && y < NAVH; y++) { const w = Math.min(src.w, NAVW); navBig.d.set(src.d.subarray(y * src.w * 4, y * src.w * 4 + w * 4), y * NAVW * 4); }
+        };
         const navPlace = () => {
-            // the rich directions panel fills the right side of the picture, under the status row
-            const r = placeOf(), k = r.w / IW, w = Math.round(NW * k), h = Math.round(NHt * k);
-            return { x: r.x + r.w - w - Math.round(4 * k), y: clamp(r.y + Math.round((44 + 18) * k), 0, SCENE.h - h), w, h };
+            // the rich directions panel: its place in the picture, moved and zoomed by the layout; the layer is a fixed size, the panel at its top left
+            const r = placeOf(), sc = r.w / IW, B = Draw.NAV_BOX, L = layout.nav || {}, k = navK();
+            const tlx = B.x + B.w / 2 + (L.dx || 0) - B.w * k / 2, tly = B.y + B.h / 2 + (L.dy || 0) - B.h * k / 2;
+            const w = Math.round(NAVW * sc), h = Math.round(NAVH * sc);
+            return { x: clamp(r.x + Math.round(tlx * sc), 0, SCENE.w - w), y: clamp(r.y + Math.round(tly * sc), 0, SCENE.h - h), w, h };
         };
         let cr = null, layer = 0, shown = '', target = null, first = true, lastKey = '', timer = null;
         const cv = new Canvas(IW, IH);
@@ -326,7 +334,7 @@ function startHud(ctx) {
             if (navMode() !== 'off') {
                 if (!directions) { try { directions = Nav.start(ctx, log, { wanted: () => mode() === 'on' && navMode() !== 'off' }); } catch (e) { log.warn('directions: ' + (e && e.message || e)); } }
                 const n = navPlace();
-                navLayer = directions ? cr.image({ target: 'hud', klass: 'overlay', z: 0, x: n.x, y: n.y, w: n.w, h: n.h, iw: NW, ih: NHt, fps: 5, sampling: n.w === NW ? 'nearest' : 'bilinear' }) : 0;
+                navLayer = directions ? cr.image({ target: 'hud', klass: 'overlay', z: 0, x: n.x, y: n.y, w: n.w, h: n.h, iw: NAVW, ih: NAVH, fps: 5, sampling: n.w === NAVW ? 'nearest' : 'bilinear' }) : 0;
                 navLast = '';
             }
             timer = setInterval(tick, Math.round(1000 / fps));
@@ -334,16 +342,17 @@ function startHud(ctx) {
         };
 
         const keyOf = (f, o) => [Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts].join('|');
+            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
                 if (paused()) { first = true; lastKey = ''; return; }
                 if (navLayer && directions) {                             // the next turn, redrawn only when it changed
                     const v = directions.view(navMode()), m = v && v.show, op = { color: [255, 255, 255, 255], align: 'right' };
-                    const nk = m ? NavPic.richKey(m, op) : '';
-                    if (nk !== navLast) { navLast = nk; NavPic.drawRich(navSc, m || null, op); cr.pixels(navLayer, null, asBuffer(navCv.d)); }
+                    const nk = (m ? NavPic.richKey(m, op) : '') + '|' + navK();
+                    if (nk !== navLast) { navLast = nk; paintNav(m, op); cr.pixels(navLayer, null, asBuffer(navBig.d)); }
                 }
+                if (navLayer) { const ls = JSON.stringify(layout.nav || {}); if (ls !== navLayoutKey) { navLayoutKey = ls; cr.set(navLayer, navPlace()); } }
                 const f = frameData(), o = drawOpts(), key = keyOf(f, o);
                 if (!first && key === lastKey) return;                  // the same inputs draw the same frame
                 lastKey = key;
@@ -364,6 +373,7 @@ function startHud(ctx) {
             } catch (e) { log.warn('hud: apply: ' + (e && e.stack || e)); }
         };
         settings.onChange((key) => {
+            if (key === 'layout') { loadLayout(); navLast = ''; }
             if (shown === 'test') shown = '';                           // redraw the pattern with the new size / position
             if ((key === 'hudFps' || key === 'navDirections') && shown === 'hud') shown = '';
             first = true; lastKey = '';
@@ -399,7 +409,7 @@ function startHud(ctx) {
             } catch (e) { return 'alerts: error'; }
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        return { mode, status, frameData, drawOpts, car, diag };
+        return { mode, status, frameData, drawOpts, car, diag, layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
 }
 
 mgu.run({
@@ -416,12 +426,92 @@ mgu.run({
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
         label();
+        /* ---------- the layout editor, on the app screen's preview ----------
+         * EDIT LAYOUT shows every part framed; tap or long press one to select it, drag it to move it, ZOOM + / - to size it.
+         * (The car's touch gives one finger: no pinch.) DONE keeps it; the result is saved on the car. */
+        const PV = { x: 60, y: 170, k: 1.6 };                                   // the preview's place on the page
+        const E = { on: false, sel: null };
+        const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
+        const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
+            lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
+        const BTN = () => (E.on ? [['done', 'DONE'], ['zin', 'ZOOM +'], ['zout', 'ZOOM -'], ['rpart', 'RESET PART'], ['rall', 'RESET ALL']] : [['edit', 'EDIT LAYOUT']]).map((q, i) => ({ id: q[0], label: q[1], x: 1020, y: 330 + i * 66, w: 300, h: 54 }));
+        const btnAt = (x, y) => BTN().find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+        const drawButtons = (c, t) => {
+            BTN().forEach((b) => {
+                c.roundRect(b.x, b.y, b.w, b.h, 10, b.id === 'done' ? '#2FBF71' : '#33373D');
+                c.text(b.label, b.x + b.w / 2, b.y + 36, 26, '#FFFFFF', { align: 'center', font: 'bold', literal: true });
+            });
+            if (E.on) {
+                c.text(E.sel ? Draw.PART_NAMES[E.sel] + ' selected: drag it, ZOOM + / -' : 'Tap or long press a part to select it', 1020, 300, 20, '#FFD12E', { literal: true });
+            }
+        };
+        const frameOf = (c, pv, b, col, w) => {
+            const x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+            pv.line(x0, y0, x1, y0, w, col); pv.line(x1, y0, x1, y1, w, col); pv.line(x1, y1, x0, y1, w, col); pv.line(x0, y1, x0, y0, w, col);
+        };
+        const editOverlay = (c, pv, o) => {
+            try { NavPic.drawRich(Draw.affine(Draw.partTarget(pv, 'nav', o), 1, Draw.NAV_BOX.x, Draw.NAV_BOX.y, { noClear: true }), SAMPLE_NAV, { color: [255, 255, 255, 255], align: 'right' }); } catch (e) { /* the sample directions are only a guide */ }
+            Draw.partBoxes(o).forEach((b) => {
+                const on = b.id === E.sel;
+                frameOf(c, pv, b, on ? '#FFD12E' : 'rgba(255,255,255,0.35)', on ? 2 : 0.8);
+                if (on) pv.text(b.name, b.x + 2, Math.max(10, b.y - 3), 11, '#FFD12E', { align: 'left', font: 'bold', literal: true });
+            });
+        };
+        /** Keep part id's box inside the picture. */
+        const fit = (id) => {
+            const L = hud.layout()[id]; if (!L) return;
+            const b = Draw.baseBox(id, drawOpts()), k = L.k || 1, w = b.w * k, h = b.h * k;
+            const cx = Math.max(w / 2, Math.min(Draw.IW - w / 2, b.x + b.w / 2 + (L.dx || 0))), cy = Math.max(h / 2, Math.min(Draw.IH - h / 2, b.y + b.h / 2 + (L.dy || 0)));
+            L.dx = Math.round(cx - b.x - b.w / 2); L.dy = Math.round(cy - b.y - b.h / 2);
+        };
+        const press = (id) => {
+            const lay = hud.layout();
+            if (id === 'edit') { E.on = true; E.sel = null; return; }
+            if (id === 'done') { E.on = false; E.sel = null; hud.saveLayout(); return; }
+            if (id === 'rall') { hud.setLayout({}); E.sel = null; hud.saveLayout(); return; }
+            if (!E.sel) return;
+            if (id === 'rpart') { delete lay[E.sel]; hud.saveLayout(); return; }
+            const L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
+            L.k = Math.max(0.5, Math.min(E.sel === 'nav' ? 1.5 : 1.6, Math.round(((L.k || 1) + (id === 'zin' ? 0.05 : -0.05)) * 100) / 100));
+            fit(E.sel); hud.saveLayout();
+        };
+        let down = null;
+        const touch = (phase, x, y) => {
+            if (phase === 1) {
+                const b = btnAt(x, y);
+                down = { x, y, lx: x, ly: y, btn: b ? b.id : null, part: null, drag: false, moved: false, changed: false, timer: null };
+                if (!b && E.on) {
+                    const px = (x - PV.x) / PV.k, py = (y - PV.y) / PV.k;
+                    const hit = Draw.partBoxes(drawOpts()).filter((q) => px >= q.x && px < q.x + q.w && py >= q.y && py < q.y + q.h).sort((a, c) => a.w * a.h - c.w * c.h)[0];
+                    if (hit && hit.id === E.sel) down.drag = true;
+                    else if (hit) { down.part = hit.id; const d = down; d.timer = setTimeout(() => { if (down === d && !d.moved) { E.sel = d.part; d.drag = true; } }, 400); }
+                }
+            } else if (phase === 2 && down) {
+                if (Math.abs(x - down.x) + Math.abs(y - down.y) > 14) down.moved = true;
+                if (down.drag && E.sel) {
+                    const lay = hud.layout(), L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
+                    L.dx = (L.dx || 0) + (x - down.lx) / PV.k; L.dy = (L.dy || 0) + (y - down.ly) / PV.k;
+                    fit(E.sel); down.changed = true;
+                }
+                down.lx = x; down.ly = y;
+            } else if (phase === 3 && down) {
+                const d = down; down = null;
+                if (d.timer) clearTimeout(d.timer);
+                if (d.btn) { const b = btnAt(x, y); if (b && b.id === d.btn) press(d.btn); }
+                else if (E.on && !d.moved && !d.drag && d.part) E.sel = d.part;
+                if (d.changed) hud.saveLayout();
+            }
+        };
+        if (ctx.onTouch) ctx.onTouch(touch);
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(1600, 700).clear(t.bg);
             c.text('HT HUD Max', 40, 70, 44, t.text, { font: 'bold', literal: true });
             c.text(status(), 40, 120, 26, t.dim, { literal: true });
             c.fillRect(40, 150, IW * 1.6 + 40, IH * 1.6 + 40, '#000000');
-            Draw.drawHud(shifted(c, 60, 170, 1.6), frameData(), drawOpts());
+            const o = drawOpts(), f0 = frameData(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
+            Draw.drawHud(pv, E.on ? Object.assign({}, f0, { alerts: SAMPLE_ALERTS }) : f0, o);
+            if (E.on) editOverlay(c, pv, o);
+            drawButtons(c, t);
             const g = diag();
             c.text(g.wheels, 1020, 112, 17, t.text, { literal: true });
             if (g.rear) c.text(g.rear, 1020, 76, 20, t.text, { font: 'bold', literal: true });

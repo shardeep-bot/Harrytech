@@ -447,6 +447,8 @@ class Display {
      */
     _touch(phase, x, y) {
         const inside = (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        // an app that wants every touch on its page (onTouch(fn): fn(phase, x, y), phase 1 down, 2 move, 3 up; page px): a layout editor
+        if (this.onTouch && this.own() && !this.sheet) { try { this.onTouch(phase, x, y); } catch (e) { this.log.error('touch', e); } }
         if (this.own()) {
             const pl = this.place, sx = x * pl.scale + pl.ox, sy = y * pl.scale + pl.oy;
             const bar = sy >= pl.h - this.barH() ? this.buttons().find((b) => sx >= b.x - this.barOff - pl.x && sx < b.x - this.barOff - pl.x + b.w) : null;

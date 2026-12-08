@@ -10,7 +10,7 @@
  * Wheel speeds are compared against each other only, so their scaling does not matter; they are shown in km/h by matching
  * them to the car's own speed (learned while the four agree, else the median of the four).
  *   kind 'front': one front wheel against the other   'rear': one rear wheel against the other
- *   kind 'axle':  the front pair against the rear pair (no wheel alone is off)
+ *   kind 'axle':  the front pair against the rear pair (no wheel alone is off); left out with opts.sameAxleOnly (only the two wheels of one axle are compared)
  * Needs the car above MIN_KMH, a difference of more than TOL (and 4 km/h) held for HOLD_MS; the alert then stays for SHOW_MS.
  */
 const MIN_KMH = 15, TOL = 0.08, MIN_DIFF_KMH = 4, HOLD_MS = 200, SHOW_MS = 10000, FRESH_MS = 1000;
@@ -20,6 +20,7 @@ class WheelSlip {
     constructor(opts) {
         opts = opts || {};
         this.log = opts.log || { info() {} };
+        this.sameAxleOnly = !!opts.sameAxleOnly;
         this.raw = null; this.rawAt = 0; this.k = null; this.steerDeg = 0; this.steerAt = 0;
         this.since = 0; this.alertState = null; this.seen = 0;
     }
@@ -95,7 +96,7 @@ class WheelSlip {
         } else if (big(dRear, sRear) && sRear >= sAxle) {
             const bad = Math.abs(w.RL - F) > Math.abs(w.RR - F) ? 'RL' : 'RR';
             ev = { kind: 'rear', title: 'SLIP  REAR AXLE', bad: [bad], sub: bad + (w[bad] > F ? ' spinning +' : ' slow -') + Math.round(Math.abs(w[bad] - w[bad === 'RL' ? 'RR' : 'RL'])) };
-        } else if (big(dAxle, sAxle) && dFront / all <= tolLR && dRear / all <= tolLR) {
+        } else if (!this.sameAxleOnly && big(dAxle, sAxle) && dFront / all <= tolLR && dRear / all <= tolLR) {
             const rearFast = R > F;
             ev = { kind: 'axle', title: 'FRONT vs REAR', bad: rearFast ? ['RL', 'RR'] : ['FL', 'FR'], sub: (rearFast ? 'Rear +' : 'Front +') + Math.round(dAxle) + ' km/h' };
         }

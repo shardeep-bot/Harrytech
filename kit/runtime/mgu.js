@@ -659,6 +659,8 @@ async function runInner(impl) {
         onTab(fn) { display.onTab = fn; },
         /** onTap(fn): fn(x, y) for a tap on the page (app drawing px), where the kit runs the screen. */
         onTap(fn) { display.onTap = fn; },
+        /** onTouch(fn): fn(phase, x, y) for every touch on the page, where the kit runs the screen (phase 1 down, 2 move, 3 up; page px; one finger). */
+        onTouch(fn) { display.onTouch = fn; },
         /**
          * settingsRow({ label, value, open }): a row of the app's own at the very bottom of Settings, where the kit
          * draws them (the GPU renderer); value: text or () => text; open(): a sheet (sheet.js) shown in the settings'
