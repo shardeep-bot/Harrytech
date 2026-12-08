@@ -15,7 +15,9 @@
  */
 const { withAlpha } = require('./kit/canvas');
 
-const IW = 560, IH = 196;
+const IW = 560, IH = 280;                      // the visible HUD box (x 120..680, y 100..380 of the 800x480 scene), 2:1
+const SH = 18;                                 // the left block sits this far lower than in the old 560 x 196 picture; its bottom stays above BMW's speed (picture y 220..268, x < 232)
+const SY = 42;                                 // the slip alert, centred in the taller picture
 // bright, saturated colours: the glass takes a lot of brightness off a picture, so nothing here is a soft shade
 // colour themes (the "Colours" setting): WHITE text, CELL lit cells and ticks, RED the rev limit, AMBER the held peak,
 // HOLD the held peak, GREEN regen / warm, BLUE cold, MSTRIPE the three M stripes (M theme only)
@@ -79,7 +81,7 @@ const rpmOf = (t) => (t <= KNEE_POS ? t / KNEE_POS * KNEE_RPM : KNEE_RPM + (t - 
 function revBar(cv, d, o) {
     // a straight progress line, no numbers: a dim track, the revs filled in over it, red from the rev limit, a bright tip
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
-    const x0 = 14, x1 = 200, y = 58, h = 6, W = x1 - x0, px = (r) => x0 + W * posOf(Math.max(0, Math.min(SCALE_MAX, r)));
+    const x0 = 14, x1 = 200, y = 58 + SH, h = 6, W = x1 - x0, px = (r) => x0 + W * posOf(Math.max(0, Math.min(SCALE_MAX, r)));
     const rx = px(redline - 300);
     cv.roundRect(x0, y - h / 2, W, h, h / 2, withAlpha(RPM, 0.22));
     cv.roundRect(rx, y - h / 2, x1 - rx, h, h / 2, withAlpha(RPMRED, 0.45));
@@ -136,10 +138,10 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFro
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
 function strip(cv, d) {
     // two solid lines from the middle outward: regen (green) to the left, electric drive to the right
-    const c0 = 280, gap = 5, span = 257, y = 6, h = 5;
+    const c0 = 280, gap = 5, span = 257, y = 15, h = 9;      // 15 px in: the very top rows of the glass can be cut off
     const rg = isNum(d.evRegen) ? Math.max(0, Math.min(1, d.evRegen / 100)) : 0, dr = isNum(d.evDrive) ? Math.max(0, Math.min(1, d.evDrive / 100)) : 0;
-    cv.roundRect(c0 - gap - span, y - h / 2, span, h, h / 2, withAlpha(GREEN, 0.22));
-    cv.roundRect(c0 + gap, y - h / 2, span, h, h / 2, withAlpha(CELL, 0.22));
+    cv.roundRect(c0 - gap - span, y - h / 2, span, h, h / 2, withAlpha(GREEN, 0.35));
+    cv.roundRect(c0 + gap, y - h / 2, span, h, h / 2, withAlpha(CELL, 0.35));
     if (rg * span > 1) cv.roundRect(c0 - gap - rg * span, y - h / 2, rg * span, h, h / 2, GREEN);
     if (dr * span > 1) cv.roundRect(c0 + gap, y - h / 2, dr * span, h, h / 2, CELL);
 }
@@ -148,27 +150,27 @@ function strip(cv, d) {
 function drawSlip(cv, s) {
     const B = { align: 'left', font: 'bold', literal: true }, C = { align: 'center', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true };
     const RD = PLAIN ? WHITE : '#FF2D3C';
-    cv.text(s.title, 14, 44, 28, RD, B);
-    cv.text(s.sub, 14, 80, 20, WHITE, B);
+    cv.text(s.title, 14, 44 + SY, 28, RD, B);
+    cv.text(s.sub, 14, 80 + SY, 20, WHITE, B);
     const secs = Math.max(0, Math.ceil((s.until - Date.now()) / 1000));
-    cv.text(secs + ' s', 14, 176, 22, AMBER, B);
+    cv.text(secs + ' s', 14, 176 + SY, 22, AMBER, B);
     const rect = (x, y, w, h, col, t) => { cv.line(x, y, x + w, y, t, col); cv.line(x + w, y, x + w, y + h, t, col); cv.line(x + w, y + h, x, y + h, t, col); cv.line(x, y + h, x, y, t, col); };
-    rect(358, 18, 52, 160, WHITE, 2);                       // the car's body
-    const pos = { FL: [270, 22], FR: [418, 22], RL: [270, 108], RR: [418, 108] };
+    rect(358, 18 + SY, 52, 160, WHITE, 2);                       // the car's body
+    const pos = { FL: [270, 22 + SY], FR: [418, 22 + SY], RL: [270, 108 + SY], RR: [418, 108 + SY] };
     Object.keys(pos).forEach((k) => {
         const bad = s.bad.indexOf(k) >= 0, col = bad ? RD : WHITE, x = pos[k][0], y = pos[k][1];
         rect(x, y, 70, 66, col, bad ? 5 : 2);
         cv.text(String(s.wheels[k]), x + 35, y + 36, 32, col, C);
         cv.text(k, x + 35, y + 58, 15, col, C);
     });
-    cv.text('CAR', 550, 60, 16, WHITE, R);
-    cv.text(String(s.car), 550, 90, 28, WHITE, R);
-    cv.text('km/h', 550, 112, 15, WHITE, R);
+    cv.text('CAR', 550, 60 + SY, 16, WHITE, R);
+    cv.text(String(s.car), 550, 90 + SY, 28, WHITE, R);
+    cv.text('km/h', 550, 112 + SY, 15, WHITE, R);
 }
 
 /**
  * Alerts ahead (speed camera, speed limit, traffic, hazard): the nearest of each kind, one at a time (changing every 3 s when
- * there are more), in the free spot above the gear.
+ * there are more), in the bottom right under the directions.
  */
 function drawAlerts(cv, d) {
     const list = Array.isArray(d.alerts) ? d.alerts : [];
@@ -178,18 +180,17 @@ function drawAlerts(cv, d) {
     const shown = ['camera', 'limit', 'traffic', 'hazard'].filter((k) => near[k]).map((k) => near[k]);
     const x = shown[Math.floor(Date.now() / 3000) % shown.length];
     const dist = x.m === null ? '' : x.m >= 1000 ? (x.m / 1000).toFixed(1) + ' km' : Math.round(x.m / 10) * 10 + ' m';
-    const y = 84, O = { align: 'left', font: 'bold', literal: true };
+    const cx = 440, y = 252, O = { align: 'left', font: 'bold', literal: true };
     if (x.kind === 'limit') {                                        // the limit as a round sign
-        cv.circle(138, y, 12, RED); cv.circle(138, y, 9, '#FFFFFF');
-        cv.text(x.limit ? String(x.limit) : '!', 138, y + 5, x.limit && x.limit > 99 ? 11 : 14, '#000000', { align: 'center', font: 'bold', literal: true });
-        if (dist) cv.text(dist, 156, y + 5, 14, DIMA, O);
+        cv.circle(cx - 50, y, 21, RED); cv.circle(cx - 50, y, 16, '#FFFFFF');
+        cv.text(x.limit ? String(x.limit) : '!', cx - 50, y + 7, x.limit && x.limit > 99 ? 17 : 22, '#000000', { align: 'center', font: 'bold', literal: true });
+        if (dist) cv.text(dist, cx - 22, y + 8, 22, DIMA, O);
         return;
     }
     const word = x.kind === 'camera' ? 'CAM' : x.kind === 'traffic' ? 'JAM' : 'CAUTION', col = x.kind === 'traffic' ? RED : AMBER;
-    const tx = word + (dist ? ' ' + dist : '');
-    const w = Math.min(96, cv.textWidth(tx, 13, O) + 14);
-    cv.roundRect(170 - w / 2, y - 11, w, 22, 5, col);
-    cv.text(tx, 170, y + 5, 13, '#000000', { align: 'center', font: 'bold', literal: true });
+    const tx = word + (dist ? ' ' + dist : ''), w = Math.min(190, cv.textWidth(tx, 20, O) + 24);
+    cv.roundRect(cx - w / 2, y - 17, w, 34, 8, col);
+    cv.text(tx, cx, y + 7, 20, '#000000', { align: 'center', font: 'bold', literal: true });
 }
 const DIMA = '#B8B8B8';
 
@@ -200,7 +201,7 @@ function drawHud(cv, d, o) {
     if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
     if (show.strip !== false) strip(cv, d);
     // the status row: a dot for the warm-up state, the hybrid battery with its charge, 12 V (dimmed), the route on the right
-    const T = 31, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true }, DIM = withAlpha(WHITE, 0.62);
+    const T = 42, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true }, DIM = withAlpha(WHITE, 0.62);
     if (show.warm !== false && d.warm) {
         cv.circle(19, T - 5, 4.5, PLAIN ? WHITE : d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE);
         cv.text(d.warm, 30, T, 13, WHITE, B);
@@ -228,7 +229,7 @@ function drawHud(cv, d, o) {
     drawAlerts(cv, d);
     // the revs as a line on top, then the gear and the two dials (torque, power) under it; the right side is kept for the rich navigation
     if (show.rpm !== false) revBar(cv, d, o);
-    const ds = Math.max(0.7, Math.min(1, o.dialScale || 1)), dcy = 73 + 46 * ds;
+    const ds = Math.max(0.7, Math.min(1.1, o.dialScale || 1)), dcy = 73 + SH + 46 * ds;
     if (show.torque !== false) dial(cv, 75, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds);
     if (show.power !== false) dial(cv, 265, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds);
     // between the two dials: the gear, the M stripes, then only dots for what drives the car (red = the engine, green = the electric
@@ -248,9 +249,9 @@ function drawHud(cv, d, o) {
     }
     if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     // the three M stripes, between the gear and what drives the car
-    if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[138 + i * 22, dcy + 19], [138 + i * 22 + 20, dcy + 19], [138 + i * 22 + 20, dcy + 24], [138 + i * 22, dcy + 24]], c));
+    if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[141 + i * 20, dcy + 19], [141 + i * 20 + 18, dcy + 19], [141 + i * 20 + 18, dcy + 24], [141 + i * 20, dcy + 24]], c));
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
-    if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 120, 186, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
+    if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 244, 262, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
 }
 
 /** The scene's test pattern (800x480): border, rulers every 40 px, frames at 40/80/120, BMW's own speed zone. */
@@ -272,7 +273,7 @@ function drawTestPattern(cv) {
     });
     cv.strokeRoundRect(116, 320, 236, 48, 4, 1.5, withAlpha(C, 0.9));
     cv.text('BMW speed (G21)', 122, 340, 12, C, { align: 'left', font: 'bold', literal: true });
-    cv.text('Find the lines you can see whole, then set Size and Position', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'bold', literal: true });
+    cv.text('Find the lines you can see whole, then set Zoom and Move', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'bold', literal: true });
 }
 
 module.exports = { THEMES, IW, IH, SCENE, drawHud, drawTestPattern, gearText };

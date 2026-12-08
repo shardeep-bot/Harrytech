@@ -29,7 +29,7 @@ let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
 
 const SCENE = Draw.SCENE, IW = Draw.IW, IH = Draw.IH;
-const BASE_Y = 110;                       // the picture's top at Position 0 (bottom 306: clear of BMW's speed at y 320)
+const BASE_Y = 100;                       // the picture's top at Position 0 (bottom 306: clear of BMW's speed at y 320)
 const TRANSPARENT = [0, 0, 0, 0];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const asBuffer = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.length);
@@ -244,29 +244,31 @@ function startHud(ctx) {
         const on = (k) => settings.get(k) !== false;
         const drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic',
-            dialScale: (Number(settings.get('dialSize')) || 90) / 100,
+            dialScale: (Number(settings.get('dialSize')) || 110) / 100,
             show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
         /** Where the picture shows in the HUD's 800x480 scene. */
         const placeOf = () => {
-            const k = clamp(num('hudSize', 142), 40, 160) / 100;
+            // Zoom, Move left / right and Move up / down: steps, as in BMW's own HUD settings (zoom 5 % a step, a move 6 px a step)
+            const k = clamp(1 + clamp(num('hudZoom', 0), -8, 8) * 0.05, 0.6, 1.4);
             const w = Math.round(IW * k), h = Math.round(IH * k);
-            return { x: clamp(Math.round((SCENE.w - w) / 2 + clamp(num('hudX', 0), -300, 300)), 0, SCENE.w - w),
-                y: clamp(BASE_Y + clamp(num('hudY', -85), -150, 250), 0, SCENE.h - h), w, h };
+            return { x: clamp(Math.round((SCENE.w - w) / 2 + clamp(num('hudMoveX', 0), -30, 30) * 6), 0, SCENE.w - w),
+                y: clamp(BASE_Y + Math.round((IH - h) / 2) + clamp(num('hudMoveY', 0), -30, 30) * 6, 0, SCENE.h - h), w, h };
         };
 
         /* ---------- the HUD layer ---------- */
         const claim = new HudClaim('ht_hud_max', log);
         /* directions: the next turn in a small layer of its own under the picture, bottom right (as HT HUD Widgets does) */
         let directions = null, navLayer = 0, navLast = '';
-        const navCv = new Canvas(NavPic.RW, NavPic.RH);
+        const NK = 1.15, NW = Math.round(NavPic.RW * NK), NHt = Math.round(NavPic.RH * NK);
+        const navSc = new ScaledCanvas(NavPic.RW, NavPic.RH, NK), navCv = navSc.canvas;   // the directions drawn at their real size: sharp
         const navMode = () => { const m = settings.get('navDirections'); return m === 'off' || m === 'near' ? m : 'route'; };
         const navPlace = () => {
-            // the rich directions panel fills the free right side of the picture, under the status row
-            const r = placeOf(), k = r.w / IW, w = Math.round(NavPic.RW * k), h = Math.round(NavPic.RH * k);
-            return { x: r.x + r.w - w - Math.round(4 * k), y: clamp(r.y + Math.round(44 * k), 0, SCENE.h - h), w, h };
+            // the rich directions panel fills the right side of the picture, under the status row
+            const r = placeOf(), k = r.w / IW, w = Math.round(NW * k), h = Math.round(NHt * k);
+            return { x: r.x + r.w - w - Math.round(4 * k), y: clamp(r.y + Math.round((44 + 18) * k), 0, SCENE.h - h), w, h };
         };
         let cr = null, layer = 0, shown = '', target = null, first = true, lastKey = '', timer = null;
         const cv = new Canvas(IW, IH);
@@ -324,7 +326,7 @@ function startHud(ctx) {
             if (navMode() !== 'off') {
                 if (!directions) { try { directions = Nav.start(ctx, log, { wanted: () => mode() === 'on' && navMode() !== 'off' }); } catch (e) { log.warn('directions: ' + (e && e.message || e)); } }
                 const n = navPlace();
-                navLayer = directions ? cr.image({ target: 'hud', klass: 'overlay', z: 0, x: n.x, y: n.y, w: n.w, h: n.h, iw: NavPic.RW, ih: NavPic.RH, fps: 5, sampling: n.w === NavPic.RW ? 'nearest' : 'bilinear' }) : 0;
+                navLayer = directions ? cr.image({ target: 'hud', klass: 'overlay', z: 0, x: n.x, y: n.y, w: n.w, h: n.h, iw: NW, ih: NHt, fps: 5, sampling: n.w === NW ? 'nearest' : 'bilinear' }) : 0;
                 navLast = '';
             }
             timer = setInterval(tick, Math.round(1000 / fps));
@@ -340,7 +342,7 @@ function startHud(ctx) {
                 if (navLayer && directions) {                             // the next turn, redrawn only when it changed
                     const v = directions.view(navMode()), m = v && v.show, op = { color: [255, 255, 255, 255], align: 'right' };
                     const nk = m ? NavPic.richKey(m, op) : '';
-                    if (nk !== navLast) { navLast = nk; NavPic.drawRich(navCv, m || null, op); cr.pixels(navLayer, null, asBuffer(navCv.d)); }
+                    if (nk !== navLast) { navLast = nk; NavPic.drawRich(navSc, m || null, op); cr.pixels(navLayer, null, asBuffer(navCv.d)); }
                 }
                 const f = frameData(), o = drawOpts(), key = keyOf(f, o);
                 if (!first && key === lastKey) return;                  // the same inputs draw the same frame
@@ -376,7 +378,7 @@ function startHud(ctx) {
             if (!ClusterRender) return 'HUD: cluster_render_client.js missing';
             if (!cr || !cr.ready) return 'HUD: cluster-render not running · install Cluster renderer from the MGU Store';
             if (target && target.disabled) return 'HUD: off after display errors (as root: cluster-render guard-reset)';
-            if (m === 'test') return 'HUD: test pattern up. Set Size and Position, then switch to On';
+            if (m === 'test') return 'HUD: test pattern up. Set Zoom and Move, then switch to On';
             if (paused()) return 'HUD: giving way to BMW';
             return 'HUD: on';
         };
@@ -415,7 +417,7 @@ mgu.run({
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
         label();
         ctx.loop('MAIN', 5, async () => {
-            const t = ctx.theme(), c = ctx.canvas(1600, 520).clear(t.bg);
+            const t = ctx.theme(), c = ctx.canvas(1600, 700).clear(t.bg);
             c.text('HT HUD Max', 40, 70, 44, t.text, { font: 'bold', literal: true });
             c.text(status(), 40, 120, 26, t.dim, { literal: true });
             c.fillRect(40, 150, IW * 1.6 + 40, IH * 1.6 + 40, '#000000');
@@ -428,7 +430,7 @@ mgu.run({
             c.text(g.rpmLine, 1020, 220, 17, t.text, { literal: true });
             c.text(g.alerts, 1020, 256, 17, t.text, { literal: true });
             const d = car.data();
-            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 510, 22, t.dim, { literal: true });
+            c.text((d.demo ? 'Demo data' : 'Live car data'), 40, 690, 22, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
         });
     },
