@@ -251,10 +251,10 @@ function startHud(ctx) {
         });
         /** Where the picture shows in the HUD's 800x480 scene. */
         const placeOf = () => {
-            const k = clamp(num('hudSize', 100), 40, 160) / 100;
+            const k = clamp(num('hudSize', 142), 40, 160) / 100;
             const w = Math.round(IW * k), h = Math.round(IH * k);
             return { x: clamp(Math.round((SCENE.w - w) / 2 + clamp(num('hudX', 0), -300, 300)), 0, SCENE.w - w),
-                y: clamp(BASE_Y + clamp(num('hudY', 0), -150, 250), 0, SCENE.h - h), w, h };
+                y: clamp(BASE_Y + clamp(num('hudY', -85), -150, 250), 0, SCENE.h - h), w, h };
         };
 
         /* ---------- the HUD layer ---------- */
