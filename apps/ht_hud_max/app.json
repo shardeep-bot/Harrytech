@@ -2,7 +2,7 @@
   "id": "ht_hud_max",
   "title": "HT HUD Max",
   "description": "Head-up display, the full version: rev line with its number, torque and power dials, the gear with the drive source and rear angle between them, a status row with the car's own arrival time, and rich directions on the right (turn, distance, next turn, street or junction name, lanes with BUS / HOV / TOLL marks). Use it instead of HT HUD Pro.",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "vendor": "custom",
   "loggingId": "OAH8",
   "autostart": true,
@@ -311,12 +311,6 @@
           "Max 3 (Max 2 plus extra parts, switched off until you turn them on)"
         ]
       ]
-    },
-    {
-      "key": "hideRevSport",
-      "label": "Hide the rev line in Sport, Sport plus and Sport individual",
-      "type": "bool",
-      "default": true
     },
     {
       "key": "redline",

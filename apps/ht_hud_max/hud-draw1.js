@@ -293,8 +293,8 @@ function drawHud(cv, d, o) {
     useTheme(o.theme);
     const show = o.show || {};
     if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
-    // a part set to "hide in Sport" (Configurator) is left out while the car is in Sport / Sport plus / Sport individual
-    const P = (id, fn) => { if (d.sportMode && o.layout && o.layout[id] && o.layout[id].sport) return; tint(o, id, () => fn(partTarget(cv, id, o))); };
+    // a part shows only in the modes picked for it in the Configurator (SPORT / ELECTRIC / OTHER; d.mode is the car's now, none in the preview)
+    const P = (id, fn) => { const L = o.layout && o.layout[id]; if (d.mode && L && Array.isArray(L.modes) && L.modes.indexOf(d.mode) < 0) return; tint(o, id, () => fn(partTarget(cv, id, o))); };
     P('strip', (cv) => { if (show.strip !== false) strip(cv, d); });
     // the status row: a dot for the warm-up state, the hybrid battery with its charge, 12 V (dimmed); the route on the right
     const T = 42, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true }, DIM = DAY ? WHITE : withAlpha(WHITE, 0.62);
@@ -330,7 +330,7 @@ function drawHud(cv, d, o) {
     });
     P('alerts', (cv) => drawAlerts(cv, d));
     // the revs as a line on top, then the gear and the two dials (torque, power) under it; the right side is kept for the rich navigation
-    P('rev', (cv) => { if (show.rpm !== false && !d.sport) revBar(cv, d, o); });
+    P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
     P('torque', (cv) => { if (show.torque !== false) dial(cv, 75 + XO, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds); });
     P('power', (cv) => { if (show.power !== false) dial(cv, 265 + XO, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });

@@ -90,6 +90,9 @@ function startHud(ctx) {
                     // any Sport the car names (SPORT, SPORT_DYNAMIC, SPORT_EXPERT, SPORT_INDIVIDUAL ...) or numbers it 1 to 3 (Sport, Sport plus, Sport individual)
                     const r = v && typeof v === 'object' ? v.actualValueModeDrivingExperience : v, n = Number(r);
                     live.sport = (typeof r === 'string' && /SPORT/i.test(r)) || (isFinite(n) && n >= 1 && n <= 3);
+                    // the ELECTRIC button (X5 45e: SPORT / HYBRID / ELECTRIC / ADAPTIVE): its name as the car may send it (ELECTRIC, EDRIVE, ECO ...) or Eco pro's 7 to 9.
+                    // Not seen on the car yet: the Configurator's top line shows what the car sends, so the names can be checked
+                    live.elec = !live.sport && ((typeof r === 'string' && /ELEC|EDRIVE|E_DRIVE|ECO/i.test(r)) || (isFinite(n) && n >= 7 && n <= 9));
                     live.sportAt = Date.now(); live.modeRaw = r;
                     if ((live.modeLogged || 0) < 8) { live.modeLogged = (live.modeLogged || 0) + 1; log.info('driving mode: ' + JSON.stringify(v) + ' -> sport ' + live.sport); }
                 },
@@ -216,7 +219,6 @@ function startHud(ctx) {
             { const ra = rear && !d.demo && settings.get('showRearSteer') !== false ? rear.angle() : null; out.rearDeg = ra && ra.valid === 1 ? ra.deg : null; }
             out.sportMode = live.sport === true;
             out.modeRaw = live.modeRaw === undefined ? null : live.modeRaw;
-            out.sport = settings.get('hideRevSport') !== false && out.sportMode;
             out.trip = { cons1: trip.cons1 || null, cons2: trip.cons2 || null, speed1: trip.speed1 || null, time: trip.time || null, dist: isN(trip.dist) ? trip.dist : null,
                 tank: isN(trip.tank) ? trip.tank : null, range: isN(trip.range) ? trip.range : null, coolant: isN(d.coolant) ? d.coolant : null, oil: isN(d.oil) ? d.oil : null };
             out.slip = slip && !d.demo && settings.get('showSlip') === true ? slip.update(d.speed, now) : null;
@@ -285,6 +287,8 @@ function startHud(ctx) {
             // what drives the car: with the engine off the car runs electric, also standing still (the HUD only shows while the car is on);
             // before 0.6.3 a car standing in electric mode showed nothing (neither motor was pulling)
             out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (isN(d.rpm) || elecOn || isN(d.speed) ? 'ELECTRIC' : '');
+            // the mode each part can be shown in (Configurator: SPORT / ELECTRIC / OTHER)
+            out.mode = out.sportMode ? 'sport' : live.elec === true ? 'ev' : 'other';      // the driving-mode button: SPORT, ELECTRIC, the rest (HYBRID, ADAPTIVE ...)
             if (d.demo) {                                // the demo drive: steady made-up extras
                 const ph = (now % 8000) / 8000;
                 out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.warmLate = []; out.program = 'S';
@@ -304,10 +308,11 @@ function startHud(ctx) {
             } catch (e) { layouts = {}; }
             const k = lookNow();
             layout = layouts[k] && typeof layouts[k] === 'object' ? layouts[k] : (layouts[k] = {});
+            Object.keys(layout).forEach((id) => { const L = layout[id]; if (L && L.sport) { L.modes = ['ev', 'other']; delete L.sport; } });
         };
         loadLayout();
         const saveLayout = () => {
-            Object.keys(layout).forEach((id) => { const L = layout[id]; if (!L || (!L.dx && !L.dy && !L.col && !L.sport && (!L.k || L.k === 1))) delete layout[id]; });
+            Object.keys(layout).forEach((id) => { const L = layout[id]; if (!L || (!L.dx && !L.dy && !L.col && !L.modes && (!L.k || L.k === 1))) delete layout[id]; });
             layouts[lookNow()] = layout;
             settings.set('layout', JSON.stringify(layouts));
         };
@@ -418,7 +423,7 @@ function startHud(ctx) {
             log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
         };
 
-        const keyOf = (f, o) => [f.sport ? 1 : 0, f.sportMode ? 1 : 0, f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+        const keyOf = (f, o) => [f.mode, f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
@@ -426,7 +431,7 @@ function startHud(ctx) {
                 if (paused()) { first = true; lastKey = ''; return; }
                 if (navLayer && directions) {                             // the next turn, redrawn only when it changed
                     const v = directions.view(navMode()), m = v && v.show, op = { color: [255, 255, 255, 255], align: 'right' };
-                    const sportOff = layout.nav && layout.nav.sport && frameData().sportMode, mm = sportOff ? null : m;
+                    const nm = layout.nav && layout.nav.modes, off = nm && nm.indexOf(frameData().mode) < 0, mm = off ? null : m;
                     const nk = (mm ? NavPic.richKey(mm, op) : '') + '|' + navK();
                     if (nk !== navLast) { navLast = nk; paintNav(mm, op); cr.pixels(navLayer, null, asBuffer(navBig.d)); }
                 }
@@ -533,8 +538,10 @@ mgu.run({
             if (on && r && partOn(r)) { (PART_SETTING[r] || []).forEach((k) => settings.set(k, false)); say(Draw.PART_NAMES[id] + ' replaces ' + Draw.PART_NAMES[r] + ': switched that off'); }
         };
         /* saved layouts: three slots per look, each keeps the parts' places, zoom, colours and which parts are on (hidden setting "saved") */
-        const HAS_REV_SPORT = settings.get('hideRevSport') !== undefined;           // HT HUD Max: the rev line's own Sport setting (on by default since 0.6.0)
-        const hiddenInSport = (id) => (id === 'rev' && HAS_REV_SPORT ? settings.get('hideRevSport') !== false : !!(hud.layout()[id] && hud.layout()[id].sport));
+        // the modes a part is shown in: all three unless the layout lists some
+        const MODES = [['sport', 'SPORT'], ['ev', 'ELECTRIC'], ['other', 'OTHER']];
+        const modesOf = (id) => { const L = hud.layout()[id]; return L && Array.isArray(L.modes) ? L.modes : MODES.map((m) => m[0]); };
+        const modesText = (id) => { const m = modesOf(id); return m.length === 3 ? 'every mode' : MODES.filter((q) => m.indexOf(q[0]) >= 0).map((q) => q[1].charAt(0) + q[1].slice(1).toLowerCase()).join(' + ') + ' only'; };
         const SLOTS = [1, 2, 3];
         const lookKey = () => Draw.lookOf({ look: settings.get('look') });
         const readSaved = () => { try { const v = JSON.parse(settings.get('saved') || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
@@ -544,7 +551,7 @@ mgu.run({
         const say = (t) => { note = t; noteAt = Date.now(); };
         const saveSlot = (n) => {
             const all = readSaved(), k = lookKey(), flags = {};
-            flagKeys().concat(['hideRevSport', 'theme', 'dialSize', 'hudZoom', 'hudMoveX', 'hudMoveY']).forEach((f) => { const v = settings.get(f); if (v !== undefined) flags[f] = v; });
+            flagKeys().concat(['theme', 'dialSize', 'hudZoom', 'hudMoveX', 'hudMoveY']).forEach((f) => { const v = settings.get(f); if (v !== undefined) flags[f] = v; });
             const at = new Date(), hm = ('0' + at.getHours()).slice(-2) + ':' + ('0' + at.getMinutes()).slice(-2);
             all[k] = all[k] || {}; all[k][n] = { lay: JSON.parse(JSON.stringify(hud.layout())), flags, at: hm };
             settings.set('saved', JSON.stringify(all)); say('Saved as layout ' + n + ' (' + hm + ')');
@@ -585,11 +592,12 @@ mgu.run({
                 b.push({ id: 'sw:' + id, part: id, x: 1480, y, w: 96, h: ROW_H, kind: 'switch', on: partOn(id) });
             });
             const ok = !!E.sel && partOn(E.sel);
-            const sp = !!E.sel && hiddenInSport(E.sel);
-            b.push({ id: 'zout', label: 'ZOOM -', x: 740, y: 334, w: 200, h: 50, kind: 'act', dim: !ok });
-            b.push({ id: 'zin', label: 'ZOOM +', x: 948, y: 334, w: 200, h: 50, kind: 'act', dim: !ok });
-            b.push({ id: 'rpart', label: 'RESET PART', x: 1156, y: 334, w: 206, h: 50, kind: 'act', dim: !ok });
-            b.push({ id: 'sport', label: sp ? 'HIDDEN IN SPORT' : 'SHOWN IN SPORT', x: 1370, y: 334, w: 206, h: 50, kind: sp ? 'warn' : 'act', dim: !E.sel });
+            b.push({ id: 'zout', label: 'ZOOM -', x: 740, y: 334, w: 148, h: 50, kind: 'act', dim: !ok });
+            b.push({ id: 'zin', label: 'ZOOM +', x: 894, y: 334, w: 148, h: 50, kind: 'act', dim: !ok });
+            b.push({ id: 'rpart', label: 'RESET', x: 1048, y: 334, w: 148, h: 50, kind: 'act', dim: !ok });
+            // shown in: SPORT / ELECTRIC / OTHER, one or more
+            const ms = E.sel ? modesOf(E.sel) : [];
+            MODES.forEach((m, i) => b.push({ id: 'mode:' + m[0], label: m[1], x: 1208 + i * 124, y: 334, w: 118, h: 50, kind: 'mode', on: ms.indexOf(m[0]) >= 0, dim: !E.sel }));
             COLOURS.forEach((q, i) => b.push({ id: 'col:' + (q[1] || 'auto'), label: q[0], col: q[1], x: 740 + (i ? 84 + (i - 1) * 62 : 0), y: 396, w: i ? 54 : 76, h: 48, kind: 'colour', dim: !ok }));
             const armed = Date.now() - E.resetAt < 3000;
             b.push({ id: 'rall', label: armed ? 'TAP AGAIN' : 'RESET ALL', x: 1370, y: 396, w: 206, h: 48, kind: armed ? 'danger' : 'quiet' });
@@ -605,10 +613,11 @@ mgu.run({
                 else if (q.kind === 'save' || q.kind === 'quiet') { c.strokeRoundRect(q.x, q.y, q.w, q.h, 10, 2, '#4A505A'); tx(q.label, 19, '#C9CED6'); }
                 else if (q.kind === 'load') { c.strokeRoundRect(q.x, q.y, q.w, q.h, 10, 2, q.dim ? '#2E3238' : '#4A505A'); tx(q.dim ? q.label + ' -' : q.label, 19, q.dim ? '#4E535B' : '#C9CED6'); }
                 else if (q.kind === 'act') { rrect(c, q.x, q.y, q.w, q.h, 10, q.dim ? '#25282D' : '#2F6BFF'); tx(q.label, q.w < 190 || q.label.length > 10 ? 18 : 22, q.dim ? '#555A62' : '#FFFFFF'); }
+                else if (q.kind === 'mode') { if (q.dim) { rrect(c, q.x, q.y, q.w, q.h, 10, '#25282D'); tx(q.label, 16, '#555A62'); } else if (q.on) { rrect(c, q.x, q.y, q.w, q.h, 10, '#1E8E55'); tx(q.label, 16, '#FFFFFF'); } else { c.strokeRoundRect(q.x, q.y, q.w, q.h, 10, 2, '#4A505A'); tx(q.label, 16, '#8A9099'); } }
                 else if (q.kind === 'warn') { rrect(c, q.x, q.y, q.w, q.h, 10, '#C77A12'); tx(q.label, 18, '#FFFFFF'); }
                 else if (q.kind === 'danger') { rrect(c, q.x, q.y, q.w, q.h, 10, '#B3261E'); tx(q.label, 17, '#FFFFFF'); }
                 else if (q.kind === 'tab') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#E8EBEF' : '#2A2E35'); tx(q.label, 17, q.on ? '#14171B' : '#AEB4BD'); }
-                else if (q.kind === 'row') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#3A3320' : '#23272D'); if (q.on) c.fillRect(q.x, q.y + 6, 4, q.h - 12, '#FFD12E'); tx(q.label, 20, q.on ? '#FFD12E' : partOn(q.part) ? '#FFFFFF' : '#8A9099', 'left'); if (hiddenInSport(q.part)) { rrect(c, q.x + q.w - 136, q.y + 11, 124, q.h - 22, 6, '#5A3A08'); c.text('HIDE IN SPORT', q.x + q.w - 74, q.y + q.h / 2 + 5, 13, '#FFC266', { align: 'center', font: 'bold', literal: true }); } }
+                else if (q.kind === 'row') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#3A3320' : '#23272D'); if (q.on) c.fillRect(q.x, q.y + 6, 4, q.h - 12, '#FFD12E'); tx(q.label, 20, q.on ? '#FFD12E' : partOn(q.part) ? '#FFFFFF' : '#8A9099', 'left'); if (modesOf(q.part).length < 3) { const tt = MODES.filter((m) => modesOf(q.part).indexOf(m[0]) >= 0).map((m) => m[1]).join(' + '); const tw = Math.min(260, c.textWidth(tt, 13, { font: 'bold', literal: true }) + 20); rrect(c, q.x + q.w - tw - 12, q.y + 11, tw, q.h - 22, 6, '#1B3D2A'); c.text(tt, q.x + q.w - 12 - tw / 2, q.y + q.h / 2 + 5, 13, '#7FE0A8', { align: 'center', font: 'bold', literal: true }); } }
                 else if (q.kind === 'switch') { rrect(c, q.x + 6, q.y + 8, q.w - 12, q.h - 16, (q.h - 16) / 2, q.on ? '#1E8E55' : '#3A3F47'); c.circle(q.on ? q.x + q.w - 24 : q.x + 24, q.y + q.h / 2, 14, '#FFFFFF'); }
                 else if (q.kind === 'btn') { rrect(c, q.x, q.y, q.w, q.h, 10, '#33373D'); tx(q.label, q.small ? 15 : 21, q.dim ? '#6B7079' : '#FFFFFF'); }
                 else if (q.kind === 'colour') {
@@ -635,8 +644,14 @@ mgu.run({
             }
             if (!E.sel) { say('Select a component first'); return; }
             if (id === 'rpart') { delete lay[E.sel]; hud.saveLayout(); return; }
-            if (id === 'sport' && E.sel === 'rev' && HAS_REV_SPORT) { const v = !hiddenInSport('rev'); settings.set('hideRevSport', v); say('Rev line' + (v ? ' is hidden while the car is in Sport' : ' shows in Sport too')); return; }
-            if (id === 'sport') { const L0 = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 }); L0.sport = !L0.sport; if (!L0.sport) delete L0.sport; hud.saveLayout(); say(Draw.PART_NAMES[E.sel] + (L0.sport ? ' is hidden while the car is in Sport' : ' shows in Sport too')); return; }
+            if (id.indexOf('mode:') === 0) {                                    // one or more modes; the last one can't be switched off (switch the part off instead)
+                const m = id.slice(5), cur = modesOf(E.sel).slice(), i = cur.indexOf(m);
+                if (i >= 0 && cur.length === 1) { say('A part needs at least one mode: switch it off to hide it always'); return; }
+                if (i >= 0) cur.splice(i, 1); else cur.push(m);
+                const L0 = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
+                if (cur.length === 3) delete L0.modes; else L0.modes = MODES.map((q) => q[0]).filter((q) => cur.indexOf(q) >= 0);
+                hud.saveLayout(); say(Draw.PART_NAMES[E.sel] + ': shown in ' + modesText(E.sel)); return;
+            }
             const L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
             if (id.indexOf('col:') === 0) { const v = id.slice(4); if (v === 'auto') delete L.col; else L.col = v; hud.saveLayout(); return; }
             L.k = Math.max(0.5, Math.min(E.sel === 'nav' ? 1.5 : 2, Math.round(((L.k || 1) + (id === 'zin' ? 0.05 : -0.05)) * 100) / 100));
@@ -686,7 +701,7 @@ mgu.run({
             const m = Object.assign({}, SAMPLE);
             Object.keys(f0).forEach((k) => { if (f0[k] !== null && f0[k] !== undefined) m[k] = f0[k]; });
             m.trip = Object.assign({}, SAMPLE_TRIP); Object.keys(f0.trip || {}).forEach((k) => { if (f0.trip[k] !== null && f0.trip[k] !== undefined) m.trip[k] = f0.trip[k]; });
-            m.alerts = Math.floor(Date.now() / 4000) % 2 ? SAMPLE_ALERTS : [];          // the sample alert comes and goes, so the ETA card under it shows too m.slip = null; m.misfire = null; m.sportMode = false;                     // the preview shows every part, also those hidden in Sport
+            m.alerts = Math.floor(Date.now() / 4000) % 2 ? SAMPLE_ALERTS : [];          // the sample alert comes and goes, so the ETA card under it shows too m.slip = null; m.misfire = null; m.sportMode = false; m.mode = null;      // the preview shows every part, whatever its modes
             return m;
         };
         const paintPicture = (c, pv, o, f0) => {
@@ -712,7 +727,7 @@ mgu.run({
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
             c.text('CONFIGURATOR', 40, 76, 30, t.text, { font: 'bold', literal: true });
-            { const fd = frameData(); c.text(status() + '  -  driving mode: ' + (fd.modeRaw === null ? 'not reported yet' : String(fd.modeRaw)) + (fd.sportMode ? ' (SPORT: hiding parts)' : ''), 40, 98, 14, fd.sportMode ? '#FFC266' : t.dim, { literal: true }); }
+            { const fd = frameData(); c.text(status() + '  -  driving mode: ' + (fd.modeRaw === null ? 'not reported' : String(fd.modeRaw)) + '  -  now: ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode], 40, 98, 14, t.dim, { literal: true }); }
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
             c.fillRect(726, 44, 2, 464, '#2A2E35');
@@ -724,7 +739,7 @@ mgu.run({
                     c.text((E.top + 1) + '-' + Math.min(n, E.top + ROWS) + ' of ' + n + ' - swipe the list', 1576, 324, 14, t.dim, { align: 'right', literal: true });
                 }
                 const sel = E.sel;
-                c.text(sel ? (partOn(sel) ? Draw.PART_NAMES[sel] + ': drag it in the picture' : Draw.PART_NAMES[sel] + ' is off - switch it on to place it') : 'Tap a component to edit it', 740, 324, 17, '#FFD12E', { font: 'bold', literal: true });
+                c.text(sel ? (partOn(sel) ? Draw.PART_NAMES[sel] + ': shown in ' + modesText(sel) + ' - drag it in the picture' : Draw.PART_NAMES[sel] + ' is off - switch it on to place it') : 'Tap a component to edit it', 740, 324, 17, '#FFD12E', { font: 'bold', literal: true });
             }
             if (!listIds().length) c.text('No parts in this group', 740, 126, 20, t.dim, { literal: true });
             drawUI(c, t);

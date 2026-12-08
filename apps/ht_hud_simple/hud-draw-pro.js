@@ -279,8 +279,8 @@ function drawHud(cv, d, o) {
     useTheme(o.theme);
     const show = o.show || {};
     if (show.slip !== false && d.slip) { drawSlip(cv, d.slip); return; }
-    // a part set to "hide in Sport" (Configurator) is left out while the car is in Sport / Sport plus / Sport individual
-    const P = (id, fn) => { if (d.sportMode && o.layout && o.layout[id] && o.layout[id].sport) return; tint(o, id, () => fn(partTarget(cv, id, o))); };
+    // a part shows only in the modes picked for it in the Configurator (SPORT / ELECTRIC / OTHER; d.mode is the car's now, none in the preview)
+    const P = (id, fn) => { const L = o.layout && o.layout[id]; if (d.mode && L && Array.isArray(L.modes) && L.modes.indexOf(d.mode) < 0) return; tint(o, id, () => fn(partTarget(cv, id, o))); };
     const T = 31 + OY, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true };
     P('strip', (cv) => { if (show.strip !== false) strip(cv, d); });
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
