@@ -1,8 +1,8 @@
 {
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
-  "description": "Head-up display: thin angled rev bar, torque and power dials (each held at its peak for 5 s), regen / drive strip, gear with S / D, E for the engine / electric drive, warm-up, hybrid battery, 12 V, turn-by-turn directions and a misfire alert",
-  "version": "0.9.18",
+  "description": "Head-up display: the 0.9.16 look (angled rev bar, torque and power dials, cell strip, gear, E red / E green for engine / electric) plus an ETA card with route progress, sign-style directions with coloured road numbers, alerts, torque / power as text, twin RPM + torque meters (arc or bars), and a Configurator on the app screen to move, zoom and colour every part.",
+  "version": "0.10.0",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -22,7 +22,8 @@
       "statusCarSpeed2": "rs"
     },
     "de.bmw.infotainment.drivingexcitement.FES": {
-      "statusActualValueTorque2": "rs"
+      "statusActualValueTorque2": "rs",
+      "statusFESVehicleDynamicSwitchHMI": "rs"
     },
     "de.bmw.infrastructure.VehicleInformation": {
       "statusGearboxDrive": "rs",
@@ -89,6 +90,12 @@
     "de.bmw.chassis.SteeringAngle": {
       "_optional": "the steering wheel angle, to allow for bends in the slip alert",
       "ActualSteeringAngleDriver": "rs"
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "_optional": "the car's on-board computer: average consumption and speed, trip time and distance, fuel in the tank and range (Max 3's trip parts)",
+      "statusRangeTankStatus": "rs",
+      "statusBordcomputerAverage": "rs",
+      "statusBordcomputerTravelData": "rs"
     }
   },
   "screens": [
@@ -113,7 +120,7 @@
       "key": "hud",
       "label": "HUD",
       "type": "choice",
-      "default": "test",
+      "default": "off",
       "options": [
         [
           "off",
@@ -130,58 +137,127 @@
       ]
     },
     {
-      "key": "hudSize",
-      "label": "Size",
+      "key": "hudZoom",
+      "label": "Zoom (steps, 0 = the visible HUD box)",
       "type": "number",
-      "unit": "%",
-      "default": 100,
+      "unit": "",
+      "default": 0,
       "steps": [
-        75,
-        80,
-        85,
-        90,
-        95,
-        100
+        -8,
+        -6,
+        -5,
+        -4,
+        -3,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        8
       ]
     },
     {
-      "key": "hudX",
-      "label": "Position left / right",
+      "key": "hudMoveX",
+      "label": "Move left / right (steps)",
       "type": "number",
-      "unit": "px",
+      "unit": "",
       "default": 0,
       "steps": [
-        -25,
         -20,
+        -19,
+        -18,
+        -17,
+        -16,
         -15,
+        -14,
+        -13,
+        -12,
+        -11,
         -10,
+        -9,
+        -8,
+        -7,
+        -6,
         -5,
+        -4,
+        -3,
+        -2,
+        -1,
         0,
+        1,
+        2,
+        3,
+        4,
         5,
+        6,
+        7,
+        8,
+        9,
         10,
+        11,
+        12,
+        13,
+        14,
         15,
-        20,
-        25
+        16,
+        17,
+        18,
+        19,
+        20
       ]
     },
     {
-      "key": "hudY",
-      "label": "Position up / down",
+      "key": "hudMoveY",
+      "label": "Move up / down (steps)",
       "type": "number",
-      "unit": "px",
+      "unit": "",
       "default": 0,
       "steps": [
-        -25,
         -20,
+        -19,
+        -18,
+        -17,
+        -16,
         -15,
+        -14,
+        -13,
+        -12,
+        -11,
         -10,
+        -9,
+        -8,
+        -7,
+        -6,
         -5,
+        -4,
+        -3,
+        -2,
+        -1,
         0,
+        1,
+        2,
+        3,
+        4,
         5,
+        6,
+        7,
+        8,
+        9,
         10,
+        11,
+        12,
+        13,
+        14,
         15,
-        20,
-        25
+        16,
+        17,
+        18,
+        19,
+        20
       ]
     },
     {
@@ -190,6 +266,10 @@
       "type": "choice",
       "default": "classic",
       "options": [
+        [
+          "day",
+          "Day (white, red and green only)"
+        ],
         [
           "classic",
           "Classic (cream and green)"
@@ -262,6 +342,12 @@
       "default": true
     },
     {
+      "key": "showRpmText",
+      "label": "RPM as text",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "showGear",
       "label": "Gear",
       "type": "bool",
@@ -287,7 +373,7 @@
     },
     {
       "key": "dialSize",
-      "label": "Dial size (no longer used)",
+      "label": "Dial size (% of full)",
       "type": "choice",
       "default": "90",
       "options": [
@@ -315,7 +401,7 @@
     },
     {
       "key": "showWarmTemps",
-      "label": "Temperatures of parts not yet warm",
+      "label": "Warm-up temperature (middle, while warming)",
       "type": "bool",
       "default": true
     },
@@ -340,6 +426,60 @@
     {
       "key": "showRearSteer",
       "label": "Rear axle steering angle (HUD and app screen)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showMStripes",
+      "label": "M stripes (between the gear and the drive dots, BMW M colours only)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showMArc",
+      "label": "RPM + torque arc (switches the rev bar off)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showMBar",
+      "label": "RPM + torque bars (switches the rev bar off)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showTorqueText",
+      "label": "Torque as text (with MAX)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showPowerText",
+      "label": "Power as text (with MAX)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showDelay",
+      "label": "Delay on the route (+5 min, amber)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showCameras",
+      "label": "Speed camera ahead",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showLimits",
+      "label": "Speed limit ahead",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showTraffic",
+      "label": "Traffic and hazards ahead",
       "type": "bool",
       "default": true
     },
@@ -407,6 +547,32 @@
           "Never"
         ]
       ]
+    },
+    {
+      "key": "layout",
+      "label": "Layout",
+      "type": "choice",
+      "default": "{}",
+      "options": [
+        [
+          "{}",
+          "Default"
+        ]
+      ],
+      "hidden": true
+    },
+    {
+      "key": "saved",
+      "label": "Saved layouts",
+      "type": "choice",
+      "default": "{}",
+      "options": [
+        [
+          "{}",
+          "None"
+        ]
+      ],
+      "hidden": true
     }
   ],
   "shared": [

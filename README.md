@@ -59,6 +59,12 @@ then `node kit/tools/preview.js dist/harry_hud` runs it on a PC with demo data.
 
 ## HT HUD Pro (apps/ht_hud_simple)
 
+0.10.0: the 0.9.16 look (angled rev bar of cells, torque and power tick dials, cell strip, gear, E red / E green for engine / electric)
+in the full 560 x 280 HUD box, built on HT HUD Max's engine: a Configurator on the app screen (move, zoom, colour, switch every part,
+SAVE / LOAD 1-3, Glass view), the ETA card with a route progress line, sign-style directions with coloured road numbers, alerts
+(they take the ETA card's place while shown), RPM / torque / power as text, and the twin RPM + torque meters (arc or bars; switching
+one on switches the rev bar off). Wheel slip only for wheels on the same axle (shared slip.js). Zoom / Move replace Size / Position.
+
 A second, simpler head-up display next to HT HUD. A thin angled bar shows the revs; two round dials (picture 560 x 196) show torque and power
 (against the dyno peaks in `config.engine`, 870 Nm / 391.5 kW, each figure held at its peak for 5 s with an amber tick, then
 back to live; the highest of the drive is written under each dial). A thin regen / drive strip on top comes from the cluster's

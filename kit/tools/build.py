@@ -683,9 +683,9 @@ def build(app_id, language='en', preview_only=False):
     drop = []
     if app_id != 'redline':
         drop.append('gear_barlow.json')
-    if app_id != 'ht_hud_max':
+    if app_id not in ('ht_hud_max', 'ht_hud_simple'):
         drop.append('bsc.json')
-    if app_id not in ('redline', 'ht_hud_max'):
+    if app_id not in ('redline', 'ht_hud_max', 'ht_hud_simple'):
         drop.append('OFL-Barlow.txt')
     for name in drop:
         p = os.path.join(src, 'javascript', 'kit', 'fonts', name)
