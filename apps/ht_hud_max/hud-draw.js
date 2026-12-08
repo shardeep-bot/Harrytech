@@ -181,10 +181,10 @@ function drawHud(cv, d, o) {
     if (show.battery !== false && isNum(d.soc)) {
         const bx = 108, soc = Math.max(0, Math.min(100, d.soc));
         cv.roundRect(bx, T - 12, 28, 14, 4, withAlpha(WHITE, 0.25));
-        if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, PLAIN ? WHITE : GREEN);
-        cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, 13, WHITE, B);
+        if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, soc < 20 ? AMBER : PLAIN ? WHITE : GREEN);
+        cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, 13, soc < 20 ? AMBER : WHITE, B);
     }
-    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, 13, DIM, B);
+    if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, 13, d.volts12 < 12.5 ? RED : DIM, B);
     // the route: arrival time in white, time left and distance dimmed (a ~ marks an estimate)
     if (show.eta !== false && d.eta) {
         const e = d.eta, w = e.est ? '~' : '', rest = [];
