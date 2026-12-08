@@ -46,7 +46,7 @@ const THEMES = {
 let WARN, DAY = false, RPM, RPMRED, PLAIN = false, WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
 function useTheme(name) {
     const t = THEMES[name] || THEMES.classic;
-    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
+    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = THEMES.m.MSTRIPE        /* the M stripes in M's own colours, whatever the theme */;
     DAY = !!t.DAY; WARN = t.WARN || t.AMBER;
 }
 useTheme('classic');
@@ -299,7 +299,7 @@ const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque',
 // Max 3: four more parts, all off until switched on (Settings or the Layout editor)
 const STATS = ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range', 'coolant', 'oil'];     // small value + label parts, in the right zone's slots
 const PART_ORDER_3 = PART_ORDER.concat(['torqueLine', 'powerLine', 'torqueText', 'powerText', 'rpmL', 'mBar'], STATS);
-const NAV_BOX = { x: 350, y: 74, w: 206, h: 148 };
+const NAV_BOX = { x: 350, y: 80, w: 206, h: 148 };
 function dialMetrics(o) {
     const ds = Math.max(0.7, Math.min(1.1, (o && o.dialScale) || 1));
     return { ds, dcy: 98 + 38 * ds };
@@ -314,7 +314,7 @@ function baseBox(id, o) {
         case 'warm': return c({ x: 10, y: 38, w: 92, h: 18, ax: 10 });
         case 'battery': return c({ x: 106, y: 38, w: 144, h: 18, ax: 106 });
         case 'volts': return c({ x: 244, y: 38, w: 78, h: 18, ax: 244 });
-        case 'eta': return c({ x: 350, y: 30, w: 200, h: 40, ax: 550 });
+        case 'eta': return c({ x: 350, y: 26, w: 200, h: 50, ax: 550 });
         case 'rev': return c({ x: 50, y: 62, w: 290, h: 28, ax: 50 });
         case 'torque': return c({ x: CX_T - 46 * ds, y: dcy - 40 * ds, w: 92 * ds, h: 38 * ds + 38 * ds + 40 });
         case 'power': return c({ x: CX_P - 46 * ds, y: dcy - 40 * ds, w: 92 * ds, h: 38 * ds + 38 * ds + 40 });
@@ -429,16 +429,22 @@ function drawHud(cv, d, o) {
         const e = d.eta, w = e.est ? '~' : '', cols = [];
         if (e.arrive) cols.push([w + e.arrive, 'arrival', WHITE]);
         const dly = show.delay !== false && isNum(e.delay) && e.delay >= 1;
-        if (isNum(e.min)) cols.push(e.min >= 60 ? [w + Math.floor(e.min / 60) + ':' + ('0' + (e.min % 60)).slice(-2), 'h:min' + (dly ? ' +' + e.delay : ''), dly ? WARN : WHITE] : [w + e.min, 'min' + (dly ? ' +' + e.delay : ''), dly ? WARN : WHITE]);
+        if (isNum(e.min)) cols.push(e.min >= 60 ? [w + Math.floor(e.min / 60) + ':' + ('0' + (e.min % 60)).slice(-2), 'h:min' + (dly ? ' +' + e.delay : ''), dly ? WARN : GREEN] : [w + e.min, 'min' + (dly ? ' +' + e.delay : ''), dly ? WARN : GREEN]);
         if (e.km !== undefined) cols.push([String(e.km), 'km', WHITE]);
         if (!cols.length) return;
-        const X0 = 350, CW = 200, CH = 40, Y0 = 30;
+        // as HT HUD Pro's: minutes left green (amber with a delay), the names in light grey, and under the card the route so far
+        const X0 = 350, CW = 200, Y0 = 26;
         const cw = CW / cols.length;
         cols.forEach((c, i) => {
             const cx = X0 + cw * (i + 0.5);
-            cv.text(c[0], cx, Y0 + 24, F24, c[2], TC);
-            cv.text(c[1], cx, Y0 + 36, F15, DIM, TC);
+            cv.text(c[0], cx, Y0 + 22, F24, c[2], TC);
+            cv.text(c[1], cx, Y0 + 38, F15, DAY ? WHITE : '#C8CCD2', TC);
         });
+        if (isNum(e.done)) {                                        // covered filled, still to go as an outline
+            const y = Y0 + 44, h = 5, f = Math.max(0, Math.min(1, e.done));
+            outlineRect(cv, X0, y, CW, h, CELL);
+            if (f > 0.005) cv.fillRect(X0, y, CW * f, h, CELL);
+        }
     });
     P('alerts', (cv) => drawAlerts(cv, d));
     // the revs as a line, then the torque ring, the big gear and the power ring under it; the right side is kept for the rich navigation

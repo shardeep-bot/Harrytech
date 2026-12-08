@@ -209,6 +209,7 @@ function startHud(ctx) {
         // the car's own trip figures (Apple Maps / Waze on CarPlay, or BMW navigation): read-only, started 30 s after the gauges are up, and guarded
         let carEta = null;
         { const tE = setTimeout(() => { try { carEta = require('./route_eta').start(ctx, log); } catch (e) { carEta = null; log.info('car trip figures off: ' + (e && e.message || e)); } }, 30000); if (tE.unref) tE.unref(); }
+        const route = { len: 0, at: 0 };
         const frameData = () => {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
@@ -290,6 +291,15 @@ function startHud(ctx) {
                     out.eta = e;
                 }
             } catch (e) { /* keep the estimate */ }
+            // the route so far (the ETA card's progress line): the most km left seen since this route started is taken as its length
+            {
+                const kmNow = out.eta && out.eta.km !== undefined ? Number(out.eta.km) : NaN;
+                if (isFinite(kmNow) && kmNow >= 0) {
+                    if (!route.at || now - route.at > 120000 || kmNow > route.len + 2) route.len = kmNow;     // a new route (or the first figure of one)
+                    route.len = Math.max(route.len, kmNow); route.at = now;
+                    if (route.len > 0.2) out.eta.done = 1 - kmNow / route.len;
+                }
+            }
             // alerts the car lists ahead: speed camera, speed limit, traffic (what the phone's maps send, if anything)
             out.alerts = [];
             try {
@@ -535,7 +545,7 @@ mgu.run({
         const E = { sel: null, tab: 0, top: 0, glass: false, resetAt: 0 };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
-            src: 'HYBRID', warm: 'WARM', warmLate: [], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120 } };
+            src: 'HYBRID', warm: 'WARM', warmLate: [], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
         const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96 };
         const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };

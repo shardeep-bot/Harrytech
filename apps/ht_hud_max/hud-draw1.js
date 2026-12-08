@@ -35,7 +35,7 @@ const THEMES = {
 let WARN, DAY = false, RPM, RPMRED, PLAIN = false, WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
 function useTheme(name) {
     const t = THEMES[name] || THEMES.classic;
-    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
+    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = THEMES.m.MSTRIPE        /* the M stripes in M's own colours, whatever the theme */;
     DAY = !!t.DAY; WARN = t.WARN || t.AMBER;
 }
 useTheme('classic');

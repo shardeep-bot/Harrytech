@@ -26,7 +26,7 @@ const THEMES = {
 let WARN, DAY = false, RPM, RPMRED, PLAIN = false, WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
 function useTheme(name) {
     const t = THEMES[name] || THEMES.classic;
-    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
+    RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = THEMES.m.MSTRIPE        /* the M stripes in M's own colours, whatever the theme */;
     DAY = !!t.DAY; WARN = t.WARN || t.AMBER;
 }
 useTheme('classic');
@@ -238,7 +238,7 @@ function baseBox(id, o) {
         case 'torque': return dialBox(395);
         case 'power': return dialBox(495);
         case 'gear': return c({ x: 12, y: 136, w: 76, h: 34, ax: 14 });
-        case 'mstripes': return c({ x: 12, y: 178, w: 68, h: 10, ax: 14 });
+        case 'mstripes': return c({ x: 12, y: 174, w: 68, h: 10, ax: 14 });
         case 'rear': return c({ x: 12, y: 189, w: 100, h: 16, ax: 14 });
         case 'warmTemps': return c({ x: 118, y: 92, w: 176, h: 90 });
         case 'torqueText': return c({ x: 395 - 45, y: dcy - 28, w: 90, h: 50 });
@@ -306,7 +306,7 @@ function drawHud(cv, d, o) {
         }
     });
     P('gear', (cv) => { if (show.gear !== false) cv.text(gearText(d), 14, 166, 38, WHITE, { align: 'left', font: 'num', literal: true }); });
-    P('mstripes', (cv) => { if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 180], [14 + i * 22 + 20, 180], [14 + i * 22 + 20, 186], [14 + i * 22, 186]], c)); });
+    P('mstripes', (cv) => { if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 176], [14 + i * 22 + 20, 176], [14 + i * 22 + 20, 182], [14 + i * 22, 182]], c)); });
     const m = dialMetrics(o), ds = m.ds, dcy = m.dcy;
     P('torque', (cv) => { if (show.torque !== false) dial(cv, 395, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds); });
     P('power', (cv) => { if (show.power !== false) dial(cv, 495, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
