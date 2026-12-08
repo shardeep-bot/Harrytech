@@ -268,7 +268,9 @@ function startHud(ctx) {
                 al.forEach((x) => { if (want[x.kind]) out.alerts.push(x); });
             } catch (e) { out.alerts = []; }
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
-            out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (elecOn || (isN(d.speed) && d.speed > 2) ? 'ELECTRIC' : '');
+            // what drives the car: with the engine off the car runs electric, also standing still (the HUD only shows while the car is on);
+            // before 0.6.3 a car standing in electric mode showed nothing (neither motor was pulling)
+            out.src = engineOn ? (elecOn ? 'HYBRID' : 'ENGINE') : (isN(d.rpm) || elecOn || isN(d.speed) ? 'ELECTRIC' : '');
             if (d.demo) {                                // the demo drive: steady made-up extras
                 const ph = (now % 8000) / 8000;
                 out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.warmLate = []; out.program = 'S';
@@ -494,7 +496,8 @@ mgu.run({
          * by function (tabs), each with an ON / OFF switch, and for the selected one ZOOM, RESET and its colour.
          * (The car's touch gives one finger: no pinch.) Everything is kept as it is changed, on the car. */
         const CW = 1600, CH = 520;                                              // the HMI shows the app's page at 1600 x 520
-        const PV = { x: 40, y: 76, k: 744 / IW };                               // the preview's place on the page: 744 x 372, 2:1
+        // the HMI shows the page from y 38 down (its title strip covers the top) and trims the sides a little: everything sits in x 30..1580, y 44..512
+        const PV = { x: 40, y: 104, k: 680 / IW };                              // the preview's place on the page: 680 x 340, 2:1
         const E = { sel: null, tab: 0, top: 0, glass: false, resetAt: 0 };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
@@ -516,6 +519,8 @@ mgu.run({
             if (on && r && partOn(r)) { (PART_SETTING[r] || []).forEach((k) => settings.set(k, false)); say(Draw.PART_NAMES[id] + ' replaces ' + Draw.PART_NAMES[r] + ': switched that off'); }
         };
         /* saved layouts: three slots per look, each keeps the parts' places, zoom, colours and which parts are on (hidden setting "saved") */
+        const HAS_REV_SPORT = settings.get('hideRevSport') !== undefined;           // HT HUD Max: the rev line's own Sport setting (on by default since 0.6.0)
+        const hiddenInSport = (id) => (id === 'rev' && HAS_REV_SPORT ? settings.get('hideRevSport') !== false : !!(hud.layout()[id] && hud.layout()[id].sport));
         const SLOTS = [1, 2, 3];
         const lookKey = () => Draw.lookOf({ look: settings.get('look') });
         const readSaved = () => { try { const v = JSON.parse(settings.get('saved') || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
@@ -525,16 +530,17 @@ mgu.run({
         const say = (t) => { note = t; noteAt = Date.now(); };
         const saveSlot = (n) => {
             const all = readSaved(), k = lookKey(), flags = {};
-            flagKeys().forEach((f) => { flags[f] = settings.get(f); });
-            all[k] = all[k] || {}; all[k][n] = { lay: JSON.parse(JSON.stringify(hud.layout())), flags };
-            settings.set('saved', JSON.stringify(all)); say('Saved as layout ' + n);
+            flagKeys().concat(['hideRevSport', 'theme', 'dialSize', 'hudZoom', 'hudMoveX', 'hudMoveY']).forEach((f) => { const v = settings.get(f); if (v !== undefined) flags[f] = v; });
+            const at = new Date(), hm = ('0' + at.getHours()).slice(-2) + ':' + ('0' + at.getMinutes()).slice(-2);
+            all[k] = all[k] || {}; all[k][n] = { lay: JSON.parse(JSON.stringify(hud.layout())), flags, at: hm };
+            settings.set('saved', JSON.stringify(all)); say('Saved as layout ' + n + ' (' + hm + ')');
         };
         const loadSlot = (n) => {
             const sl = slotOf(n);
             if (!sl) { say('Layout ' + n + ' is empty: save one first'); return; }
             hud.setLayout(JSON.parse(JSON.stringify(sl.lay || {})));
-            Object.keys(sl.flags || {}).forEach((f) => { if (flagKeys().indexOf(f) >= 0) settings.set(f, sl.flags[f]); });
-            E.sel = null; hud.saveLayout(); say('Loaded layout ' + n);
+            Object.keys(sl.flags || {}).forEach((f) => { if (settings.get(f) !== undefined && settings.get(f) !== sl.flags[f]) settings.set(f, sl.flags[f]); });
+            E.sel = null; hud.saveLayout(); if (ctx.log) ctx.log.info('configurator: loaded slot ' + n + ' ' + JSON.stringify(sl).slice(0, 300)); say('Loaded layout ' + n + (sl.at ? ' (saved ' + sl.at + ')' : ''));
         };
         /** Keep part id's box inside the picture. */
         const fit = (id) => {
@@ -548,31 +554,31 @@ mgu.run({
         /* ---- the buttons: rebuilt each frame (what is on screen depends on the look, the tab and the selection) ---- */
         const tabParts = () => Draw.groups(drawOpts());                          // [[name, [ids]]]
         // the list: 52 px rows (car touch targets), five at a time, swiped up / down when a group has more
-        const ROW_Y = 82, ROW_H = 46, ROW_P = 52, ROWS = 4;
+        const ROW_Y = 98, ROW_H = 46, ROW_P = 52, ROWS = 4;
         const listIds = () => (tabParts()[E.tab] || [0, []])[1];
         const clampTop = () => { E.top = Math.max(0, Math.min(E.top, listIds().length - ROWS)); };
         const UI = () => {
             const b = [], g = tabParts();
-            b.push({ id: 'glass', label: E.glass ? 'GLASS VIEW ON' : 'GLASS VIEW', x: Draw.LOOKS.length > 1 ? 330 : 604, y: 12, w: 176, h: 40, kind: 'look', on: E.glass });
-            ['max1', 'max2', 'max3'].forEach((k, i) => b.push({ id: 'look:' + k, label: 'MAX ' + (i + 1), x: 516 + i * 92, y: 12, w: 86, h: 40, kind: 'look', on: lookKey() === k }));
-            SLOTS.forEach((n, i) => b.push({ id: 'sv' + n, label: 'SAVE ' + n, x: 40 + i * 125, y: 458, w: 117, h: 54, kind: 'save' }));
-            SLOTS.forEach((n, i) => b.push({ id: 'ld' + n, label: slotOf(n) ? 'LOAD ' + n : 'LOAD ' + n, x: 40 + (i + 3) * 125, y: 458, w: 117, h: 54, kind: 'load', dim: !slotOf(n) }));
-            g.forEach((q, i) => b.push({ id: 'tab:' + i, label: q[0], x: 822 + i * 152, y: 10, w: 146, h: 46, kind: 'tab', on: E.tab === i }));
+            b.push({ id: 'glass', label: E.glass ? 'GLASS VIEW ON' : 'GLASS VIEW', x: Draw.LOOKS.length > 1 ? 290 : 558, y: 44, w: 150, h: 40, kind: 'look', on: E.glass });
+            ['max1', 'max2', 'max3'].forEach((k, i) => b.push({ id: 'look:' + k, label: 'MAX ' + (i + 1), x: 450 + i * 88, y: 44, w: 82, h: 40, kind: 'look', on: lookKey() === k }));
+            SLOTS.forEach((n, i) => b.push({ id: 'sv' + n, label: 'SAVE ' + n, x: 40 + i * 114, y: 454, w: 106, h: 54, kind: 'save' }));
+            SLOTS.forEach((n, i) => b.push({ id: 'ld' + n, label: slotOf(n) ? 'LOAD ' + n : 'LOAD ' + n, x: 40 + (i + 3) * 114, y: 454, w: 106, h: 54, kind: 'load', dim: !slotOf(n) }));
+            g.forEach((q, i) => b.push({ id: 'tab:' + i, label: q[0], x: 740 + i * 168, y: 44, w: 160, h: 44, kind: 'tab', on: E.tab === i }));
             clampTop();
             listIds().slice(E.top, E.top + ROWS).forEach((id, i) => {
                 const y = ROW_Y + i * ROW_P;
-                b.push({ id: 'row:' + id, part: id, x: 822, y, w: 650, h: ROW_H, kind: 'row', on: E.sel === id, label: Draw.PART_NAMES[id] });
-                b.push({ id: 'sw:' + id, part: id, x: 1484, y, w: 96, h: ROW_H, kind: 'switch', on: partOn(id) });
+                b.push({ id: 'row:' + id, part: id, x: 740, y, w: 730, h: ROW_H, kind: 'row', on: E.sel === id, label: Draw.PART_NAMES[id] });
+                b.push({ id: 'sw:' + id, part: id, x: 1480, y, w: 96, h: ROW_H, kind: 'switch', on: partOn(id) });
             });
             const ok = !!E.sel && partOn(E.sel);
-            const sp = !!(E.sel && hud.layout()[E.sel] && hud.layout()[E.sel].sport);
-            b.push({ id: 'zout', label: 'ZOOM -', x: 822, y: 322, w: 180, h: 52, kind: 'act', dim: !ok });
-            b.push({ id: 'zin', label: 'ZOOM +', x: 1010, y: 322, w: 180, h: 52, kind: 'act', dim: !ok });
-            b.push({ id: 'rpart', label: 'RESET PART', x: 1198, y: 322, w: 184, h: 52, kind: 'act', dim: !ok });
-            b.push({ id: 'sport', label: sp ? 'HIDDEN IN SPORT' : 'SHOWN IN SPORT', x: 1390, y: 322, w: 194, h: 52, kind: sp ? 'warn' : 'act', dim: !E.sel });
-            COLOURS.forEach((q, i) => b.push({ id: 'col:' + (q[1] || 'auto'), label: q[0], col: q[1], x: 822 + (i ? 84 + (i - 1) * 58 : 0), y: 386, w: i ? 50 : 76, h: 50, kind: 'colour', dim: !ok }));
+            const sp = !!E.sel && hiddenInSport(E.sel);
+            b.push({ id: 'zout', label: 'ZOOM -', x: 740, y: 334, w: 200, h: 50, kind: 'act', dim: !ok });
+            b.push({ id: 'zin', label: 'ZOOM +', x: 948, y: 334, w: 200, h: 50, kind: 'act', dim: !ok });
+            b.push({ id: 'rpart', label: 'RESET PART', x: 1156, y: 334, w: 206, h: 50, kind: 'act', dim: !ok });
+            b.push({ id: 'sport', label: sp ? 'HIDDEN IN SPORT' : 'SHOWN IN SPORT', x: 1370, y: 334, w: 206, h: 50, kind: sp ? 'warn' : 'act', dim: !E.sel });
+            COLOURS.forEach((q, i) => b.push({ id: 'col:' + (q[1] || 'auto'), label: q[0], col: q[1], x: 740 + (i ? 84 + (i - 1) * 62 : 0), y: 396, w: i ? 54 : 76, h: 48, kind: 'colour', dim: !ok }));
             const armed = Date.now() - E.resetAt < 3000;
-            b.push({ id: 'rall', label: armed ? 'TAP AGAIN' : 'RESET ALL', x: 1390, y: 386, w: 194, h: 50, kind: armed ? 'danger' : 'quiet' });
+            b.push({ id: 'rall', label: armed ? 'TAP AGAIN' : 'RESET ALL', x: 1370, y: 396, w: 206, h: 48, kind: armed ? 'danger' : 'quiet' });
             return b;
         };
         const btnAt = (x, y) => UI().find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
@@ -588,7 +594,7 @@ mgu.run({
                 else if (q.kind === 'warn') { rrect(c, q.x, q.y, q.w, q.h, 10, '#C77A12'); tx(q.label, 18, '#FFFFFF'); }
                 else if (q.kind === 'danger') { rrect(c, q.x, q.y, q.w, q.h, 10, '#B3261E'); tx(q.label, 17, '#FFFFFF'); }
                 else if (q.kind === 'tab') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#E8EBEF' : '#2A2E35'); tx(q.label, 17, q.on ? '#14171B' : '#AEB4BD'); }
-                else if (q.kind === 'row') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#3A3320' : '#23272D'); if (q.on) c.fillRect(q.x, q.y + 6, 4, q.h - 12, '#FFD12E'); tx(q.label, 20, q.on ? '#FFD12E' : partOn(q.part) ? '#FFFFFF' : '#8A9099', 'left'); if (lay[q.part] && lay[q.part].sport) { rrect(c, q.x + q.w - 136, q.y + 11, 124, q.h - 22, 6, '#5A3A08'); c.text('HIDE IN SPORT', q.x + q.w - 74, q.y + q.h / 2 + 5, 13, '#FFC266', { align: 'center', font: 'bold', literal: true }); } }
+                else if (q.kind === 'row') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#3A3320' : '#23272D'); if (q.on) c.fillRect(q.x, q.y + 6, 4, q.h - 12, '#FFD12E'); tx(q.label, 20, q.on ? '#FFD12E' : partOn(q.part) ? '#FFFFFF' : '#8A9099', 'left'); if (hiddenInSport(q.part)) { rrect(c, q.x + q.w - 136, q.y + 11, 124, q.h - 22, 6, '#5A3A08'); c.text('HIDE IN SPORT', q.x + q.w - 74, q.y + q.h / 2 + 5, 13, '#FFC266', { align: 'center', font: 'bold', literal: true }); } }
                 else if (q.kind === 'switch') { rrect(c, q.x + 6, q.y + 8, q.w - 12, q.h - 16, (q.h - 16) / 2, q.on ? '#1E8E55' : '#3A3F47'); c.circle(q.on ? q.x + q.w - 24 : q.x + 24, q.y + q.h / 2, 14, '#FFFFFF'); }
                 else if (q.kind === 'btn') { rrect(c, q.x, q.y, q.w, q.h, 10, '#33373D'); tx(q.label, q.small ? 15 : 21, q.dim ? '#6B7079' : '#FFFFFF'); }
                 else if (q.kind === 'colour') {
@@ -615,6 +621,7 @@ mgu.run({
             }
             if (!E.sel) { say('Select a component first'); return; }
             if (id === 'rpart') { delete lay[E.sel]; hud.saveLayout(); return; }
+            if (id === 'sport' && E.sel === 'rev' && HAS_REV_SPORT) { const v = !hiddenInSport('rev'); settings.set('hideRevSport', v); say('Rev line' + (v ? ' is hidden while the car is in Sport' : ' shows in Sport too')); return; }
             if (id === 'sport') { const L0 = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 }); L0.sport = !L0.sport; if (!L0.sport) delete L0.sport; hud.saveLayout(); say(Draw.PART_NAMES[E.sel] + (L0.sport ? ' is hidden while the car is in Sport' : ' shows in Sport too')); return; }
             const L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
             if (id.indexOf('col:') === 0) { const v = id.slice(4); if (v === 'auto') delete L.col; else L.col = v; hud.saveLayout(); return; }
@@ -690,26 +697,26 @@ mgu.run({
         };
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
-            c.text('CONFIGURATOR', 40, 46, 34, t.text, { font: 'bold', literal: true });
-            c.text(status(), 40, 68, 15, t.dim, { literal: true });
+            c.text('CONFIGURATOR', 40, 76, 30, t.text, { font: 'bold', literal: true });
+            c.text(status(), 40, 98, 14, t.dim, { literal: true });
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
-            c.fillRect(806, 10, 2, 500, '#2A2E35');
+            c.fillRect(726, 44, 2, 464, '#2A2E35');
             {   // the list's scroll marks, then the selected part's name over its actions
                 const n = listIds().length;
                 if (n > ROWS) {
                     const h = ROWS * ROW_P - 6, bh = Math.max(30, h * ROWS / n), by = ROW_Y + (h - bh) * E.top / (n - ROWS);
-                    c.roundRect(1590, ROW_Y, 4, h, 2, '#2A2E35'); c.roundRect(1590, by, 4, bh, 2, '#8A9099');
-                    c.text((E.top + 1) + '-' + Math.min(n, E.top + ROWS) + ' of ' + n + ' - swipe the list', 1584, 306, 14, t.dim, { align: 'right', literal: true });
+                    c.roundRect(1580, ROW_Y, 3, h, 2, '#2A2E35'); c.roundRect(1580, by, 3, bh, 2, '#8A9099');
+                    c.text((E.top + 1) + '-' + Math.min(n, E.top + ROWS) + ' of ' + n + ' - swipe the list', 1576, 324, 14, t.dim, { align: 'right', literal: true });
                 }
                 const sel = E.sel;
-                c.text(sel ? (partOn(sel) ? Draw.PART_NAMES[sel] + ': drag it in the picture' : Draw.PART_NAMES[sel] + ' is off - switch it on to place it') : 'Tap a component to edit it', 822, 308, 17, '#FFD12E', { font: 'bold', literal: true });
+                c.text(sel ? (partOn(sel) ? Draw.PART_NAMES[sel] + ': drag it in the picture' : Draw.PART_NAMES[sel] + ' is off - switch it on to place it') : 'Tap a component to edit it', 740, 324, 17, '#FFD12E', { font: 'bold', literal: true });
             }
-            if (!listIds().length) c.text('Not part of this look (Max 3 has them)', 822, 110, 20, t.dim, { literal: true });
+            if (!listIds().length) c.text('Not part of this look (Max 3 has them)', 740, 126, 20, t.dim, { literal: true });
             drawUI(c, t);
-            if (note && Date.now() - noteAt < 6000) c.text(note, 822, 468, 17, '#3DFF93', { literal: true });
+            if (note && Date.now() - noteAt < 6000) c.text(note, 740, 474, 17, '#3DFF93', { literal: true });
             const d = car.data();
-            c.text((d.demo ? 'Demo data' : 'Live car data') + (E.glass ? ' - glass view: as on the HUD, black is see-through' : ' - greyed areas: BMW own speed and signs'), 822, 500, 14, t.dim, { literal: true });
+            c.text((d.demo ? 'Demo data' : 'Live car data') + (E.glass ? ' - glass view: as on the HUD, black is see-through' : ' - greyed areas: BMW own speed and signs'), 740, 500, 14, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
         });
     },
