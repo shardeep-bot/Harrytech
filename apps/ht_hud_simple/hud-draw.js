@@ -72,20 +72,46 @@ function cell(cv, q, col, lit) {
     cv.stroke(q.concat([q[0]]), 2, withAlpha(col, 0.9));
 }
 
-/** Revs: the thin angled bar. 0 to 4000 rpm (where the car is mostly driven) takes 70 % of its length, 4000 to 8000 the last 30 %. */
-const KNEE_RPM = 4000, KNEE_POS = 0.7;
+/** Revs: the thin angled bar. 0 to 3000 rpm (where the car is mostly driven) takes 70 % of its length, 3000 to 8000 the last 30 %. */
+const KNEE_RPM = 3000, KNEE_POS = 0.7;
 const posOf = (rpm) => (rpm <= KNEE_RPM ? KNEE_POS * rpm / KNEE_RPM : KNEE_POS + (1 - KNEE_POS) * (Math.min(rpm, SCALE_MAX) - KNEE_RPM) / (SCALE_MAX - KNEE_RPM));
 const rpmOf = (t) => (t <= KNEE_POS ? t / KNEE_POS * KNEE_RPM : KNEE_RPM + (t - KNEE_POS) / (1 - KNEE_POS) * (SCALE_MAX - KNEE_RPM));
 function revBar(cv, d, o) {
+    // a straight progress line, no numbers: a dim track, the revs filled in over it, red from the rev limit, a bright tip
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
-    for (let k = 0; k < CELLS; k++) {
-        const mid = rpmOf((k + 0.5) / CELLS);
-        cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 5), mid >= redline - 300 ? RPMRED : RPM, mid <= rpm);
+    const x0 = 14, x1 = 200, y = 58, h = 6, W = x1 - x0, px = (r) => x0 + W * posOf(Math.max(0, Math.min(SCALE_MAX, r)));
+    const rx = px(redline - 300);
+    cv.roundRect(x0, y - h / 2, W, h, h / 2, withAlpha(RPM, 0.22));
+    cv.roundRect(rx, y - h / 2, x1 - rx, h, h / 2, withAlpha(RPMRED, 0.45));
+    const fx = px(rpm);
+    if (fx - x0 > 1) {
+        const bw = Math.min(fx, rx) - x0;
+        if (bw > 1) cv.roundRect(x0, y - h / 2 - 1, bw, h + 2, (h + 2) / 2, RPM);
+        if (fx > rx) cv.roundRect(rx, y - h / 2 - 1, fx - rx, h + 2, (h + 2) / 2, RPMRED);
+        cv.circle(fx, y, 7, withAlpha(WHITE, 0.25));
+        cv.circle(fx, y, 4, WHITE);
     }
-    [1, 2, 3, 4, 6, 8].forEach((v) => {
-        const p = at(posOf(v * 1000));
-        cv.text(String(v), Math.min(IW - 8, p.x), p.y + 20, 14, WHITE, { align: 'center', font: 'bold', literal: true });
-    });
+    // the number at the end of the bar
+    cv.text(isNum(d.rpm) ? String(Math.round(d.rpm)) : '--', x1 + 56, y + 6, 18, WHITE, { align: 'right', font: 'bold', literal: true });
+    cv.text('rpm', x1 + 61, y + 6, 13, WHITE, { align: 'left', font: 'bold', literal: true });
+}
+
+/** Torque / power as the same kind of line as the revs: fill, the held peak as an amber tick, the number at the end, the name and the drive's highest above. */
+function lineBar(cv, y, pct, held, value, unit, title, max, showMax) {
+    const x0 = 14, x1 = 200, h = 6, W = x1 - x0, live = isNum(pct) ? Math.max(0, Math.min(100, pct)) / 100 : 0, pk = isNum(held) ? Math.max(0, Math.min(100, held)) / 100 : live;
+    const rx = x0 + W * RED_FROM, fx = x0 + W * live;
+    cv.roundRect(x0, y - h / 2, W, h, h / 2, withAlpha(CELL, 0.22));
+    cv.roundRect(rx, y - h / 2, x1 - rx, h, h / 2, withAlpha(RED, 0.45));
+    if (fx - x0 > 1) {
+        const bw = Math.min(fx, rx) - x0;
+        if (bw > 1) cv.roundRect(x0, y - h / 2 - 1, bw, h + 2, (h + 2) / 2, CELL);
+        if (fx > rx) cv.roundRect(rx, y - h / 2 - 1, fx - rx, h + 2, (h + 2) / 2, RED);
+    }
+    if (pk > live + 0.01) cv.roundRect(x0 + W * pk - 1.5, y - 7, 3, 14, 1.5, HOLD);
+    cv.text(title, x0, y - 10, 12, WHITE, { align: 'left', font: 'bold', literal: true });
+    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', x1, y - 10, 12, WHITE, { align: 'right', font: 'bold', literal: true });
+    cv.text(isNum(value) ? String(Math.round(value)) : '--', x1 + 56, y + 6, 18, WHITE, { align: 'right', font: 'bold', literal: true });
+    cv.text(unit, x1 + 61, y + 6, 13, WHITE, { align: 'left', font: 'bold', literal: true });
 }
 
 /** A round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick. */
@@ -109,13 +135,13 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s) {
 
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
 function strip(cv, d) {
-    const c0 = 280, w = 7.5, step = 9.2, n = 28;
-    const rg = isNum(d.evRegen) ? Math.round(d.evRegen / 100 * n) : 0, dr = isNum(d.evDrive) ? Math.round(d.evDrive / 100 * n) : 0;
-    const box = (x0, lit, col) => {
-        const q = [[x0, 3], [x0 + w, 3], [x0 + w, 9], [x0, 9]];
-        if (lit) cv.quad(q, col); else cv.stroke(q.concat([q[0]]), 1.4, withAlpha(col, 0.5));
-    };
-    for (let i = 0; i < n; i++) { box(c0 - 5 - (i + 1) * step, i < rg, GREEN); box(c0 + 5 + i * step, i < dr, CELL); }
+    // two solid lines from the middle outward: regen (green) to the left, electric drive to the right
+    const c0 = 280, gap = 5, span = 257, y = 6, h = 6;
+    const rg = isNum(d.evRegen) ? Math.max(0, Math.min(1, d.evRegen / 100)) : 0, dr = isNum(d.evDrive) ? Math.max(0, Math.min(1, d.evDrive / 100)) : 0;
+    cv.roundRect(c0 - gap - span, y - h / 2, span, h, h / 2, withAlpha(GREEN, 0.22));
+    cv.roundRect(c0 + gap, y - h / 2, span, h, h / 2, withAlpha(CELL, 0.22));
+    if (rg * span > 1) cv.roundRect(c0 - gap - rg * span, y - h / 2, rg * span, h, h / 2, GREEN);
+    if (dr * span > 1) cv.roundRect(c0 + gap, y - h / 2, dr * span, h, h / 2, CELL);
 }
 
 /** The slip alert: replaces the picture for a few seconds. A top view of the car with each wheel's speed; the wheels that differ in red. */
@@ -158,7 +184,7 @@ function drawHud(cv, d, o) {
         if (e.arrive) parts.push('ARR ' + w + e.arrive);
         if (isNum(e.min)) parts.push(w + (e.min >= 60 ? Math.floor(e.min / 60) + ' h ' + (e.min % 60) + ' min' : e.min + ' min'));
         if (e.km !== undefined) parts.push(e.km + ' km');
-        if (parts.length) cv.text(parts.join('  '), 508, T, 14, WHITE, { align: 'right', font: 'bold', literal: true });
+        if (parts.length) cv.text(parts.join('  '), 508, T, 18, WHITE, { align: 'right', font: 'bold', literal: true });
     }
     if (show.source !== false && d.src) {
         // what drives the car, one letter: E in red = the engine, E in green = the electric motor, both = two letters.
@@ -172,20 +198,16 @@ function drawHud(cv, d, o) {
     if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
         d.warmLate.slice(0, 3).forEach((x, i) => {
             const col = x.cold ? BLUE : AMBER, y = 104 + i * 30;
-            cv.text(x.name, 120, y, 18, WHITE, { align: 'left', font: 'bold', literal: true });
-            cv.text(Math.round(x.v) + '\u00B0C', 290, y, 22, col, { align: 'right', font: 'bold', literal: true });
+            cv.text(x.name, 370, y, 18, WHITE, { align: 'left', font: 'bold', literal: true });
+            cv.text(Math.round(x.v) + '\u00B0C', 540, y, 22, col, { align: 'right', font: 'bold', literal: true });
         });
     }
     // the gear, big, at the foot of the bar
     if (show.gear !== false) cv.text(gearText(d), 14, 160, 38, WHITE, { align: 'left', font: 'num', literal: true });
-    // test label: the engine speed the HUD is using, as a number
-    if (show.gear !== false) cv.text('RPM ' + (isNum(d.rpm) ? Math.round(d.rpm) : '--'), 96, 160, 22, WHITE, { align: 'left', font: 'bold', literal: true });
     if (MSTRIPE) MSTRIPE.forEach((c, i) => cv.quad([[14 + i * 22, 174], [14 + i * 22 + 20, 174], [14 + i * 22 + 20, 180], [14 + i * 22, 180]], c));
-    // the dial size (setting, 100 to 80 %): the smaller they are, the higher they sit (100 % is 0.8.1's place)
-    const ds = Math.max(0.7, Math.min(1, o.dialScale || 1)), dcy = 120 - 60 * (1 - ds);
-    // the two dials: torque and power, with the highest of this drive under each
-    if (show.torque !== false) dial(cv, 395, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds);
-    if (show.power !== false) dial(cv, 495, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds);
+    // torque and power: lines like the revs, one under the other, with the highest of this drive at the end of the name row
+    if (show.torque !== false) lineBar(cv, 90, d.torquePct, d.torqueMax, d.torqueNm, 'Nm', 'TORQUE', d.driveNm, show.max !== false);
+    if (show.power !== false) lineBar(cv, 119, d.powerPct, d.powerMax, d.hp, 'hp', 'POWER', d.driveHp, show.max !== false);
     // the rear axle's steering angle (Integral Active Steering), small, under the three stripes at the left
     if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 14, 193, 15, WHITE, { align: 'left', font: 'bold', literal: true });
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
