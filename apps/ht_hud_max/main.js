@@ -55,7 +55,7 @@ function startHud(ctx) {
         let slip = null;
         try { slip = new WheelSlip({ log, sameAxleOnly: true }); } catch (e) { log.info('wheel slip off: ' + (e && e.message || e)); }
         // the parts that are off until switched on (Max 3): id -> its setting
-        const EXTRA_SETTINGS = { torqueLine: ['showTorqueLine'], powerLine: ['showPowerLine'], torqueText: ['showTorqueText'], powerText: ['showPowerText'],
+        const EXTRA_SETTINGS = { rpmL: ['showRpmL'], mArc: ['showMArc'], mBar: ['showMBar'], torqueLine: ['showTorqueLine'], powerLine: ['showPowerLine'], torqueText: ['showTorqueText'], powerText: ['showPowerText'],
             avgCons1: ['showAvgCons1'], avgCons2: ['showAvgCons2'], avgSpeed1: ['showAvgSpeed1'], tripTime: ['showTripTime'], tripDist: ['showTripDist'],
             tank: ['showTank'], range: ['showRange'], coolant: ['showCoolant'], oil: ['showOil'] };
         // the car's on-board computer (KombiIF, as Live Data reads it): average consumption and speed of trip 1 and 2 in the car's own unit, trip time and distance, fuel in the tank and range
@@ -493,7 +493,7 @@ mgu.run({
          * (The car's touch gives one finger: no pinch.) Everything is kept as it is changed, on the car. */
         const CW = 1600, CH = 700;
         const PV = { x: 40, y: 110, k: 880 / IW };                              // the preview's place on the page: 880 x 440, 2:1
-        const E = { sel: null, tab: 0 };
+        const E = { sel: null, tab: 0, top: 0, glass: false, resetAt: 0 };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
             src: 'HYBRID', warm: 'WARM', warmLate: [], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120 } };
@@ -508,6 +508,8 @@ mgu.run({
         const setPart = (id, on) => {
             if (id === 'nav') { settings.set('navDirections', on ? 'route' : 'off'); return; }
             (PART_SETTING[id] || []).forEach((k) => settings.set(k, on));
+            // the M rev counter, the RPM + torque arc and the bars take the rev line's place: switching one on switches the rev line off
+            if (on && ['rpmL', 'mArc', 'mBar'].indexOf(id) >= 0 && partOn('rev')) { (PART_SETTING.rev || []).forEach((k) => settings.set(k, false)); say(Draw.PART_NAMES[id] + ' replaces the Rev line: Rev line switched off'); }
         };
         /* saved layouts: three slots per look, each keeps the parts' places, zoom, colours and which parts are on (hidden setting "saved") */
         const SLOTS = [1, 2, 3];
@@ -541,24 +543,30 @@ mgu.run({
         };
         /* ---- the buttons: rebuilt each frame (what is on screen depends on the look, the tab and the selection) ---- */
         const tabParts = () => Draw.groups(drawOpts());                          // [[name, [ids]]]
+        // the list: 52 px rows (car touch targets), five at a time, swiped up / down when a group has more
+        const ROW_Y = 164, ROW_H = 52, ROW_P = 58, ROWS = 5;
+        const listIds = () => (tabParts()[E.tab] || [0, []])[1];
+        const clampTop = () => { E.top = Math.max(0, Math.min(E.top, listIds().length - ROWS)); };
         const UI = () => {
-            const b = [], o = drawOpts(), g = tabParts();
+            const b = [], g = tabParts();
+            b.push({ id: 'glass', label: E.glass ? 'GLASS VIEW ON' : 'GLASS VIEW', x: 440, y: 20, w: 190, h: 42, kind: 'look', on: E.glass });
             ['max1', 'max2', 'max3'].forEach((k, i) => b.push({ id: 'look:' + k, label: 'MAX ' + (i + 1), x: 650 + i * 96, y: 20, w: 88, h: 42, kind: 'look', on: lookKey() === k }));
-            SLOTS.forEach((n, i) => b.push({ id: 'sv' + n, label: 'SAVE ' + n, x: 40 + i * 148, y: 590, w: 136, h: 52, kind: 'save' }));
-            SLOTS.forEach((n, i) => b.push({ id: 'ld' + n, label: slotOf(n) ? 'LOAD ' + n : 'LOAD ' + n + ' (empty)', x: 40 + (i + 3) * 148, y: 590, w: 136, h: 52, kind: 'load', dim: !slotOf(n) }));
-            g.forEach((q, i) => b.push({ id: 'tab:' + i, label: q[0], x: 980 + i * 121, y: 108, w: 115, h: 42, kind: 'tab', on: E.tab === i }));
-            const ids = (g[E.tab] || [0, []])[1];
-            ids.forEach((id, i) => {
-                const y = 164 + i * 40;
-                b.push({ id: 'row:' + id, part: id, x: 980, y, w: 500, h: 36, kind: 'row', on: E.sel === id, label: Draw.PART_NAMES[id] });
-                b.push({ id: 'sw:' + id, part: id, x: 1490, y, w: 90, h: 36, kind: 'switch', on: partOn(id) });
+            SLOTS.forEach((n, i) => b.push({ id: 'sv' + n, label: 'SAVE ' + n, x: 40 + i * 148, y: 590, w: 136, h: 56, kind: 'save' }));
+            SLOTS.forEach((n, i) => b.push({ id: 'ld' + n, label: slotOf(n) ? 'LOAD ' + n : 'LOAD ' + n, x: 40 + (i + 3) * 148, y: 590, w: 136, h: 56, kind: 'load', dim: !slotOf(n) }));
+            g.forEach((q, i) => b.push({ id: 'tab:' + i, label: q[0], x: 980 + i * 121, y: 96, w: 115, h: 52, kind: 'tab', on: E.tab === i }));
+            clampTop();
+            listIds().slice(E.top, E.top + ROWS).forEach((id, i) => {
+                const y = ROW_Y + i * ROW_P;
+                b.push({ id: 'row:' + id, part: id, x: 980, y, w: 490, h: ROW_H, kind: 'row', on: E.sel === id, label: Draw.PART_NAMES[id] });
+                b.push({ id: 'sw:' + id, part: id, x: 1480, y, w: 96, h: ROW_H, kind: 'switch', on: partOn(id) });
             });
-            const sel = E.sel, ok = !!sel;
-            b.push({ id: 'zout', label: 'ZOOM -', x: 980, y: 584, w: 190, h: 46, kind: 'btn', dim: !ok });
-            b.push({ id: 'zin', label: 'ZOOM +', x: 1180, y: 584, w: 190, h: 46, kind: 'btn', dim: !ok });
-            b.push({ id: 'rpart', label: 'RESET PART', x: 1380, y: 584, w: 200, h: 46, kind: 'btn', dim: !ok });
-            COLOURS.forEach((q, i) => b.push({ id: 'col:' + (q[1] || 'auto'), label: q[0], col: q[1], x: 1066 + i * 46 + (i ? 14 : 0), y: 642, w: i ? 38 : 60, h: 38, kind: 'colour', dim: !ok }));
-            b.push({ id: 'rall', label: 'RESET ALL', x: 1490, y: 642, w: 90, h: 38, kind: 'btn', small: true });
+            const ok = !!E.sel && partOn(E.sel);
+            b.push({ id: 'zout', label: 'ZOOM -', x: 980, y: 490, w: 190, h: 60, kind: 'act', dim: !ok });
+            b.push({ id: 'zin', label: 'ZOOM +', x: 1180, y: 490, w: 190, h: 60, kind: 'act', dim: !ok });
+            b.push({ id: 'rpart', label: 'RESET PART', x: 1380, y: 490, w: 200, h: 60, kind: 'act', dim: !ok });
+            COLOURS.forEach((q, i) => b.push({ id: 'col:' + (q[1] || 'auto'), label: q[0], col: q[1], x: 980 + (i ? 84 + (i - 1) * 62 : 0), y: 566, w: i ? 54 : 76, h: 54, kind: 'colour', dim: !ok }));
+            const armed = Date.now() - E.resetAt < 3000;
+            b.push({ id: 'rall', label: armed ? 'TAP AGAIN TO RESET ALL' : 'RESET ALL', x: armed ? 1300 : 1400, y: 636, w: armed ? 280 : 180, h: 52, kind: armed ? 'danger' : 'quiet' });
             return b;
         };
         const btnAt = (x, y) => UI().find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
@@ -568,16 +576,18 @@ mgu.run({
             UI().forEach((q) => {
                 const cx = q.x + q.w / 2, tx = (str, size, col, al) => c.text(str, al === 'left' ? q.x + 16 : cx, q.y + q.h / 2 + size * 0.36, size, col, { align: al || 'center', font: 'bold', literal: true });
                 if (q.kind === 'look') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#2F6BFF' : '#2A2E35'); tx(q.label, 18, q.on ? '#FFFFFF' : '#AEB4BD'); }
-                else if (q.kind === 'save') { rrect(c, q.x, q.y, q.w, q.h, 10, '#2F6BFF'); tx(q.label, 21, '#FFFFFF'); }
-                else if (q.kind === 'load') { rrect(c, q.x, q.y, q.w, q.h, 10, '#33373D'); tx(q.label, q.dim ? 16 : 21, q.dim ? '#8A9099' : '#FFFFFF'); }
-                else if (q.kind === 'tab') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#E8EBEF' : '#2A2E35'); tx(q.label, 15, q.on ? '#14171B' : '#AEB4BD'); }
+                else if (q.kind === 'save' || q.kind === 'quiet') { c.strokeRoundRect(q.x, q.y, q.w, q.h, 10, 2, '#4A505A'); tx(q.label, 19, '#C9CED6'); }
+                else if (q.kind === 'load') { c.strokeRoundRect(q.x, q.y, q.w, q.h, 10, 2, q.dim ? '#2E3238' : '#4A505A'); tx(q.dim ? q.label + ' -' : q.label, 19, q.dim ? '#4E535B' : '#C9CED6'); }
+                else if (q.kind === 'act') { rrect(c, q.x, q.y, q.w, q.h, 10, q.dim ? '#25282D' : '#2F6BFF'); tx(q.label, 22, q.dim ? '#555A62' : '#FFFFFF'); }
+                else if (q.kind === 'danger') { rrect(c, q.x, q.y, q.w, q.h, 10, '#B3261E'); tx(q.label, 17, '#FFFFFF'); }
+                else if (q.kind === 'tab') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#E8EBEF' : '#2A2E35'); tx(q.label, 16, q.on ? '#14171B' : '#AEB4BD'); }
                 else if (q.kind === 'row') { rrect(c, q.x, q.y, q.w, q.h, 8, q.on ? '#3A3320' : '#23272D'); if (q.on) c.fillRect(q.x, q.y + 6, 4, q.h - 12, '#FFD12E'); tx(q.label, 21, q.on ? '#FFD12E' : partOn(q.part) ? '#FFFFFF' : '#8A9099', 'left'); }
-                else if (q.kind === 'switch') { rrect(c, q.x, q.y, q.w, q.h, 18, q.on ? '#1E8E55' : '#3A3F47'); c.circle(q.on ? q.x + q.w - 18 : q.x + 18, q.y + 18, 12, '#FFFFFF'); }
+                else if (q.kind === 'switch') { rrect(c, q.x + 6, q.y + 8, q.w - 12, q.h - 16, (q.h - 16) / 2, q.on ? '#1E8E55' : '#3A3F47'); c.circle(q.on ? q.x + q.w - 24 : q.x + 24, q.y + q.h / 2, 14, '#FFFFFF'); }
                 else if (q.kind === 'btn') { rrect(c, q.x, q.y, q.w, q.h, 10, '#33373D'); tx(q.label, q.small ? 15 : 21, q.dim ? '#6B7079' : '#FFFFFF'); }
                 else if (q.kind === 'colour') {
                     const picked = (q.col || null) === (cur || null) && E.sel;
                     rrect(c, q.x, q.y, q.w, q.h, 8, q.col || '#33373D');
-                    if (!q.col) tx('AUTO', 15, q.dim ? '#6B7079' : '#FFFFFF');
+                    if (!q.col) tx('AUTO', 17, q.dim ? '#6B7079' : '#FFFFFF');
                     if (picked) c.strokeRoundRect(q.x - 3, q.y - 3, q.w + 6, q.h + 6, 10, 3, '#FFD12E');
                     if (q.dim) rrect(c, q.x, q.y, q.w, q.h, 8, withAlpha('#14161A', 0.55));
                 }
@@ -585,13 +595,17 @@ mgu.run({
         };
         const press = (id) => {
             const lay = hud.layout();
-            if (id.indexOf('look:') === 0) { settings.set('look', id.slice(5)); E.sel = null; E.tab = 0; return; }
-            if (id.indexOf('tab:') === 0) { E.tab = Number(id.slice(4)); return; }
+            if (id.indexOf('look:') === 0) { settings.set('look', id.slice(5)); E.sel = null; E.tab = 0; E.top = 0; return; }
+            if (id === 'glass') { E.glass = !E.glass; return; }
+            if (id.indexOf('tab:') === 0) { E.tab = Number(id.slice(4)); E.top = 0; return; }
             if (id.indexOf('row:') === 0) { E.sel = id.slice(4); return; }
             if (id.indexOf('sw:') === 0) { const p = id.slice(3); E.sel = p; setPart(p, !partOn(p)); return; }
             if (/^sv[123]$/.test(id)) { saveSlot(Number(id.slice(2))); return; }
             if (/^ld[123]$/.test(id)) { loadSlot(Number(id.slice(2))); return; }
-            if (id === 'rall') { hud.setLayout({}); E.sel = null; hud.saveLayout(); say('All parts back in their places'); return; }
+            if (id === 'rall') {                                                // two taps within 3 s: the first only arms it
+                if (Date.now() - E.resetAt > 3000) { E.resetAt = Date.now(); return; }
+                E.resetAt = 0; hud.setLayout({}); E.sel = null; hud.saveLayout(); say('All parts back in their places'); return;
+            }
             if (!E.sel) { say('Select a component first'); return; }
             if (id === 'rpart') { delete lay[E.sel]; hud.saveLayout(); return; }
             const L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
@@ -606,12 +620,16 @@ mgu.run({
                 down = { x, y, lx: x, ly: y, btn: b ? b.id : null, part: null, drag: false, moved: false, changed: false, timer: null };
                 if (!b) {
                     const px = (x - PV.x) / PV.k, py = (y - PV.y) / PV.k;
-                    const hit = Draw.partBoxes(drawOpts()).filter((q) => px >= q.x && px < q.x + q.w && py >= q.y && py < q.y + q.h).sort((a, c) => a.w * a.h - c.w * c.h)[0];
+                    const hit = Draw.partBoxes(drawOpts()).filter((q) => partOn(q.id) && px >= q.x && px < q.x + q.w && py >= q.y && py < q.y + q.h).sort((a, c) => a.w * a.h - c.w * c.h)[0];
                     if (hit && hit.id === E.sel) down.drag = true;
                     else if (hit) { down.part = hit.id; const d = down; d.timer = setTimeout(() => { if (down === d && !d.moved) { E.sel = d.part; d.drag = true; } }, 400); }
                 }
             } else if (phase === 2 && down) {
                 if (Math.abs(x - down.x) + Math.abs(y - down.y) > 14) down.moved = true;
+                if (down.btn && /^(row|sw):/.test(down.btn) && Math.abs(y - down.y) > 20) {          // a swipe on the list scrolls it, row by row
+                    if (down.top0 === undefined) down.top0 = E.top;
+                    E.top = down.top0 - Math.round((y - down.y) / ROW_P); clampTop(); down.scrolled = true;
+                }
                 if (down.drag && E.sel) {
                     const lay = hud.layout(), L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
                     L.dx = (L.dx || 0) + (x - down.lx) / PV.k; L.dy = (L.dy || 0) + (y - down.ly) / PV.k;
@@ -621,7 +639,7 @@ mgu.run({
             } else if (phase === 3 && down) {
                 const d = down; down = null;
                 if (d.timer) clearTimeout(d.timer);
-                if (d.btn) { const b = btnAt(x, y); if (b && b.id === d.btn) press(d.btn); }
+                if (d.btn && !d.scrolled) { const b = btnAt(x, y); if (b && b.id === d.btn) press(d.btn); }
                 else if (!d.moved && !d.drag && d.part) E.sel = d.part;
                 if (d.changed) hud.saveLayout();
             }
@@ -644,18 +662,18 @@ mgu.run({
         };
         const paintPicture = (c, pv, o, f0) => {
             c.fillRect(PV.x - 2, PV.y - 2, IW * PV.k + 4, IH * PV.k + 4, '#3A3F47');
-            c.fillRect(PV.x, PV.y, IW * PV.k, IH * PV.k, '#07090B');
-            ZONES.forEach((z) => { pv.fillRect(z.x, z.y, z.w, z.h, z.col); pv.text(z.name, z.lx, z.ly, 11, withAlpha('#FFFFFF', 0.45), { align: z.al, font: 'bold', literal: true }); });
+            c.fillRect(PV.x, PV.y, IW * PV.k, IH * PV.k, E.glass ? '#000000' : '#07090B');
+            if (!E.glass) ZONES.forEach((z) => { pv.fillRect(z.x, z.y, z.w, z.h, z.col); pv.text(z.name, z.lx, z.ly, 11, withAlpha('#FFFFFF', 0.45), { align: z.al, font: 'bold', literal: true }); });
             if (partOn('nav')) try { NavPic.drawRich(Draw.affine(Draw.partTarget(pv, 'nav', o), 1, Draw.baseBox('nav', o).x, Draw.baseBox('nav', o).y, { noClear: true, w: NavPic.RW, h: NavPic.RH }), SAMPLE_NAV, { color: [255, 255, 255, 255], align: 'right' }); } catch (e) { /* the sample directions are only a guide */ }
             Draw.drawHud(pv, merged(f0), o);
-            BMW.forEach((z) => {
+            if (!E.glass) BMW.forEach((z) => {
                 pv.fillRect(z.x, z.y, z.w, z.h, withAlpha('#969AA0', 0.5));
                 for (let k = 12; k < z.w + z.h; k += 12) pv.line(z.x + Math.min(k, z.w), z.y + k - Math.min(k, z.w), z.x + k - Math.min(k, z.h), z.y + Math.min(k, z.h), 0.6, withAlpha('#D2D6DC', 0.35));
                 pv.text(z.name, z.x + z.w / 2, z.y + z.h / 2 + 4, 11, withAlpha('#FFFFFF', 0.9), { align: 'center', font: 'bold', literal: true });
             });
             Draw.partBoxes(o).forEach((b) => {
                 const off = !partOn(b.id);
-                if (b.id !== E.sel) return;                                        // only the selected part is framed
+                if (b.id !== E.sel || off) return;                                 // only the selected part is framed, and only while it is on
                 const x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h, col = '#FFD12E', w = 1.6;
                 pv.line(x0, y0, x1, y0, w, col); pv.line(x1, y0, x1, y1, w, col); pv.line(x1, y1, x0, y1, w, col); pv.line(x0, y1, x0, y0, w, col);
                 pv.text(b.name + (off ? ' (off)' : ''), x0 + 2, Math.max(10, y0 - 3), 11, '#FFD12E', { align: 'left', font: 'bold', literal: true });
@@ -668,16 +686,24 @@ mgu.run({
             c.text(status(), 40, 96, 18, t.dim, { literal: true });
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
-            c.text('SAVED LAYOUTS', 40, 578, 15, t.dim, { font: 'bold', literal: true });
+            c.text('SAVED LAYOUTS', 40, 580, 15, t.dim, { font: 'bold', literal: true });
             c.fillRect(960, 20, 2, 660, '#2A2E35');
             c.text('COMPONENTS', 980, 62, 30, t.text, { font: 'bold', literal: true });
-            c.text(E.sel ? 'Selected: ' + Draw.PART_NAMES[E.sel] + ' (drag it on the left)' : 'Tap a component, then drag it on the left', 980, 560, 19, '#FFD12E', { literal: true });
-            c.text('COLOUR', 980, 668, 15, t.dim, { font: 'bold', literal: true });
-            if (!(Draw.groups(o)[E.tab] || [0, []])[1].length) c.text('Not part of this look (Max 3 has them)', 980, 190, 20, t.dim, { literal: true });
+            {   // the list's scroll marks, then the selected part's name over its actions
+                const n = listIds().length;
+                if (n > ROWS) {
+                    const h = ROWS * ROW_P - 6, bh = Math.max(30, h * ROWS / n), by = ROW_Y + (h - bh) * E.top / (n - ROWS);
+                    c.roundRect(1584, ROW_Y, 4, h, 2, '#2A2E35'); c.roundRect(1584, by, 4, bh, 2, '#8A9099');
+                    c.text((E.top + 1) + '-' + Math.min(n, E.top + ROWS) + ' of ' + n + ' - swipe for more', 1576, 88, 15, t.dim, { align: 'right', literal: true });
+                }
+                const sel = E.sel;
+                c.text(sel ? (partOn(sel) ? Draw.PART_NAMES[sel] + ': drag it in the picture' : Draw.PART_NAMES[sel] + ' is off - switch it on to place it') : 'Tap a component to edit it', 980, 474, 21, '#FFD12E', { font: 'bold', literal: true });
+            }
+            if (!listIds().length) c.text('Not part of this look (Max 3 has them)', 980, 190, 20, t.dim, { literal: true });
             drawUI(c, t);
             if (note && Date.now() - noteAt < 6000) c.text(note, 40, 672, 20, '#3DFF93', { literal: true });
             const d = car.data();
-            c.text((d.demo ? 'Demo data' : 'Live car data') + ' - greyed areas: BMW own speed and signs', 40, 694, 15, t.dim, { literal: true });
+            c.text((d.demo ? 'Demo data' : 'Live car data') + (E.glass ? ' - glass view: as on the HUD, black is see-through' : ' - greyed areas: BMW own speed and signs'), 40, 694, 15, t.dim, { literal: true });
             await ui.image('MAIN_GFX', c);
         });
     },

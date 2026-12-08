@@ -18,7 +18,7 @@ function codesOf(t) {
     const rest = t.replace(CODE, (all, l, n) => { codes.push(l.toUpperCase() + n); return ' '; });
     return { codes: codes.slice(0, 3), rest: codes.length ? rest.replace(/[\s,;/-]+/g, ' ').trim() : t };
 }
-const B = { font: 'bold', literal: true }, R = { font: 'label', literal: true };
+const B = { font: 'bsc', literal: true }, R = { font: 'bsc', literal: true };     // Barlow, as the rest of Max 2 / 3, at its baked sizes only (15, 24, 34)
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 
 function drawSign(cv, m, opts) {
@@ -28,21 +28,18 @@ function drawSign(cv, m, opts) {
     const dim = mix('#000000', col, 0.45), soft = withAlpha(col, 0.88);
     const unit = m.unit || '', hasL = !!(m.lanes && m.lanes.lanes && m.lanes.lanes.length);
     const H = hasL ? RH : 104;
-    cv.roundRect(0, 0, RW, H, 12, withAlpha(col, 0.14));
-    if (hasL) cv.line(10, 105, RW - 10, 105, 1.5, withAlpha(col, 0.35));
+    void H;                                             // no card behind it: on the glass a fill is haze over the road
     // arrow top left, the distance beside it
     N.drawArrow(cv, m, 38, 36, 0.78, col, dim);
     const x = 76;
     if (m.dist) {
-        const uw = cv.textWidth(unit, 20, B), d = String(m.dist);
-        const dw = cv.text(d, x, 46, 34, col, B);
-        cv.text(unit, x + dw + 4, 46, 20, col, B);
-        void uw;
+        const dw = cv.text(String(m.dist), x, 46, 34, col, B);
+        cv.text(unit, x + dw + 4, 46, 24, col, B);
     }
     // "then", the turn close behind this one
     const th = m.then || null;
     if (th) {
-        const y = 66, tx = x + cv.text('then', x, y, 15, soft, R) + 6, gap = N.gapText(th.gap, unit, m.uk);
+        const y = 68, tx = x + cv.text('then', x, y, 15, soft, R) + 6, gap = N.gapText(th.gap, unit, m.uk);
         N.drawArrow(cv, th, tx + 12, y - 6, 0.26, col, dim);
         if (gap) cv.text(gap, tx + 28, y, 15, soft, R);
     }
@@ -54,14 +51,16 @@ function drawSign(cv, m, opts) {
             let bx = 10;
             c.codes.forEach((code) => {
                 const sh = SHIELD[code.charAt(0)] || SHIELD.N, tw = cv.textWidth(code, 15, B), w = Math.round(tw + 12);
-                cv.roundRect(bx, 73, w, 21, 5, sh[0]);
-                cv.text(code, bx + w / 2, 89, 15, sh[1], { font: 'bold', literal: true, align: 'center' });
+                cv.roundRect(bx, 76, w, 22, 5, sh[0]);
+                cv.text(code, bx + w / 2, 92, 15, sh[1], { font: 'bsc', literal: true, align: 'center' });
                 bx += w + 5;
             });
-            if (c.rest) { const t = N.wrap(cv, c.rest, 16, RW - bx - 6, B, 1)[0]; if (t) cv.text(t, bx + 2, 89, 16, col, B); }
+            if (c.rest) { const t = N.wrap(cv, c.rest, 24, RW - bx - 6, B, 1)[0] || N.wrap(cv, c.rest, 15, RW - bx - 6, B, 1)[0]; if (t) cv.text(t, bx + 2, 95, cv.textWidth(t, 24, B) <= RW - bx - 6 ? 24 : 15, col, B); }
         } else {
-            const lines = N.wrap(cv, road, 16, RW - 16, B, 2);
-            lines.forEach((l, i) => cv.text(l, 10, 82 + i * 17, 16, col, B));
+            // one line at 24 when it fits, else up to two at 15
+            const one = N.wrap(cv, road, 24, RW - 12, B, 1);
+            if (one.length && one[0] === road) cv.text(road, 6, 96, 24, col, B);
+            else N.wrap(cv, road, 15, RW - 12, B, 2).forEach((l, i) => cv.text(l, 6, 86 + i * 16, 15, col, B));
         }
     }
     // the lanes on the band

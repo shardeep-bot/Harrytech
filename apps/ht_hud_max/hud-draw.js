@@ -12,7 +12,7 @@ const D2 = require('./hud-draw2');
 const LOOKS = ['max1', 'max2', 'max3'];
 // the Configurator's tabs: the parts by function
 const GROUPS = [
-    ['ENGINE', ['rev', 'torque', 'power', 'torqueLine', 'powerLine', 'torqueText', 'powerText', 'coolant', 'oil']],
+    ['ENGINE', ['rev', 'rpmL', 'mArc', 'mBar', 'torque', 'power', 'torqueLine', 'powerLine', 'torqueText', 'powerText', 'coolant', 'oil']],
     ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear']],
     ['ENERGY', ['strip', 'battery', 'volts']],
     ['NAVIGATION', ['nav', 'alerts', 'eta']],
