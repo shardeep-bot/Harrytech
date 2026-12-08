@@ -28,12 +28,15 @@ const THEMES = {
     night: { RPM: '#FFB43A', RPMRED: '#FF4B3B', WHITE: '#FFF1D6', CELL: '#FFB43A', RED: '#FF4B3B', AMBER: '#FFD12E', HOLD: '#FFFFFF', GREEN: '#8CFF6A', BLUE: '#7FC2FF' },
     ice: { RPM: '#8FF0FF', RPMRED: '#FF4B6B', WHITE: '#FFFFFF', CELL: '#8FF0FF', RED: '#FF4B6B', AMBER: '#FFD12E', HOLD: '#FFD12E', GREEN: '#3DFF93', BLUE: '#B7C8FF' },
     // all white: everything white, only the revs in colour
+    // day: only white, red and green (they stay legible in bright sun); warnings are red, nothing is dimmed or tinted
+    day: { RPM: '#FFFFFF', RPMRED: '#FF2D3C', WHITE: '#FFFFFF', CELL: '#FFFFFF', RED: '#FF2D3C', AMBER: '#FFFFFF', HOLD: '#FFFFFF', GREEN: '#3DFF93', BLUE: '#FFFFFF', WARN: '#FF2D3C', DAY: true },
     white: { RPM: '#4DB9FF', RPMRED: '#FF2D3C', WHITE: '#FFFFFF', CELL: '#FFFFFF', RED: '#FFFFFF', AMBER: '#FFFFFF', HOLD: '#FFFFFF', GREEN: '#FFFFFF', BLUE: '#FFFFFF', PLAIN: true },
 };
-let RPM, RPMRED, PLAIN = false, WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
+let WARN, DAY = false, RPM, RPMRED, PLAIN = false, WHITE, CELL, RED, AMBER, HOLD, GREEN, BLUE, MSTRIPE = null;
 function useTheme(name) {
     const t = THEMES[name] || THEMES.classic;
     RPM = t.RPM; RPMRED = t.RPMRED; PLAIN = !!t.PLAIN; WHITE = t.WHITE; CELL = t.CELL; RED = t.RED; AMBER = t.AMBER; HOLD = t.HOLD; GREEN = t.GREEN; BLUE = t.BLUE; MSTRIPE = t.MSTRIPE || null;
+    DAY = !!t.DAY; WARN = t.WARN || t.AMBER;
 }
 useTheme('classic');
 const SCALE_MAX = 8000, CELLS = 46, RED_FROM = 0.85;
@@ -185,7 +188,7 @@ function drawAlerts(cv, d) {
     if (x.kind === 'limit') {                                        // the limit as a round sign
         cv.circle(cx - 50, y, 21, RED); cv.circle(cx - 50, y, 16, '#FFFFFF');
         cv.text(x.limit ? String(x.limit) : '!', cx - 50, y + 7, x.limit && x.limit > 99 ? 17 : 22, '#000000', { align: 'center', font: 'bold', literal: true });
-        if (dist) cv.text(dist, cx - 22, y + 8, 22, DIMA, O);
+        if (dist) cv.text(dist, cx - 22, y + 8, 22, DAY ? WHITE : DIMA, O);
         return;
     }
     const word = x.kind === 'camera' ? 'CAM' : x.kind === 'traffic' ? 'JAM' : 'CAUTION', col = x.kind === 'traffic' ? RED : AMBER;
@@ -227,43 +230,53 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { strip: 'Top bar', status: 'Status row', route: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', middle: 'Gear column', alerts: 'Alerts', nav: 'Directions' };
-const PART_ORDER = ['strip', 'status', 'route', 'rev', 'torque', 'power', 'middle', 'alerts', 'nav'];
+const PART_NAMES = { strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'nav'];
 const NAV_BOX = { x: 350, y: 62, w: 206, h: 148 };
 function dialMetrics(o) {
     const ds = Math.max(0.7, Math.min(1.1, (o && o.dialScale) || 1));
     return { ds, dcy: 73 + SH + 46 * ds };
 }
+/** Where part id sits with no layout (picture pixels); ax / ay: the point it is zoomed about (the middle, or the edge its text is set against). */
 function baseBox(id, o) {
-    const m = dialMetrics(o), ds = m.ds, dcy = m.dcy;
+    const m = dialMetrics(o), ds = m.ds, dcy = m.dcy, cx = 170 + XO;
+    const c = (b) => Object.assign({ ax: b.x + b.w / 2, ay: b.y + b.h / 2 }, b);
     switch (id) {
-        case 'strip': return { x: 0, y: 7, w: 560, h: 16 };
-        case 'status': return { x: 4, y: 26, w: 336, h: 24 };
-        case 'route': return { x: 344, y: 26, w: 212, h: 24 };
-        case 'rev': return { x: 50, y: 62, w: 250, h: 30 };
-        case 'torque': return { x: 75 + XO - 52 * ds, y: dcy - 50 * ds, w: 104 * ds, h: 124 * ds };
-        case 'power': return { x: 265 + XO - 52 * ds, y: dcy - 50 * ds, w: 104 * ds, h: 124 * ds };
-        case 'middle': return { x: 170 + XO - 48, y: dcy - 28, w: 96, h: 112 };
-        case 'alerts': return { x: 350, y: 232, w: 206, h: 40 };
-        case 'nav': return NAV_BOX;
+        case 'strip': return c({ x: 0, y: 7, w: 560, h: 16 });
+        case 'warm': return c({ x: 10, y: 29, w: 92, h: 18, ax: 10 });
+        case 'battery': return c({ x: 106, y: 29, w: 144, h: 18, ax: 106 });
+        case 'volts': return c({ x: 244, y: 29, w: 78, h: 18, ax: 244 });
+        case 'eta': return c({ x: 300, y: 27, w: 250, h: 20, ax: 550 });
+        case 'rev': return c({ x: 50, y: 62, w: 250, h: 30, ax: 50 });
+        case 'torque': return c({ x: 75 + XO - 52 * ds, y: dcy - 50 * ds, w: 104 * ds, h: 124 * ds });
+        case 'power': return c({ x: 265 + XO - 52 * ds, y: dcy - 50 * ds, w: 104 * ds, h: 124 * ds });
+        case 'gear': return c({ x: cx - 32, y: dcy - 20, w: 64, h: 38 });
+        case 'mstripes': return c({ x: cx - 31, y: dcy + 16, w: 62, h: 12 });
+        case 'source': return c({ x: cx - 20, y: dcy + 28, w: 40, h: 16 });
+        case 'warmTemps': return c({ x: cx - 52, y: dcy + 42, w: 104, h: 16 });
+        case 'rear': return c({ x: cx - 52, y: dcy + 62, w: 104, h: 18 });
+        case 'alerts': return c({ x: 350, y: 232, w: 206, h: 40 });
+        case 'nav': return c(NAV_BOX);
         default: return null;
     }
+}
+/** A box with a layout { dx, dy, k } applied (zoom about its anchor, then the move). */
+function boxWith(b, L) {
+    L = L || {};
+    const k = L.k || 1, dx = L.dx || 0, dy = L.dy || 0;
+    return { x: b.ax + dx + (b.x - b.ax) * k, y: b.ay + dy + (b.y - b.ay) * k, w: b.w * k, h: b.h * k };
 }
 /** Every part's box with its layout applied: [{ id, name, x, y, w, h }] (picture pixels). */
 function partBoxes(o) {
     const lay = (o && o.layout) || {};
-    return PART_ORDER.map((id) => {
-        const b = baseBox(id, o), L = lay[id] || {}, k = L.k || 1;
-        const cx = b.x + b.w / 2 + (L.dx || 0), cy = b.y + b.h / 2 + (L.dy || 0);
-        return { id, name: PART_NAMES[id], x: cx - b.w * k / 2, y: cy - b.h * k / 2, w: b.w * k, h: b.h * k };
-    });
+    return PART_ORDER.map((id) => Object.assign({ id, name: PART_NAMES[id] }, boxWith(baseBox(id, o), lay[id])));
 }
-/** The drawing target for part id: cv itself with no layout, else cv moved and zoomed about the part's centre. */
+/** The drawing target for part id: cv itself with no layout, else cv moved and zoomed about the part's anchor. */
 function partTarget(cv, id, o) {
     const L = o && o.layout && o.layout[id];
     if (!L || (!L.dx && !L.dy && (!L.k || L.k === 1))) return cv;
-    const b = baseBox(id, o), k = L.k || 1, ax = b.x + b.w / 2, ay = b.y + b.h / 2;
-    return affine(cv, k, ax - ax * k + (L.dx || 0), ay - ay * k + (L.dy || 0));
+    const b = baseBox(id, o), k = L.k || 1;
+    return affine(cv, k, b.ax - b.ax * k + (L.dx || 0), b.ay - b.ay * k + (L.dy || 0));
 }
 
 function drawHud(cv, d, o) {
@@ -274,31 +287,33 @@ function drawHud(cv, d, o) {
     const P = (id, fn) => fn(partTarget(cv, id, o));
     P('strip', (cv) => { if (show.strip !== false) strip(cv, d); });
     // the status row: a dot for the warm-up state, the hybrid battery with its charge, 12 V (dimmed); the route on the right
-    const T = 42, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true }, DIM = withAlpha(WHITE, 0.62);
-    P('status', (cv) => {
+    const T = 42, B = { align: 'left', font: 'bold', literal: true }, R = { align: 'right', font: 'bold', literal: true }, DIM = DAY ? WHITE : withAlpha(WHITE, 0.62);
+    P('warm', (cv) => {
         if (show.warm !== false && d.warm) {
             cv.circle(19, T - 5, 4.5, PLAIN ? WHITE : d.warm === 'WARM' ? GREEN : d.warm === 'WARMING' ? AMBER : BLUE);
             cv.text(d.warm, 30, T, 13, WHITE, B);
         }
+    });
+    P('battery', (cv) => {
         if (show.battery !== false && isNum(d.soc)) {
             const bx = 108, soc = Math.max(0, Math.min(100, d.soc));
             cv.roundRect(bx, T - 12, 28, 14, 4, withAlpha(WHITE, 0.25));
-            if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, soc < 20 ? AMBER : PLAIN ? WHITE : GREEN);
-            cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, 13, soc < 20 ? AMBER : WHITE, B);
+            if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, soc < 20 ? WARN : PLAIN ? WHITE : GREEN);
+            cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, 13, soc < 20 ? WARN : WHITE, B);
         }
-        if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, 13, d.volts12 < 12.5 ? RED : DIM, B);
     });
+    P('volts', (cv) => { if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, 13, d.volts12 < 12.5 ? RED : DIM, B); });
     // the route: arrival time in white, time left and distance dimmed (a ~ marks an estimate)
-    P('route', (cv) => {
+    P('eta', (cv) => {
         if (show.eta !== false && d.eta) {
             const e = d.eta, w = e.est ? '~' : '', rest = [];
             if (isNum(e.min)) rest.push(w + (e.min >= 60 ? Math.floor(e.min / 60) + ' h ' + (e.min % 60) + ' min' : e.min + ' min'));
             if (e.km !== undefined) rest.push(e.km + ' km');
             const t2 = rest.join('  \u00B7  ');
-            // a delay the car reports, in amber at the far right ("+5 min"), the rest moves left
+            // a delay the car reports, in the warning colour at the far right ("+5 min"), the rest moves left
             const dl = show.delay !== false && isNum(e.delay) && e.delay >= 1 ? '+' + (e.delay >= 60 ? Math.floor(e.delay / 60) + ' h ' + (e.delay % 60) + ' min' : e.delay + ' min') : '';
             let rx = 546;
-            if (dl) { cv.text(dl, rx, T, 15, AMBER, R); rx -= cv.textWidth(dl, 15, R) + 12; }
+            if (dl) { cv.text(dl, rx, T, 15, WARN, R); rx -= cv.textWidth(dl, 15, R) + 12; }
             if (t2) cv.text(t2, rx, T, 15, DIM, R);
             if (e.arrive) cv.text('ARR ' + w + e.arrive, rx - (t2 ? cv.textWidth(t2, 15, R) + 12 : 0), T, 15, WHITE, R);
         }
@@ -311,8 +326,8 @@ function drawHud(cv, d, o) {
     P('power', (cv) => { if (show.power !== false) dial(cv, 265 + XO, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
     // between the two dials: the gear, the M stripes, then only dots for what drives the car (red = the engine, green = the electric
     // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
-    P('middle', (cv) => {
-        if (show.gear !== false) cv.text(gearText(d), 170 + XO, dcy + 12, 38, WHITE, { align: 'center', font: 'num', literal: true });
+    P('gear', (cv) => { if (show.gear !== false) cv.text(gearText(d), 170 + XO, dcy + 12, 38, WHITE, { align: 'center', font: 'num', literal: true }); });
+    P('source', (cv) => {
         if (show.source !== false && d.src) {
             if (PLAIN) cv.text(d.src === 'ENGINE' ? 'E' : d.src === 'ELECTRIC' ? 'EV' : 'E EV', 170 + XO, dcy + 44, 14, WHITE, { align: 'center', font: 'bold', literal: true });
             else {
@@ -320,15 +335,17 @@ function drawHud(cv, d, o) {
                 dots.forEach((c, i) => cv.circle(170 + XO + (i - (dots.length - 1) / 2) * 16, dcy + 36, 5.5, c));
             }
         }
+    });
+    P('warmTemps', (cv) => {
         if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
             const WARM_AT = { OIL: 80, COOLANT: 80, GEARBOX: 60 };
             const x = d.warmLate.slice().sort((p, q) => ((WARM_AT[q.name] || 80) - q.v) - ((WARM_AT[p.name] || 80) - p.v))[0];
             cv.text(x.name + ' ' + Math.round(x.v) + '\u00B0', 170 + XO, dcy + 54, 13, x.cold ? BLUE : AMBER, { align: 'center', font: 'bold', literal: true });
         }
-        if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170 + XO, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true });
-        // the three M stripes, between the gear and what drives the car
-        if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[141 + XO + i * 20, dcy + 19], [141 + XO + i * 20 + 18, dcy + 19], [141 + XO + i * 20 + 18, dcy + 24], [141 + XO + i * 20, dcy + 24]], c));
     });
+    P('rear', (cv) => { if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170 + XO, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true }); });
+    // the three M stripes, between the gear and what drives the car
+    P('mstripes', (cv) => { if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[141 + XO + i * 20, dcy + 19], [141 + XO + i * 20 + 18, dcy + 19], [141 + XO + i * 20 + 18, dcy + 24], [141 + XO + i * 20, dcy + 24]], c)); });
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
     if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 244, 262, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
 }
@@ -355,4 +372,4 @@ function drawTestPattern(cv) {
     cv.text('Find the lines you can see whole, then set Zoom and Move', 140, 400, 14, '#FFFFFF', { align: 'left', font: 'bold', literal: true });
 }
 
-module.exports = { THEMES, IW, IH, SCENE, drawHud, drawTestPattern, gearText, affine, partBoxes, partTarget, baseBox, PART_NAMES, PART_ORDER, NAV_BOX };
+module.exports = { THEMES, IW, IH, SCENE, drawHud, drawTestPattern, gearText, affine, partBoxes, partTarget, baseBox, boxWith, PART_NAMES, PART_ORDER, NAV_BOX };

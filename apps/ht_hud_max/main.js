@@ -273,8 +273,8 @@ function startHud(ctx) {
         };
         const navPlace = () => {
             // the rich directions panel: its place in the picture, moved and zoomed by the layout; the layer is a fixed size, the panel at its top left
-            const r = placeOf(), sc = r.w / IW, B = Draw.NAV_BOX, L = layout.nav || {}, k = navK();
-            const tlx = B.x + B.w / 2 + (L.dx || 0) - B.w * k / 2, tly = B.y + B.h / 2 + (L.dy || 0) - B.h * k / 2;
+            const r = placeOf(), sc = r.w / IW, bb = Draw.boxWith(Draw.baseBox('nav', drawOpts()), Object.assign({}, layout.nav, { k: navK() }));
+            const tlx = bb.x, tly = bb.y;
             const w = Math.round(NAVW * sc), h = Math.round(NAVH * sc);
             return { x: clamp(r.x + Math.round(tlx * sc), 0, SCENE.w - w), y: clamp(r.y + Math.round(tly * sc), 0, SCENE.h - h), w, h };
         };
@@ -434,12 +434,12 @@ mgu.run({
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
-        const BTN = () => (E.on ? [['done', 'DONE'], ['zin', 'ZOOM +'], ['zout', 'ZOOM -'], ['rpart', 'RESET PART'], ['rall', 'RESET ALL']] : [['edit', 'EDIT LAYOUT']]).map((q, i) => ({ id: q[0], label: q[1], x: 1020, y: 330 + i * 66, w: 300, h: 54 }));
+        const BTN = () => (E.on ? [['done', 'DONE'], ['zin', 'ZOOM +'], ['zout', 'ZOOM -'], ['onoff', E.sel ? (partOn(E.sel) ? 'TURN OFF' : 'TURN ON') : 'ON / OFF'], ['rpart', 'RESET PART'], ['rall', 'RESET ALL']] : [['edit', 'EDIT LAYOUT']]).map((q, i) => ({ id: q[0], label: q[1], x: 1020, y: 330 + i * 58, w: 300, h: 48 }));
         const btnAt = (x, y) => BTN().find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
         const drawButtons = (c, t) => {
             BTN().forEach((b) => {
                 c.roundRect(b.x, b.y, b.w, b.h, 10, b.id === 'done' ? '#2FBF71' : '#33373D');
-                c.text(b.label, b.x + b.w / 2, b.y + 36, 26, '#FFFFFF', { align: 'center', font: 'bold', literal: true });
+                c.text(b.label, b.x + b.w / 2, b.y + 33, 24, '#FFFFFF', { align: 'center', font: 'bold', literal: true });
             });
             if (E.on) {
                 c.text(E.sel ? Draw.PART_NAMES[E.sel] + ' selected: drag it, ZOOM + / -' : 'Tap or long press a part to select it', 1020, 300, 20, '#FFD12E', { literal: true });
@@ -452,17 +452,27 @@ mgu.run({
         const editOverlay = (c, pv, o) => {
             try { NavPic.drawRich(Draw.affine(Draw.partTarget(pv, 'nav', o), 1, Draw.NAV_BOX.x, Draw.NAV_BOX.y, { noClear: true }), SAMPLE_NAV, { color: [255, 255, 255, 255], align: 'right' }); } catch (e) { /* the sample directions are only a guide */ }
             Draw.partBoxes(o).forEach((b) => {
-                const on = b.id === E.sel;
-                frameOf(c, pv, b, on ? '#FFD12E' : 'rgba(255,255,255,0.35)', on ? 2 : 0.8);
-                if (on) pv.text(b.name, b.x + 2, Math.max(10, b.y - 3), 11, '#FFD12E', { align: 'left', font: 'bold', literal: true });
+                const on = b.id === E.sel, off = !partOn(b.id);
+                frameOf(c, pv, b, on ? '#FFD12E' : off ? 'rgba(255,90,90,0.6)' : 'rgba(255,255,255,0.35)', on ? 2 : 0.8);
+                if (on || off) pv.text(b.name + (off ? ' (off)' : ''), b.x + 2, Math.max(10, b.y - 3), 11, on ? '#FFD12E' : '#FF6B6B', { align: 'left', font: 'bold', literal: true });
             });
         };
         /** Keep part id's box inside the picture. */
         const fit = (id) => {
             const L = hud.layout()[id]; if (!L) return;
-            const b = Draw.baseBox(id, drawOpts()), k = L.k || 1, w = b.w * k, h = b.h * k;
-            const cx = Math.max(w / 2, Math.min(Draw.IW - w / 2, b.x + b.w / 2 + (L.dx || 0))), cy = Math.max(h / 2, Math.min(Draw.IH - h / 2, b.y + b.h / 2 + (L.dy || 0)));
-            L.dx = Math.round(cx - b.x - b.w / 2); L.dy = Math.round(cy - b.y - b.h / 2);
+            const bb = Draw.boxWith(Draw.baseBox(id, drawOpts()), L);
+            let mx = 0, my = 0;
+            if (bb.x < 0) mx = -bb.x; else if (bb.x + bb.w > Draw.IW) mx = Draw.IW - bb.x - bb.w;
+            if (bb.y < 0) my = -bb.y; else if (bb.y + bb.h > Draw.IH) my = Draw.IH - bb.y - bb.h;
+            L.dx = Math.round((L.dx || 0) + mx); L.dy = Math.round((L.dy || 0) + my);
+        };
+        /* what the ON / OFF button switches: the part's own setting(s), the same ones as in Settings */
+        const PART_SETTING = { strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
+            gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'] };
+        const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => settings.get(k) !== false));
+        const setPart = (id, on) => {
+            if (id === 'nav') { settings.set('navDirections', on ? 'route' : 'off'); return; }
+            (PART_SETTING[id] || []).forEach((k) => settings.set(k, on));
         };
         const press = (id) => {
             const lay = hud.layout();
@@ -471,8 +481,9 @@ mgu.run({
             if (id === 'rall') { hud.setLayout({}); E.sel = null; hud.saveLayout(); return; }
             if (!E.sel) return;
             if (id === 'rpart') { delete lay[E.sel]; hud.saveLayout(); return; }
+            if (id === 'onoff') { setPart(E.sel, !partOn(E.sel)); return; }
             const L = lay[E.sel] || (lay[E.sel] = { dx: 0, dy: 0, k: 1 });
-            L.k = Math.max(0.5, Math.min(E.sel === 'nav' ? 1.5 : 1.6, Math.round(((L.k || 1) + (id === 'zin' ? 0.05 : -0.05)) * 100) / 100));
+            L.k = Math.max(0.5, Math.min(E.sel === 'nav' ? 1.5 : 2, Math.round(((L.k || 1) + (id === 'zin' ? 0.05 : -0.05)) * 100) / 100));
             fit(E.sel); hud.saveLayout();
         };
         let down = null;
