@@ -86,9 +86,11 @@ function startHud(ctx) {
             'de.bmw.infotainment.drivingexcitement.FES': {
                 // the driving mode (Live Data reads it the same way): Sport, Sport plus and Sport individual hide the rev line
                 statusFESVehicleDynamicSwitchHMI: (v) => {
-                    const r = v && v.actualValueModeDrivingExperience;
-                    live.sport = r === 'SPORT_DYNAMIC' || r === 'SPORT_EXPERT' || r === 1 || r === 2 || r === 3;
-                    live.sportAt = Date.now();
+                    // any Sport the car names (SPORT, SPORT_DYNAMIC, SPORT_EXPERT, SPORT_INDIVIDUAL ...) or numbers it 1 to 3 (Sport, Sport plus, Sport individual)
+                    const r = v && typeof v === 'object' ? v.actualValueModeDrivingExperience : v, n = Number(r);
+                    live.sport = (typeof r === 'string' && /SPORT/i.test(r)) || (isFinite(n) && n >= 1 && n <= 3);
+                    live.sportAt = Date.now(); live.modeRaw = r;
+                    if ((live.modeLogged || 0) < 8) { live.modeLogged = (live.modeLogged || 0) + 1; log.info('driving mode: ' + JSON.stringify(v) + ' -> sport ' + live.sport); }
                 },
             },
             'de.bmw.powertrain.Powertrain': {
@@ -210,7 +212,8 @@ function startHud(ctx) {
             out.warm = ws.state; out.warmLate = ws.late;
             out.misfire = misfire ? misfire.alert(now) : null;
             { const ra = rear && !d.demo && settings.get('showRearSteer') !== false ? rear.angle() : null; out.rearDeg = ra && ra.valid === 1 ? ra.deg : null; }
-            out.sportMode = live.sport === true && Date.now() - (live.sportAt || 0) < 3600000;
+            out.sportMode = live.sport === true;
+            out.modeRaw = live.modeRaw === undefined ? null : live.modeRaw;
             out.sport = settings.get('hideRevSport') !== false && out.sportMode;
             out.trip = { cons1: trip.cons1 || null, cons2: trip.cons2 || null, speed1: trip.speed1 || null, time: trip.time || null, dist: isN(trip.dist) ? trip.dist : null,
                 tank: isN(trip.tank) ? trip.tank : null, range: isN(trip.range) ? trip.range : null, coolant: isN(d.coolant) ? d.coolant : null, oil: isN(d.oil) ? d.oil : null };
@@ -698,7 +701,7 @@ mgu.run({
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
             c.text('CONFIGURATOR', 40, 76, 30, t.text, { font: 'bold', literal: true });
-            c.text(status(), 40, 98, 14, t.dim, { literal: true });
+            { const fd = frameData(); c.text(status() + '  -  driving mode: ' + (fd.modeRaw === null ? 'not reported yet' : String(fd.modeRaw)) + (fd.sportMode ? ' (SPORT: hiding parts)' : ''), 40, 98, 14, fd.sportMode ? '#FFC266' : t.dim, { literal: true }); }
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
             c.fillRect(726, 44, 2, 464, '#2A2E35');

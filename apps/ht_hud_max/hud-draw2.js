@@ -111,9 +111,12 @@ const lAt = (t) => {                                                 // the poin
 };
 function lRev(cv, d, o, ox, oy) {
     // as the original (BMW M HUD): a thin bright rail along the top of the whole line, a band under it (10 px on the diagonal, 7 px along the top)
-    // that the revs fill, small ticks every 1000 rpm (longer at the even ones), the figures 0 2 4 6 8, a small red square at the end of the fill
+    // that the revs fill, small ticks every 1000 rpm (longer at the figures), the figures 0 1 2 3 6 8, a small red square at the end of the fill.
+    // The scale (0.6.4): 0 to 3000 rpm take 75 % of the line (where the car mostly is), 3000 to 8000 rpm the last 25 %.
+    const L_KNEE = 3000, L_POS = 0.75;
+    const pos = (r) => (r <= L_KNEE ? L_POS * r / L_KNEE : L_POS + (1 - L_POS) * (Math.min(r, SCALE_MAX) - L_KNEE) / (SCALE_MAX - L_KNEE));
     const rpm = isNum(d.rpm) ? Math.max(0, Math.min(SCALE_MAX, d.rpm)) : 0, redline = o.redline || 6500;
-    const f = rpm / SCALE_MAX, fr = Math.min(1, (redline - 300) / SCALE_MAX);
+    const f = pos(rpm), fr = Math.min(1, pos(redline - 300));
     const N = 160, bw = (t) => 10 - 3 * Math.min(1, t / 0.3);
     const Q = [];
     for (let i = 0; i <= N; i++) {
@@ -133,16 +136,17 @@ function lRev(cv, d, o, ox, oy) {
         cv.line(a.cx, a.cy, a.cx + (b.cx - a.cx) * k, a.cy + (b.cy - a.cy) * k, a.w, a.t >= fr ? RPMRED : WHITE);
     }
     for (let i = 0; i < N; i++) { const a = Q[i], b = Q[i + 1]; cv.line(a.x, a.y, b.x, b.y, 3.5, WHITE); }       // the rail
-    for (let k = 1; k <= 8; k++) {                                   // ticks every 1000 rpm, longer at 2 4 6 8
-        const q = Q[k * N / 8], len = k % 2 ? 3 : 5, y0 = q.w + 3;
+    const FIG = [0, 1, 2, 3, 6, 8];
+    for (let k = 1; k <= 8; k++) {                                   // ticks every 1000 rpm, longer at the figures
+        const q = Q[Math.round(pos(k * 1000) * N)], len = FIG.indexOf(k) >= 0 ? 5 : 3, y0 = q.w + 3;
         cv.line(q.x + q.nx * y0, q.y + q.ny * y0, q.x + q.nx * (y0 + len), q.y + q.ny * (y0 + len), 2, WHITE);
     }
     if (f > 0.01) { const q = Q[Math.min(N, Math.round(f * N))]; cv.fillRect(q.x + q.nx * (q.w - 1) - 2.5, q.y + q.ny * (q.w - 1) - 2.5, 5, 5, RED); }   // the red square at the end of the fill
-    for (let i = 0; i <= 4; i++) {                                   // the figures
-        const q = Q[i * N / 4];
-        if (i === 0) cv.text('0', q.x + 17, q.y + 26, F15, WHITE, TC);
-        else cv.text(String(i * 2), q.x + (i === 1 ? 6 : 0), Q[N].y + 29, F15, WHITE, TC);
-    }
+    FIG.forEach((v) => {                                             // the figures
+        const q = Q[Math.round(pos(v * 1000) * N)];
+        if (v === 0) cv.text('0', q.x + 17, q.y + 26, F15, WHITE, TC);
+        else cv.text(String(v), q.x + (v === 1 ? 6 : 0), Q[N].y + 29, F15, WHITE, TC);
+    });
 }
 
 
