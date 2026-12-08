@@ -43,6 +43,8 @@ function shifted(c, ox, oy, k) {
         quad: (pts, col) => c.quad(p(pts), col),
         stroke: (pts, w, col) => c.stroke(p(pts), w * k, col),
         text: (s, x, y, size, col, opts) => c.text(s, ox + x * k, oy + y * k, size * k, col, opts),
+        roundRect: (x, y, w, h, r, col) => c.roundRect(ox + x * k, oy + y * k, w * k, h * k, r * k, col),
+        circle: (x, y, r, col) => c.circle(ox + x * k, oy + y * k, r * k, col),
     };
 }
 
