@@ -209,7 +209,7 @@ function startHud(ctx) {
         // the car's own trip figures (Apple Maps / Waze on CarPlay, or BMW navigation): read-only, started 30 s after the gauges are up, and guarded
         let carEta = null;
         { const tE = setTimeout(() => { try { carEta = require('./route_eta').start(ctx, log); } catch (e) { carEta = null; log.info('car trip figures off: ' + (e && e.message || e)); } }, 30000); if (tE.unref) tE.unref(); }
-        const route = { len: 0, at: 0 };
+        const route = { covered: 0, left: NaN, at: 0 };
         const frameData = () => {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
@@ -291,13 +291,32 @@ function startHud(ctx) {
                     out.eta = e;
                 }
             } catch (e) { /* keep the estimate */ }
-            // the route so far (the ETA card's progress line): the most km left seen since this route started is taken as its length
+            // the route so far (the ETA card's progress line), 0.6.8 / 0.10.7: the km driven since the route started (from the speed) against
+            // the km driven plus the km still to go, so a detour only moves the bar a little and nothing restarts it. Kept in a hidden setting,
+            // so a stop with the car off, an app restart or a gap in the guidance carries on. A new route: the km left jumps up by more than
+            // 20 km and half again, or no guidance for 3 hours.
             {
                 const kmNow = out.eta && out.eta.km !== undefined ? Number(out.eta.km) : NaN;
+                if (!route.loaded) {
+                    route.loaded = true;
+                    try { const r = JSON.parse(settings.get('routeState') || '{}'); if (r && isFinite(r.covered) && isFinite(r.left) && isFinite(r.at)) Object.assign(route, r); } catch (e) { /* none kept */ }
+                }
+                const dt = route.tick ? Math.min(2, (now - route.tick) / 1000) : 0;
+                route.tick = now;
                 if (isFinite(kmNow) && kmNow >= 0) {
-                    if (!route.at || now - route.at > 120000 || kmNow > route.len + 2) route.len = kmNow;     // a new route (or the first figure of one)
-                    route.len = Math.max(route.len, kmNow); route.at = now;
-                    if (route.len > 0.2) out.eta.done = 1 - kmNow / route.len;
+                    const stale = !route.at || now - route.at > 3 * 3600000;
+                    const newDest = isFinite(route.left) && kmNow > route.left + 20 && kmNow > route.left * 1.5;
+                    if (stale || newDest) { route.covered = 0; route.started = now; }
+                    if (isN(d.speed) && d.speed > 1 && dt > 0) route.covered += d.speed * dt / 3600;
+                    route.left = kmNow; route.at = now;
+                    const total = route.covered + kmNow;
+                    if (total > 0.2) out.eta.done = Math.max(0, Math.min(1, route.covered / total));
+                    if (!route.savedAt || now - route.savedAt > 30000 || stale || newDest) {
+                        route.savedAt = now;
+                        settings.set('routeState', JSON.stringify({ covered: Math.round(route.covered * 100) / 100, left: route.left, at: route.at, started: route.started || now }));
+                    }
+                } else if (isN(d.speed) && d.speed > 1 && dt > 0 && route.at && now - route.at < 3 * 3600000) {
+                    route.covered += d.speed * dt / 3600;                 // driving on through a gap in the guidance still counts
                 }
             }
             // alerts the car lists ahead: speed camera, speed limit, traffic (what the phone's maps send, if anything)

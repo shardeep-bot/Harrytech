@@ -11,7 +11,9 @@
  * them to the car's own speed (learned while the four agree, else the median of the four).
  *   kind 'front': one front wheel against the other   'rear': one rear wheel against the other
  *   kind 'axle':  the front pair against the rear pair (no wheel alone is off); left out with opts.sameAxleOnly (only the two wheels of one axle are compared)
- * Needs the car above MIN_KMH, a difference of more than TOL (and 4 km/h) held for HOLD_MS; the alert then stays for SHOW_MS.
+ * Needs the car above MIN_KMH, a difference of more than TOL (and 4 km/h) held for HOLD_MS; the alert then stays for SHOW_MS while the car
+ * keeps moving, its figures updated every frame; it ends at once when the car slows under MIN_KMH or the wheel speeds stop or turn invalid.
+ * Invalid: 65000 and up (the car sends 65407 when parked, not only 65535). The raw values are logged every 30 s, to decode them.
  */
 const MIN_KMH = 15, TOL = 0.08, MIN_DIFF_KMH = 4, HOLD_MS = 200, SHOW_MS = 10000, FRESH_MS = 1000;
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
@@ -39,9 +41,10 @@ class WheelSlip {
             }
         };
         walk(v, 0);
-        if (this.seen < 3) { this.seen++; this.log.info('wheel speeds raw: ' + JSON.stringify(v)); }
+        const nowMs = Date.now();
+        if (this.seen < 3 || nowMs - (this.loggedAt || 0) > 30000) { this.seen++; this.loggedAt = nowMs; this.log.info('wheel speeds raw: ' + JSON.stringify(v)); }
         this.rawAt = Date.now(); this.last = got;
-        if (WHEELS.some((w) => typeof got[w] !== 'number' || !isFinite(got[w]) || got[w] < 0 || got[w] >= 65535)) { this.raw = null; return; }
+        if (WHEELS.some((w) => typeof got[w] !== 'number' || !isFinite(got[w]) || got[w] < 0 || got[w] >= 65000)) { this.raw = null; return; }
         this.raw = got; this.rawAt = Date.now();
     }
 
@@ -76,9 +79,14 @@ class WheelSlip {
     update(speed, now) {
         now = now || Date.now();
         const keep = () => (this.alertState && now < this.alertState.until ? this.alertState : (this.alertState = null));
-        if (!this.raw || now - this.rawAt > FRESH_MS || typeof speed !== 'number' || !isFinite(speed) || speed < MIN_KMH) { this.since = 0; return keep(); }
+        // stopped, slow, or no good wheel speeds: no slip, and an alert still showing ends now (it kept old figures for 10 s before)
+        if (!this.raw || now - this.rawAt > FRESH_MS || typeof speed !== 'number' || !isFinite(speed) || speed < MIN_KMH) { this.since = 0; this.alertState = null; return null; }
         const w = this.wheels(speed);
-        if (!w) { this.since = 0; return keep(); }
+        if (!w) { this.since = 0; this.alertState = null; return null; }
+        if (this.alertState) {                                          // a showing alert follows the wheels and the car as they are now
+            const round = {}; WHEELS.forEach((x) => { round[x] = Math.round(w[x]); });
+            this.alertState.wheels = round; this.alertState.car = Math.round(speed);
+        }
         const avg = (a, b) => (a + b) / 2;
         const F = avg(w.FL, w.FR), R = avg(w.RL, w.RR), all = (F + R) / 2;
         if (all < 1) { this.since = 0; return keep(); }
@@ -105,7 +113,7 @@ class WheelSlip {
         if (now - this.since >= HOLD_MS || this.alertState) {
             const round = {}; WHEELS.forEach((x) => { round[x] = Math.round(w[x]); });
             ev.wheels = round; ev.car = Math.round(speed); ev.until = now + SHOW_MS;
-            if (!this.alertState) this.log.info('wheel slip: ' + ev.title + ' ' + ev.sub + ' ' + JSON.stringify(round));
+            if (!this.alertState) this.log.info('wheel slip: ' + ev.title + ' ' + ev.sub + ' ' + JSON.stringify(round) + ' car ' + Math.round(speed) + ' raw ' + JSON.stringify(this.raw));
             this.alertState = ev;
         }
         return keep();

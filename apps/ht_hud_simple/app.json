@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
   "description": "Head-up display: the 0.9.16 look (angled rev bar, torque and power dials, cell strip, gear, E red / E green for engine / electric) plus an ETA card with route progress, sign-style directions with coloured road numbers, alerts, torque / power as text, twin RPM + torque meters (arc or bars), and a Configurator on the app screen to move, zoom and colour every part.",
-  "version": "0.10.6",
+  "version": "0.10.7",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -558,6 +558,19 @@
     {
       "key": "saved",
       "label": "Saved layouts",
+      "type": "choice",
+      "default": "{}",
+      "options": [
+        [
+          "{}",
+          "None"
+        ]
+      ],
+      "hidden": true
+    },
+    {
+      "key": "routeState",
+      "label": "Journey progress (kept between restarts)",
       "type": "choice",
       "default": "{}",
       "options": [
