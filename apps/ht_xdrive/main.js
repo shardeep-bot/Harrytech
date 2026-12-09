@@ -18,7 +18,7 @@ const Car = require('./kit/car');
 const { drawScreen } = require('./screen');
 
 const W = 1600, H = 520;
-const SPLIT_STALE = 10000, LMV_STALE = 3000, IDLE_NEW_DRIVE = 10 * 60 * 1000;
+const SPLIT_STALE = 10000, LMV_STALE = 3000;
 const SPLIT_OK = (q) => q === undefined || q === null || q === 2 || q === 10 ||
     q === 'SIGNALWERT_IST_GUELTIG' || q === 'SIGNALWERT_IST_GUELTIG__REKALIBRIERUNGSBEDARF';
 const isNum = G.isNum;
@@ -44,7 +44,49 @@ mgu.run({
                 },
             },
         };
-        const car = new Car(ctx, ['speed', 'rpm', 'gear', 'torque'], extra);
+        /* ---------- chassis tiles (0.3.0): tilt, rotation rates, steering, road gradient (as Live Data reads them) ---------- */
+        const ch = { roll: null, pitch: null, yaw: null, steer: null, gradA: null, gradX: null, at: {} };
+        const rate = (raw) => (typeof raw === 'number' && raw !== 65535 ? raw * 0.005 - 163.84 : null);
+        let chLogged = 0;
+        const chLog = (what, v) => { if (chLogged < 12) { chLogged++; log.info('chassis raw ' + what + ': ' + JSON.stringify(v)); } };
+        extra['de.bmw.infotainment.vehicle.CDS'] = {
+            datenFahrdynamiksensorErweitert: (v) => { chLog('roll/pitch', v); ch.roll = rate(v && v.wankgeschwindigkeitSchwerpunkt); ch.pitch = rate(v && v.nickgeschwindigkeitSchwerpunkt); ch.at.rp = Date.now(); },
+        };
+        extra['de.bmw.infotainment.vehicle.CDS2'] = {
+            statusYawVelocityVehicle: (v) => { chLog('yaw', v); ch.yaw = rate(v && v.yawVelocityVehicle); ch.at.yaw = Date.now(); },
+        };
+        extra['de.bmw.chassis.SteeringAngle'] = {
+            ActualSteeringAngleDriver: (v) => { const n = v && v.actualValueSteeringAngleDriver; if (typeof n === 'number' && n !== 65535) { ch.steer = (n > 32767 ? n - 65536 : n) * 0.04395; ch.at.steer = Date.now(); } },
+        };
+        extra['de.bmw.chassis.VehicleModel'] = {
+            LaneSlope: (v) => { chLog('gradient', v); ch.gradA = v ? v.actualValueLongitudinalGradientRoadway : null; ch.gradX = v ? v.actualValueTransverseGradientRoadway : null; ch.at.grad = Date.now(); },
+        };
+        const car = new Car(ctx, ['speed', 'rpm', 'gear', 'torque', 'accel'], extra);
+        let rear = null;
+        try {
+            const { RearSteer } = require('./rear_steer');
+            rear = new RearSteer(ctx, log, () => Date.now() - lastFrame < 1500).start();
+        } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
+        const fresh = (k, ms) => ch.at[k] && Date.now() - ch.at[k] < (ms || 2000);
+        // tilt from the acceleration sensors: standing or slow, they feel mostly gravity (g = sin(angle)); moving faster they feel the driving too
+        const tiltSm = { p: null, r: null };
+        function chassisView() {
+            const d = car.data();
+            if (d.demo) {
+                const t = Date.now() / 1000;
+                return { pitch: 8 * Math.sin(t / 5), roll: 12 * Math.sin(t / 7), rollRate: 6 * Math.sin(t / 2), pitchRate: 4 * Math.sin(t / 3), yawRate: 15 * Math.sin(t / 4),
+                    steer: 180 * Math.sin(t / 4), rear: -1.5 * Math.sin(t / 4), gradAlong: 32768, gradAcross: 32768, speed: 5 };
+            }
+            const slow = typeof d.speed === 'number' && d.speed < 10;
+            const asin = (g) => (typeof g === 'number' && isFinite(g) ? Math.asin(Math.max(-1, Math.min(1, g))) * 180 / Math.PI : null);
+            const p = slow ? asin(d.gLong) : null, r = slow ? asin(d.gLat) : null;
+            tiltSm.p = p === null ? null : tiltSm.p === null ? p : tiltSm.p + (p - tiltSm.p) * 0.2;
+            tiltSm.r = r === null ? null : tiltSm.r === null ? r : tiltSm.r + (r - tiltSm.r) * 0.2;
+            const ra = rear ? rear.angle() : null;
+            return { pitch: tiltSm.p, roll: tiltSm.r, rollRate: fresh('rp') ? ch.roll : null, pitchRate: fresh('rp') ? ch.pitch : null, yawRate: fresh('yaw') ? ch.yaw : null,
+                steer: fresh('steer') ? ch.steer : null, rear: ra && ra.valid === 1 ? ra.deg : null, rearNote: rear ? rear.info() : 'rear steering: not available',
+                gradAlong: fresh('grad', 5000) ? ch.gradA : null, gradAcross: fresh('grad', 5000) ? ch.gradX : null, speed: d.speed };
+        }
 
         /* ---------- the transfer case: front axle torque (read-only UDS 22), only while this screen shows ---------- */
         let lastFrame = 0, lmvBusy = false, lmvFails = 0, lmvTry = 0, qualTry = 0;
@@ -140,28 +182,6 @@ mgu.run({
             });
         }
 
-        /* ---------- peaks and averages of this drive ---------- */
-        // a drive restarts with the button, or when the car has stood still for 10 minutes or more
-        let P;
-        const newDrive = (now) => {
-            P = { fNm: 0, rNm: 0, fKw: 0, rKw: 0, sFn: 0, nFn: 0, sRn: 0, nRn: 0, sFk: 0, nFk: 0, sRk: 0, nRk: 0, sPct: 0, nPct: 0, since: now, idleSince: null };
-        };
-        newDrive(Date.now());
-        const sampleTimer = setInterval(() => {
-            try {
-                const now = Date.now(), a = axles(now), d = car.data();
-                const moving = isNum(d.speed) && d.speed >= 1;
-                if (!moving) { if (P.idleSince === null) P.idleSince = now; }
-                else { if (P.idleSince !== null && now - P.idleSince >= IDLE_NEW_DRIVE) newDrive(now); P.idleSince = null; }
-                if (isNum(a.frontNm)) { P.fNm = Math.max(P.fNm, a.frontNm); P.sFn += a.frontNm; P.nFn++; }
-                if (isNum(a.rearNm)) { P.rNm = Math.max(P.rNm, a.rearNm); P.sRn += a.rearNm; P.nRn++; }
-                if (isNum(a.frontKw)) { P.fKw = Math.max(P.fKw, a.frontKw); P.sFk += a.frontKw; P.nFk++; }
-                if (isNum(a.rearKw)) { P.rKw = Math.max(P.rKw, a.rearKw); P.sRk += a.rearKw; P.nRk++; }
-                if (isNum(a.rearPct) && isNum(d.rpm) && d.rpm > 400) { P.sPct += a.rearPct; P.nPct++; }       // the split only counts with the engine running
-            } catch (e) { log.warn('sample: ' + e); }
-        }, 250);
-        process.on('exit', () => clearInterval(sampleTimer));
-
         /* ---------- drawing ---------- */
         async function render() {
             lastFrame = Date.now();
@@ -172,13 +192,11 @@ mgu.run({
                 const why = rd && cfg.front.length ? ((rd.raws[rd.key(cfg.front[0])] || {}).why || 'no answer yet') : 'not available';
                 note = 'transfer case: ' + why + '  \u00b7  car split: ' + (live.splitRawN ? 'last ' + live.splitRawLast : 'not sent');
             }
-            drawScreen(cv, t, { a, P, unit: settings.get('powerUnit'), since: new Date(P.since), status, note }, W);
+            drawScreen(cv, t, { a, c: chassisView(), unit: settings.get('powerUnit'), status, note }, W);
             G.frame(cv, t, ['xDrive'], 0, [car.data().demo && { text: 'DEMO' }]);
             await ui.image('MAIN_GFX', cv);
         }
 
-        const reset = () => { newDrive(Date.now()); return render(); };
-        ui.onClick('BTN_ACTION', reset);
         ctx.loop('MAIN', 10, render);
         render().then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
     },

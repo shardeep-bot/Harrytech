@@ -1,8 +1,8 @@
 {
   "id": "ht_xdrive",
   "title": "HT xDrive",
-  "description": "Live torque and power split between the front and rear axle (xDrive): an X5 line drawing with a ring on the driving axle, per-axle numbers, peaks and the averages of the drive. Read-only.",
-  "version": "0.2.3",
+  "description": "Live torque and power split between the front and rear axle (xDrive) on an X5 line drawing, plus the steering (steering wheel and rear axle steering angles) and pitch, roll and yaw dials drawn with the car's side and rear views. Read-only.",
+  "version": "0.3.0",
   "vendor": "custom",
   "loggingId": "OAH4",
   "iconGlyph": "gauge",
@@ -23,7 +23,8 @@
       ]
     },
     "de.bmw.infotainment.vehicle.CDS": {
-      "statusEngineSpeed2": "rs"
+      "statusEngineSpeed2": "rs",
+      "datenFahrdynamiksensorErweitert": "rs"
     },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusCarSpeed2": "rs"
@@ -41,6 +42,20 @@
     "de.bmw.infrastructure.analytics.BasicDataSet": {
       "_optional": "the car's own front/rear torque split (valueDistributionLongitudinalTorqueRearAxisFrontAxis)",
       "basicDataSet": "s"
+    },
+    "de.bmw.infotainment.vehicle.CDS2": {
+      "_optional": "acceleration (tilt) and yaw rate for the chassis tiles",
+      "statusLongitudinalAccelerationMassCenter": "rs",
+      "statusLateralAccelerationMassCenter": "rs",
+      "statusYawVelocityVehicle": "rs"
+    },
+    "de.bmw.chassis.SteeringAngle": {
+      "_optional": "the steering wheel angle for the chassis tiles",
+      "ActualSteeringAngleDriver": "rs"
+    },
+    "de.bmw.chassis.VehicleModel": {
+      "_optional": "the road gradient (raw) for the chassis tiles",
+      "LaneSlope": "rs"
     }
   },
   "screens": [
@@ -49,10 +64,6 @@
       "kind": "canvas",
       "title": "HT xDrive",
       "buttons": [
-        [
-          "BTN_ACTION",
-          "New drive"
-        ],
         [
           "BTN_SETTINGS",
           "Settings"
@@ -169,5 +180,8 @@
         ]
       ]
     }
+  ],
+  "shared": [
+    "rear_steer.js"
   ]
 }

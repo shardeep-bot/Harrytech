@@ -159,6 +159,16 @@ valid 1..10000; transfer case front torque raw x 0.25, signed). HT xDrive also r
 0x20 / 0x21 = all-wheel drive, 0xE8 = rear-wheel drive, as the xDrive remover (mazzahaker/idrive8-features) and xDrive Control (inotbarnacle/iDriveDeck)
 decode it) and shows it under the car. HT xDrive itself never writes: those two apps do (they switch xDrive off) and are not part of it.
 
+0.3.0 is one page in two halves (peaks, averages and the New drive button are gone). Left: the live front/rear torque split, the axle
+numbers on top and the car with a ring on each driving wheel under them. Right, on top: the steering wheel angle, drawn with the owner's own steering wheel turning (and the front wheels,
+about wheel / 15) and the rear axle steering angle (rear steering unit 0x2B, 22 DB33, read-only, with same way / opposite to the front), drawn with the
+owner's rear steering icon whose rear wheels turn with the angle (five times larger than real). When the front and rear wheels are
+turned the same way (steering wheel over 3 degrees, rear over 0.1), a large red CRAB MODE shows.
+Right, below: three dials. PITCH and ROLL turn the owner's own side and rear drawings (traced by kit/tools/make_tilt_icons.py into
+tilticons.js) with the ground by the angle, from the acceleration sensors (standing or under 10 km/h), ticks every 10 degrees, amber from
+20; YAW shows the turn rate as an arc from 12 o'clock (half a turn = 60 deg/s). Rates from CDS / CDS2 as Live Data reads them. The car's own
+road gradient (VehicleModel.LaneSlope) is shown raw (its scaling is not decoded yet, the raw values are logged). Not verified on the car.
+
 ## HT xDrive Off (writes to the car)
 
 `apps/ht_xdrive_off` is the only app here that **writes** to the car, and it is a separate app so HT HUD Widgets and HT xDrive stay read-only. It sends one request, `2E DB E1 00` to the stability control unit (DSC, 0x29): the xDrive front drive is switched off (rear-wheel drive) until the ignition is cycled. There is no "on" command; switching the ignition off and on brings xDrive back.
