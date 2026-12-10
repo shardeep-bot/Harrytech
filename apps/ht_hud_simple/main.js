@@ -299,6 +299,8 @@ function startHud(ctx) {
                     route.covered += d.speed * dt / 3600;                 // driving on through a gap in the guidance still counts
                 }
             }
+            // every alert kind the car's guidance list carried since the app started (the Configurator shows them: is a speed camera ever in it?)
+            try { if (directions) { route.kinds = route.kinds || new Set(); directions.kinds().forEach((k) => route.kinds.add(k)); } } catch (e) { /* none */ }
             // the traffic on the route for the journey line (0.6.9 / 0.10.8): each traffic alert the car lists ahead, placed by its distance
             // (the km driven plus its distance, over the whole route), its length when the item gives one; the items are logged once a minute
             try {
@@ -307,6 +309,7 @@ function startHud(ctx) {
                     const tr = directions.alerts().filter((x) => x.kind === 'traffic' && x.m !== null && x.m >= 0).slice(0, 8);
                     if (tr.length) {
                         out.eta.traffic = tr.map((x) => ({ at: (route.covered + x.m / 1000) / total, len: x.len ? x.len / 1000 / total : 0, jam: x.jam !== undefined ? x.jam : x.raw === 'trafficEvent' }));
+                        route.seen = { at: Date.now(), items: tr.slice(0, 3).map((x) => ({ raw: x.raw, m: x.m, len: x.len, jam: x.jam, body: x.body || '' })) };   // for the Configurator's traffic box
                         if (!route.trafficLog || now - route.trafficLog > 60000) {
                             route.trafficLog = now;
                             log.info('traffic on route: ' + tr.map((x) => x.raw + ' at ' + x.m + ' m' + (x.len ? ' len ' + x.len : '') + (x.jam !== undefined ? ' jam ' + x.jam : '') + ' ' + (x.body || '')).join(' | '));
@@ -530,7 +533,7 @@ function startHud(ctx) {
             } catch (e) { return 'alerts: error'; }
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
 }
 
 mgu.run({
@@ -542,7 +545,7 @@ mgu.run({
     start(ctx) {
         const { ui, settings } = ctx;
         const hud = ctx.background || startHud(ctx);
-        const { mode, status, frameData, drawOpts, car, diag } = hud;
+        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen } = hud;
         ctx.onTab && ctx.onTab(() => {});
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
@@ -769,6 +772,23 @@ mgu.run({
             { const fd = frameData(); c.text(status() + '  -  driving mode: ' + (fd.modeRaw === null ? 'not reported' : String(fd.modeRaw)) + '  -  now: ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode], 210, 62, 13, t.dim, { literal: true }); }
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
+            {   // the traffic items the car last listed on the route, word for word: a photo of this box shows what they carry (length, severity)
+                const ts = trafficSeen ? trafficSeen() : null, ks = kindsSeen ? kindsSeen() : [];
+                const lines = ['ALERT KINDS FROM THE CAR SINCE START: ' + (ks.length ? ks.join(', ') : 'none yet')];
+                if (ts && ts.items.length) {
+                    lines.push('TRAFFIC, ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago:');
+                    ts.items.slice(0, 2).forEach((x) => {
+                        lines.push(x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : ''));
+                        const b = String(x.body || '');
+                        for (let i = 0; i < b.length && i < 3 * 104; i += 104) lines.push('   ' + b.slice(i, i + 104));
+                    });
+                }
+                {
+                    const h = lines.length * 19 + 12, y0 = 506 - h;
+                    c.fillRect(40, y0, 868, h, '#0A0C10'); c.roundRect(40, y0, 868, 2, 1, '#FF9F1A');
+                    lines.forEach((l, i) => { const head = i === 0 || /^TRAFFIC,/.test(l); c.text(l, 50, y0 + 22 + i * 19, head ? 15 : 14, head ? '#FF9F1A' : '#E6E8EB', head ? { font: 'bold', literal: true } : { literal: true }); });
+                }
+            }
             c.fillRect(1044, 44, 2, 464, '#2A2E35');
             {   // the list's scroll marks, then the selected part's name over its actions
                 const n = listIds().length;
