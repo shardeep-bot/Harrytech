@@ -299,6 +299,21 @@ function startHud(ctx) {
                     route.covered += d.speed * dt / 3600;                 // driving on through a gap in the guidance still counts
                 }
             }
+            // the traffic on the route for the journey line (0.6.9 / 0.10.8): each traffic alert the car lists ahead, placed by its distance
+            // (the km driven plus its distance, over the whole route), its length when the item gives one; the items are logged once a minute
+            try {
+                const total = route.covered + route.left;
+                if (out.eta && isN(out.eta.done) && directions && !d.demo && total > 0.2) {
+                    const tr = directions.alerts().filter((x) => x.kind === 'traffic' && x.m !== null && x.m >= 0).slice(0, 8);
+                    if (tr.length) {
+                        out.eta.traffic = tr.map((x) => ({ at: (route.covered + x.m / 1000) / total, len: x.len ? x.len / 1000 / total : 0, jam: x.jam !== undefined ? x.jam : x.raw === 'trafficEvent' }));
+                        if (!route.trafficLog || now - route.trafficLog > 60000) {
+                            route.trafficLog = now;
+                            log.info('traffic on route: ' + tr.map((x) => x.raw + ' at ' + x.m + ' m' + (x.len ? ' len ' + x.len : '') + (x.jam !== undefined ? ' jam ' + x.jam : '') + ' ' + (x.body || '')).join(' | '));
+                        }
+                    }
+                }
+            } catch (e) { /* no traffic on the line */ }
             // alerts the car lists ahead: speed camera, speed limit, traffic (what the phone's maps send, if anything)
             out.alerts = [];
             try {
@@ -446,7 +461,7 @@ function startHud(ctx) {
             log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
         };
 
-        const keyOf = (f, o) => [f.mode, f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+        const keyOf = (f, o) => [f.mode, f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {

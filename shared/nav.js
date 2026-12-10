@@ -151,7 +151,20 @@ function alertOf(u) {
     const b = isObj(u.body) ? u.body : {}, d = distOf(b), m = metres(d);
     let limit = null;
     Object.keys(b).forEach((k) => { if (limit === null && /limit|speed/i.test(k) && typeof b[k] === 'number' && b[k] > 0 && b[k] < 400) limit = Math.round(b[k]); });
-    return { kind: ALERT_KIND[u.kind], raw: u.kind, m: m !== null && isFinite(m) ? Math.round(m) : null, limit: limit };
+    const out = { kind: ALERT_KIND[u.kind], raw: u.kind, m: m !== null && isFinite(m) ? Math.round(m) : null, limit: limit };
+    if (out.kind === 'traffic') {
+        // for the ETA card's journey line: how long the jam is (metres) and how bad, when the item says so; the body for the log
+        Object.keys(b).forEach((k) => {
+            const v = b[k];
+            if (out.len === undefined && /length|extent/i.test(k)) { const x = typeof v === 'number' ? v : metres(v); if (x !== null && isFinite(x) && x > 0 && x < 200000) out.len = Math.round(x); }
+            if (out.jam === undefined && /severity|level|flow|congestion|class|quality/i.test(k) && typeof v === 'string') {
+                if (/STAU|JAM|STATIONARY|STOP|BLOCK|CLOSED|SEVERE|HEAVY/i.test(v)) out.jam = true;
+                else if (/SLOW|ZAEH|STOCK|QUEUE|DENSE|MEDIUM|LIGHT/i.test(v)) out.jam = false;
+            }
+        });
+        try { out.body = JSON.stringify(b).slice(0, 400); } catch (e) { /* not for the log */ }
+    }
+    return out;
 }
 
 /** detailedGeometry when it says something (not UNDEFINED / NONE / missing). */

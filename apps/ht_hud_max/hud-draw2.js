@@ -54,6 +54,30 @@ const SCALE_MAX = 8000, CELLS = 46, RED_FROM = 0.85;
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
 /** The gear with its programme: D4, S4, M4; P, R, N alone. */
+
+/**
+ * The journey line under the ETA card, as Google Maps draws it: the part driven in grey, a red arrow where the car is now, the part still
+ * to go in blue with the traffic on it (e.traffic: [{ at, len, jam }] as fractions of the whole route; orange slow, red jam). Without
+ * located traffic but with a delay from the car, the part still to go turns amber (red from 10 min). The plain (all-white) theme: white only.
+ */
+function journeyLine(cv, x0, y, w, e, dly) {
+    const f = Math.max(0, Math.min(1, e.done)), xf = x0 + w * f, h = 4, ty = y - h / 2;
+    const GREY = PLAIN ? withAlpha(WHITE, 0.4) : '#7C828A', AHEAD = PLAIN ? WHITE : '#3E8BFF', SLOW = PLAIN ? WHITE : '#FF9F1A', JAM = PLAIN ? WHITE : '#FF3B30';
+    const traffic = Array.isArray(e.traffic) ? e.traffic : [];
+    const ahead = !traffic.length && dly ? (e.delay >= 10 ? JAM : SLOW) : AHEAD;
+    if (f > 0.003) cv.roundRect(x0, ty, Math.max(h, xf - x0), h, h / 2, GREY);
+    if (f < 0.997) cv.roundRect(xf, ty, Math.max(h, x0 + w - xf), h, h / 2, ahead);
+    traffic.forEach((t) => {                                                     // each slow / jam piece ahead of the car
+        const a = Math.max(f, Math.min(1, t.at)), b = Math.max(a, Math.min(1, t.at + Math.max(0.025, t.len || 0)));
+        if (b - a > 0.002) cv.roundRect(x0 + w * a, ty, Math.max(3, w * (b - a)), h, h / 2, PLAIN ? WHITE : t.jam ? JAM : SLOW);
+        if (PLAIN) cv.fillRect(x0 + w * a, ty - 3, 2, h + 6, WHITE);              // white only: a tick marks where it starts
+    });
+    // the car: a red arrow pointing along the route, with a thin dark edge so it stands out on the line
+    const pts = [[xf + 8, y], [xf - 6, y - 7], [xf - 2.5, y], [xf - 6, y + 7]];
+    cv.fill(pts.map(([px, py]) => [px + (px > xf ? 1.5 : -1.5), py + (py < y ? -1.5 : py > y ? 1.5 : 0)]), [0, 0, 0, 255]);
+    cv.fill(pts, PLAIN ? WHITE : '#FF3B30');
+}
+
 function gearText(d) {
     if (d.stage === 'P') return 'P';
     if (d.stage === 'R' || d.gear === -1) return 'R';
@@ -440,11 +464,8 @@ function drawHud(cv, d, o) {
             cv.text(c[0], cx, Y0 + 22, F24, c[2], TC);
             cv.text(c[1], cx, Y0 + 38, F15, DAY ? WHITE : '#C8CCD2', TC);
         });
-        if (isNum(e.done)) {                                        // covered filled, still to go as an outline
-            const y = Y0 + 44, h = 5, f = Math.max(0, Math.min(1, e.done));
-            outlineRect(cv, X0, y, CW, h, CELL);
-            if (f > 0.005) cv.fillRect(X0, y, CW * f, h, CELL);
-        }
+        // the route so far: driven grey, the car's arrow, still to go blue with the traffic on it
+        if (isNum(e.done)) journeyLine(cv, X0, Y0 + 44 + 3, CW, e, dly);
     });
     P('alerts', (cv) => drawAlerts(cv, d));
     // the revs as a line, then the torque ring, the big gear and the power ring under it; the right side is kept for the rich navigation
