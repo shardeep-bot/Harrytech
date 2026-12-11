@@ -260,6 +260,39 @@ function drawSlip(cv, s) {
     cv.text('km/h', 550, 112 + SY, F15, WHITE, TR);
 }
 
+
+/**
+ * Average-speed zone (trajectcontrole) card, in the alerts' place: the zone's limit as a round sign and
+ *   ahead  'AVG ZONE 400 m'
+ *   in     the average so far (white up to the limit, amber up to 3 over, red above), the highest speed for the rest that keeps the
+ *          average at the limit ('max 104') and the km left; 'OVER' in red when the rest can no longer bring it under
+ *   done   the final average for 8 s
+ * d.zone from shared/avgzone.js.
+ */
+function drawAvgZone(cv, d, cx, y) {
+    const z = d.zone;
+    if (!z) return;
+    const BIG = F24, SMALL = F15, L = TL, C = TC, num = (v) => (isNum(v) ? String(Math.round(v)) : '--');
+    cv.circle(cx - 78, y, 21, RED); cv.circle(cx - 78, y, 16, '#FFFFFF');
+    cv.text(z.limit > 0 ? String(z.limit) : '?', cx - 78, y + 7, z.limit > 99 ? SMALL : BIG, '#000000', C);   // ?: the zone's limit is not mapped
+    const x0 = cx - 50, colOf = (v) => (!isNum(v) || !(z.limit > 0) ? WHITE : v <= z.limit ? WHITE : v <= z.limit + 3 ? AMBER : RED);
+    if (z.state === 'ahead') {
+        const dist = z.m >= 1000 ? (z.m / 1000).toFixed(1) + ' km' : Math.round(z.m / 10) * 10 + ' m';
+        cv.text('AVG ZONE', x0, y - 3, SMALL, DAY ? WHITE : DIMA, L);
+        cv.text(dist, x0, y + 17, SMALL, WHITE, L);
+        return;
+    }
+    const w = cv.text(num(z.avg), x0, y + 9, BIG, colOf(z.avg), L);
+    cv.text('avg', x0 + (isNum(w) && w > 0 ? w : cv.textWidth(num(z.avg), BIG, L)) + 5, y + 9, SMALL, DAY ? WHITE : DIMA, L);
+    const rx = cx + 34;
+    if (z.state === 'done') { cv.text('zone end', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }
+    if (z.maxRest === undefined) { cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }   // no limit: km left only
+    const over = z.maxRest === null || (isNum(z.maxRest) && z.maxRest < 40);
+    const fast = !over && isNum(z.kmh) && z.kmh > z.maxRest + 1;                 // driving faster than the rest allows: amber
+    cv.text(over ? 'OVER' : 'max ' + num(z.maxRest), rx, y - 3, SMALL, over ? RED : fast ? AMBER : WHITE, L);
+    cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 17, SMALL, DAY ? WHITE : DIMA, L);
+}
+
 /**
  * Alerts ahead (speed camera, speed limit, traffic, hazard): the nearest of each kind, one at a time (changing every 3 s when
  * there are more), in the bottom right under the directions.
@@ -318,8 +351,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'nav'];
+const PART_NAMES = { mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav'];
 // Max 3: four more parts, all off until switched on (Settings or the Layout editor)
 const STATS = ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range', 'coolant', 'oil'];     // small value + label parts, in the right zone's slots
 const PART_ORDER_3 = PART_ORDER.concat(['torqueLine', 'powerLine', 'torqueText', 'powerText', 'rpmL', 'mBar'], STATS);
@@ -358,6 +391,7 @@ function baseBox(id, o) {
             return c({ x: 350 + (n % 2) * 104, y: 74 + Math.floor(n / 2) * 36, w: 100, h: 34, ax: 350 + (n % 2) * 104 });
         }
         case 'alerts': return c({ x: 350, y: 232, w: 206, h: 40 });
+        case 'avgZone': return c({ x: 350, y: 232, w: 206, h: 40 });
         case 'nav': return c(NAV_BOX);
         default: return null;
     }
@@ -467,7 +501,9 @@ function drawHud(cv, d, o) {
         // the route so far: driven grey, the car's arrow, still to go blue with the traffic on it
         if (isNum(e.done)) journeyLine(cv, X0, Y0 + 44 + 3, CW, e, dly);
     });
-    P('alerts', (cv) => drawAlerts(cv, d));
+    const zoneOn = !(o.show && o.show.avgZone === false) && !!d.zone, zoneMoved = !!(o.layout && ((o.layout.avgZone && (o.layout.avgZone.dx || o.layout.avgZone.dy)) || (o.layout.alerts && (o.layout.alerts.dx || o.layout.alerts.dy))));
+    P('avgZone', (cv) => { if (zoneOn) drawAvgZone(cv, d, 450, 252); });
+    P('alerts', (cv) => { if (!(zoneOn && !zoneMoved)) drawAlerts(cv, d); });
     // the revs as a line, then the torque ring, the big gear and the power ring under it; the right side is kept for the rich navigation
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;

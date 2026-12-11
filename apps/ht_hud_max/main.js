@@ -22,6 +22,10 @@ const { Gearbox } = require('./gearbox_oil');
 const { Misfire } = require('./misfire');
 const { WheelSlip } = require('./slip');
 const { RearSteer } = require('./rear_steer');
+const { createPosition } = require('./position');
+const { createTracker } = require('./avgzone');
+let AVG_ZONES = [];
+try { AVG_ZONES = require('./avgzones'); } catch (e) { AVG_ZONES = []; }   // OpenStreetMap's average-speed zones (NL, BE)
 const Nav = require('./nav');
 const NavPic0 = require('./hud_nav');
 const NavSign = require('./hud-nav2');
@@ -126,6 +130,10 @@ function startHud(ctx) {
                 },
             },
         };
+        // the car's GPS position, for the average-speed zones (0.7.0 / 0.11.0)
+        const pos = createPosition(log);
+        Object.assign(extra, pos.handlers);
+        const zones = createTracker(AVG_ZONES);
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'torque', 'temps', 'condition'], extra);
         car.setRedline(7000);
 
@@ -344,6 +352,9 @@ function startHud(ctx) {
                 const want = { camera: settings.get('showCameras') !== false, limit: settings.get('showLimits') !== false, traffic: settings.get('showTraffic') !== false, hazard: settings.get('showTraffic') !== false };
                 al.forEach((x) => { if (want[x.kind]) out.alerts.push(x); });
             } catch (e) { out.alerts = []; }
+            // an average-speed zone ahead or under the car (the GPS position against OpenStreetMap's zones)
+            out.zone = null;
+            try { if (settings.get('showAvgZone') !== false && !d.demo) out.zone = zones.update(pos.fix(), Date.now()); } catch (e) { out.zone = null; }
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             // what drives the car: with the engine off the car runs electric, also standing still (the HUD only shows while the car is on);
             // before 0.6.3 a car standing in electric mode showed nothing (neither motor was pulling)
@@ -381,7 +392,7 @@ function startHud(ctx) {
         let drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic', look: lookNow(),
             dialScale: (Number(settings.get('dialSize')) || 100) / 100, layout,
-            show: { eta: on('showEta'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
+            show: { eta: on('showEta'), avgZone: on('showAvgZone'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
                 
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
@@ -485,7 +496,7 @@ function startHud(ctx) {
         };
 
         const keyOf = (f, o) => [f.mode, f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
-            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v) + (x.ready ? (x.ready.min || (x.ready.off ? 'o' : 's')) : '')).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
+            f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v) + (x.ready ? (x.ready.min || (x.ready.off ? 'o' : 's')) : '')).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', f.zone ? [f.zone.state, f.zone.limit, Math.round(f.zone.avg || 0), Math.round(f.zone.maxRest || 0), f.zone.kmLeft ? f.zone.kmLeft.toFixed(1) : '', Math.round((f.zone.m || 0) / 10)].join('/') : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
@@ -553,7 +564,7 @@ function startHud(ctx) {
             } catch (e) { return 'alerts: error'; }
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
 }
 
 mgu.run({
@@ -565,7 +576,7 @@ mgu.run({
     start(ctx) {
         const { ui, settings } = ctx;
         const hud = ctx.background || startHud(ctx);
-        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen } = hud;
+        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen, gpsInfo } = hud;
         ctx.onTab && ctx.onTab(() => {});
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
@@ -581,6 +592,7 @@ mgu.run({
         const PV = { x: 40, y: 72, k: 868 / IW };
         const E = { sel: null, tab: 0, top: 0, glass: false, resetAt: 0 };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
+        const SAMPLE_ZONE = { state: 'in', limit: 100, avg: 97, maxRest: 104, kmLeft: 3.2 };
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
             src: 'HYBRID', warm: 'WARM', warmLate: [], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
         const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96 };
@@ -589,7 +601,7 @@ mgu.run({
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
         /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
         const PART_SETTING = Object.assign({ strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
-            gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'] }, hud.extraSettings);
+            gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
         const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
         const setPart = (id, on) => {
             if (id === 'nav') { settings.set('navDirections', on ? 'route' : 'off'); return; }
@@ -763,7 +775,8 @@ mgu.run({
             const m = Object.assign({}, SAMPLE);
             Object.keys(f0).forEach((k) => { if (f0[k] !== null && f0[k] !== undefined) m[k] = f0[k]; });
             m.trip = Object.assign({}, SAMPLE_TRIP); Object.keys(f0.trip || {}).forEach((k) => { if (f0.trip[k] !== null && f0.trip[k] !== undefined) m.trip[k] = f0.trip[k]; });
-            m.alerts = SAMPLE_ALERTS; m.slip = null; m.misfire = null; m.sportMode = false; m.mode = null;      // the preview shows every part, whatever its modes
+            m.alerts = SAMPLE_ALERTS; m.zone = Math.floor(Date.now() / 3000) % 2 ? SAMPLE_ZONE : null;   // the alerts and the zone card take turns in their shared place
+            m.slip = null; m.misfire = null; m.sportMode = false; m.mode = null;      // the preview shows every part, whatever its modes
             return m;
         };
         const paintPicture = (c, pv, o, f0) => {
@@ -794,7 +807,7 @@ mgu.run({
             paintPicture(c, pv, o, frameData());
             {   // the traffic items the car last listed on the route, word for word: a photo of this box shows what they carry (length, severity)
                 const ts = trafficSeen ? trafficSeen() : null, ks = kindsSeen ? kindsSeen() : [];
-                const lines = ['ALERT KINDS FROM THE CAR SINCE START: ' + (ks.length ? ks.join(', ') : 'none yet')];
+                const lines = ['ALERT KINDS FROM THE CAR SINCE START: ' + (ks.length ? ks.join(', ') : 'none yet'), gpsInfo ? gpsInfo() : ''];
                 if (ts && ts.items.length) {
                     lines.push('TRAFFIC, ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago:');
                     ts.items.slice(0, 2).forEach((x) => {

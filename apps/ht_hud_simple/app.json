@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
   "description": "Head-up display: the 0.9.16 look (angled rev bar, torque and power dials, cell strip, gear, E red / E green for engine / electric) plus an ETA card with route progress, sign-style directions with coloured road numbers, alerts, torque / power as text, twin RPM + torque meters (arc or bars), and a Configurator on the app screen to move, zoom and colour every part.",
-  "version": "0.10.9",
+  "version": "0.11.0",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -96,6 +96,20 @@
       "statusRangeTankStatus": "rs",
       "statusBordcomputerAverage": "rs",
       "statusBordcomputerTravelData": "rs"
+    },
+    "de.bmw.infotainment.SatellitePositioning": {
+      "_optional": "average-speed zones: the car GPS (NMEA sentences)",
+      "_broadcasts": [
+        "updatePosition"
+      ]
+    },
+    "de.bmw.infotainment.navigation.positioning.Positioning": {
+      "_optional": "average-speed zones: the car GPS position",
+      "_instances": "Main_Instance",
+      "position": "rs",
+      "gnssPosition": "rs",
+      "mapMatchedPosition": "rs",
+      "currentLocation": "rs"
     }
   },
   "screens": [
@@ -478,6 +492,12 @@
       "default": true
     },
     {
+      "key": "showAvgZone",
+      "label": "Average speed zones (trajectcontrole, NL and BE): your average, the highest speed for the rest, km left",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "showElectric",
       "label": "Electric motor in torque and power",
       "type": "bool",
@@ -590,7 +610,10 @@
     "misfire.js",
     "slip.js",
     "rear_steer.js",
-    "route_eta.js"
+    "route_eta.js",
+    "position.js",
+    "avgzone.js",
+    "avgzones.js"
   ],
   "config": {
     "engine": {

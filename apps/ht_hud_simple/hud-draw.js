@@ -11,7 +11,7 @@ const GROUPS = [
     ['ENGINE', ['rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar']],
     ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear']],
     ['ENERGY', ['strip', 'battery', 'volts']],
-    ['NAVIGATION', ['nav', 'eta', 'alerts']],
+    ['NAVIGATION', ['nav', 'eta', 'alerts', 'avgZone']],
 ];
 const lookOf = () => 'pro';
 // the Configurator's zone shading for this layout (picture pixels)

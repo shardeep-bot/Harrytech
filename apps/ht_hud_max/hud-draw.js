@@ -15,7 +15,7 @@ const GROUPS = [
     ['ENGINE', ['rev', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'rpmL', 'torqueLine', 'powerLine', 'coolant', 'oil']],
     ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear']],
     ['ENERGY', ['strip', 'battery', 'volts']],
-    ['NAVIGATION', ['nav', 'alerts', 'eta']],
+    ['NAVIGATION', ['nav', 'alerts', 'avgZone', 'eta']],
     ['TRIP', ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range']],
 ];
 const lookOf = (o) => (o && LOOKS.indexOf(o.look) >= 0 ? o.look : 'max1');

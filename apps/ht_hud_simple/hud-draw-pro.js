@@ -194,6 +194,39 @@ function mBar(cv, d, o, ox, oy) {
     cv.text(isNum(d.torqueNm) ? String(Math.round(d.torqueNm)) : '--', VX, y + 12, 24, WHITE, R);
 }
 
+
+/**
+ * Average-speed zone (trajectcontrole) card, in the alerts' place: the zone's limit as a round sign and
+ *   ahead  'AVG ZONE 400 m'
+ *   in     the average so far (white up to the limit, amber up to 3 over, red above), the highest speed for the rest that keeps the
+ *          average at the limit ('max 104') and the km left; 'OVER' in red when the rest can no longer bring it under
+ *   done   the final average for 8 s
+ * d.zone from shared/avgzone.js.
+ */
+function drawAvgZone(cv, d, cx, y) {
+    const z = d.zone;
+    if (!z) return;
+    const BIG = F24, SMALL = F15, L = TL, C = TC, num = (v) => (isNum(v) ? String(Math.round(v)) : '--');
+    cv.circle(cx - 78, y, 21, RED); cv.circle(cx - 78, y, 16, '#FFFFFF');
+    cv.text(z.limit > 0 ? String(z.limit) : '?', cx - 78, y + 7, z.limit > 99 ? SMALL : BIG, '#000000', C);   // ?: the zone's limit is not mapped
+    const x0 = cx - 50, colOf = (v) => (!isNum(v) || !(z.limit > 0) ? WHITE : v <= z.limit ? WHITE : v <= z.limit + 3 ? AMBER : RED);
+    if (z.state === 'ahead') {
+        const dist = z.m >= 1000 ? (z.m / 1000).toFixed(1) + ' km' : Math.round(z.m / 10) * 10 + ' m';
+        cv.text('AVG ZONE', x0, y - 3, SMALL, DAY ? WHITE : DIMA, L);
+        cv.text(dist, x0, y + 17, SMALL, WHITE, L);
+        return;
+    }
+    const w = cv.text(num(z.avg), x0, y + 9, BIG, colOf(z.avg), L);
+    cv.text('avg', x0 + (isNum(w) && w > 0 ? w : cv.textWidth(num(z.avg), BIG, L)) + 5, y + 9, SMALL, DAY ? WHITE : DIMA, L);
+    const rx = cx + 34;
+    if (z.state === 'done') { cv.text('zone end', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }
+    if (z.maxRest === undefined) { cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }   // no limit: km left only
+    const over = z.maxRest === null || (isNum(z.maxRest) && z.maxRest < 40);
+    const fast = !over && isNum(z.kmh) && z.kmh > z.maxRest + 1;                 // driving faster than the rest allows: amber
+    cv.text(over ? 'OVER' : 'max ' + num(z.maxRest), rx, y - 3, SMALL, over ? RED : fast ? AMBER : WHITE, L);
+    cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 17, SMALL, DAY ? WHITE : DIMA, L);
+}
+
 function drawAlerts(cv, d) {
     const list = Array.isArray(d.alerts) ? d.alerts : [];
     if (!list.length) return;
@@ -243,8 +276,8 @@ function affine(c, k, ox, oy, opts) {
 /* ---- the parts ---- */
 const PART_NAMES = { strip: 'Top strip', warm: 'Warm-up', battery: 'Battery', volts: '12 V', source: 'Engine / electric (E E)', rev: 'Rev bar', rpmText: 'RPM text',
     torque: 'Torque dial', power: 'Power dial', torqueText: 'Torque (text only)', powerText: 'Power (text only)', mBar: 'RPM + torque bars',
-    gear: 'Gear', mstripes: 'M stripes', warmTemps: 'Warm-up temps', rear: 'Rear angle', eta: 'ETA card', alerts: 'Alerts', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'nav'];
+    gear: 'Gear', mstripes: 'M stripes', warmTemps: 'Warm-up temps', rear: 'Rear angle', eta: 'ETA card', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'avgZone', 'nav'];
 const NAV_BOX = { x: 118, y: 84, w: 206, h: 148 };
 const dialMetrics = (o) => { const ds = Math.max(0.7, Math.min(1, (o && o.dialScale) || 0.9)); return { ds, dcy: 120 - 60 * (1 - ds) + OY }; };
 function baseBox(id, o) {
@@ -270,6 +303,7 @@ function baseBox(id, o) {
         case 'mBar': return c({ x: 96, y: 44, w: 250, h: 40 });
         case 'eta': return c({ x: 350, y: 204, w: 200, h: 54, ax: 550 });
         case 'alerts': return c({ x: 350, y: 206, w: 200, h: 40 });
+        case 'avgZone': return c({ x: 110, y: 206, w: 200, h: 40 });
         case 'nav': return c(NAV_BOX);
         default: return null;
     }
@@ -349,6 +383,8 @@ function drawHud(cv, d, o) {
     P('mBar', (cv) => { if (show.mBar === true) { const b = baseBox('mBar', o); mBar(cv, d, o, b.x, b.y); } });
     // alerts ahead; while one shows in its usual place the ETA card under it steps aside
     const alerting = show.alerts !== false && Array.isArray(d.alerts) && d.alerts.length > 0;
+    const zoneOn = show.avgZone !== false && !!d.zone;
+    P('avgZone', (cv) => { if (zoneOn) drawAvgZone(cv, d, 210, 226); });            // bottom left, so the ETA card stays
     P('alerts', (cv) => { if (show.alerts !== false) drawAlerts(cv, d); });
     P('eta', (cv) => {
         if (show.eta === false || !d.eta || (alerting && !moved(o, 'eta') && !moved(o, 'alerts'))) return;
