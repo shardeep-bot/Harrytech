@@ -24,6 +24,7 @@ const { WheelSlip } = require('./slip');
 const { RearSteer } = require('./rear_steer');
 const { createPosition } = require('./position');
 const { createTracker } = require('./avgzone');
+const { createEvPower } = require('./ev_power');
 let AVG_ZONES = [];
 try { AVG_ZONES = require('./avgzones'); } catch (e) { AVG_ZONES = []; }   // OpenStreetMap's average-speed zones (NL, BE)
 const Nav = require('./nav');
@@ -53,7 +54,9 @@ function startHud(ctx) {
         const live = {};                                   // battery (%), eDRIVE needle from the extra watches
         const cfg = (ctx.spec && ctx.spec.config) || {};
         const eng = cfg.engine || {}, usableKwh = (cfg.battery || {}).usableKwh || 21;
-        const EL_NM = (cfg.electric || {}).maxNm || 265, EL_KW = (cfg.electric || {}).maxKw || 82;     // the electric motor's own peaks (X5 xDrive45e)
+        const EL_NM = (cfg.electric || {}).maxNm || 265, EL_KW = (cfg.electric || {}).maxKw || 82;
+        const EV_REGEN_KW = (cfg.electric || {}).maxRegenKw || 60;      // the most recuperation, for the rev meter's green line (estimate)
+        const SP_NM = (cfg.sportDisplay || {}).maxNm || 600, SP_KW = (cfg.sportDisplay || {}).maxKw || 290;     // the sport display's 100 % when the car sends no maximum (X5 45e system figures)     // the electric motor's own peaks (X5 xDrive45e)
         const TQ_MAX = eng.torqueNm || 870, PW_MAX = eng.powerKw || 391.5, HOLD_MS = eng.holdMs || 5000;
         let batSeen = 0;
         let slip = null;
@@ -88,6 +91,19 @@ function startHud(ctx) {
                 },
             },
             'de.bmw.infotainment.drivingexcitement.FES': {
+                // 0.7.4 / 0.11.4: the car's own sport display (power and torque in % of the car's maximum, 255 = none; Live Data's and
+                // Car Vitals' reading), which keeps working in ELECTRIC mode, and the maximum it measures against
+                statusVehicleDynamicEngine: (v) => {
+                    const p = v && v.displaySportEnginePower, t = v && v.displaySportEngineTorque;
+                    if ((live.sportLogged || 0) < 6) { live.sportLogged = (live.sportLogged || 0) + 1; log.info('sport display raw: ' + JSON.stringify(v)); }
+                    live.spP = isFinite(p) && p >= 0 && p <= 150 ? p : null; live.spT = isFinite(t) && t >= 0 && t <= 150 ? t : null; live.spAt = Date.now();
+                },
+                statusVehicleDynamicEngineMaxValue: (v) => {
+                    const p = v && v.displayMaximumValuePower, t = v && v.displayMaximumValueTorque;
+                    if ((live.sportMaxLogged || 0) < 3) { live.sportMaxLogged = (live.sportMaxLogged || 0) + 1; log.info('sport display maximum raw: ' + JSON.stringify(v)); }
+                    if (isFinite(p) && p >= 50 && p <= 1000) live.spMaxP = p;
+                    if (isFinite(t) && t >= 100 && t <= 2000) live.spMaxT = t;
+                },
                 // the driving mode (Live Data reads it the same way): Sport, Sport plus and Sport individual hide the rev line
                 statusFESVehicleDynamicSwitchHMI: (v) => {
                     // any Sport the car names (SPORT, SPORT_DYNAMIC, SPORT_EXPERT, SPORT_INDIVIDUAL ...) or numbers it 1 to 3 (Sport, Sport plus, Sport individual)
@@ -144,7 +160,7 @@ function startHud(ctx) {
 
         /* ---------- readings from the control units (read-only) ---------- */
         const isDemo = () => !!car.data().demo;
-        let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null;
+        let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null, evp = null;
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
@@ -158,17 +174,24 @@ function startHud(ctx) {
             Promise.resolve().then(() => link.init()).catch((e) => log.info('battery unit link not available: ' + (e && e.message || e)));
             const rd = new DidReader(link, { ecu: 18 });
             const HV_SOC = { ecu: 0x07, did: 'DDBC', bytes: 2, at: 0, factor: 0.1, offset: 0, min: 0, max: 100, timeoutMs: 1000 };
-            let busy = false, miss = 0, ask = 0;
+            evp = createEvPower(rd, log);                // 0.7.4 / 0.11.4: the battery's own power, for the electric torque and power
+            let busy = false, miss = 0, ask = 0, pwMiss = 0, pwAsk = 0;
             hvTimer = setInterval(async () => {
                 const now = Date.now();
-                if (busy || isDemo() || !clientVisible() || now - ask < (miss >= 3 ? 60000 : 5000)) return;
-                busy = true; ask = now;
+                if (busy || isDemo() || !clientVisible()) return;
+                const wantPw = settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : 500);
+                const wantSoc = now - ask >= (miss >= 3 ? 60000 : 5000);
+                if (!wantPw && !wantSoc) return;
+                busy = true;
+                if (wantPw) { pwAsk = now; try { if (await evp.poll()) pwMiss = 0; else pwMiss++; } catch (e) { pwMiss++; } }
+                if (!wantSoc) { busy = false; return; }
+                ask = now;
                 try {
                     const v = await rd.read(HV_SOC);
                     if (typeof v === 'number' && isFinite(v)) { if (miss >= 3 || hvSoc === null) log.info('hybrid battery: ' + v.toFixed(1) + ' % from the battery unit (SME 0x07, DDBC)'); hvSoc = v; hvAt = Date.now(); miss = 0; }
                     else if (++miss === 3) log.info('hybrid battery: no answer from the battery unit, using the car\'s own signal');
                 } catch (e) { miss++; } finally { busy = false; }
-            }, 1000);
+            }, 250);
         } catch (e) { log.info('hybrid battery read off: ' + (e && e.message || e)); }
 
         /* ---------- torque and power: share of the dyno peaks, each held at its peak for HOLD_MS ---------- */
@@ -226,8 +249,17 @@ function startHud(ctx) {
             const engKw = engTq !== null && isN(d.rpm) ? engTq * d.rpm / 9549 : null;
             // the electric motor: the cluster's eDRIVE needle (its share of the motor's peak) x the motor's own peak torque and power, added to the engine's (an estimate)
             const elec = settings.get('showElectric') !== false && live.evAt && now - live.evAt < 30000 && isN(live.evDrive) && live.evDrive > 0 ? live.evDrive / 100 : 0;
-            const tq = engTq !== null ? engTq + elec * EL_NM : (elec ? elec * EL_NM : null);
-            const kw = engKw !== null ? engKw + elec * EL_KW : (elec ? elec * EL_KW : null);
+            // 0.7.4 / 0.11.4: measured from the battery's own power when the battery unit answers (so ELECTRIC mode shows too), else the needle estimate
+            const em = settings.get('showElectric') === false ? { kw: 0, nm: 0, src: null } : evp ? evp.motor(d, elec, { nm: EL_NM, kw: EL_KW }, now) : { kw: elec * EL_KW, nm: elec * EL_NM, src: elec ? 'needle' : null };
+            const elOn = em.src !== null;
+            let tq = engTq !== null ? engTq + em.nm : (elOn ? em.nm : null);
+            let kw = engKw !== null ? engKw + em.kw : (elOn ? em.kw : null);
+            // 0.7.4 / 0.11.4: the car's own sport display, when it sends (the same figures as the native sport gauges, ELECTRIC mode too):
+            // % x the maximum the car sends (else the X5 45e's 600 Nm / 290 kW); the higher of it and engine + electric is shown
+            const spOn = live.spAt && now - live.spAt < 3000;
+            const spNm = spOn && isN(live.spT) ? live.spT / 100 * (live.spMaxT || SP_NM) : null, spKw = spOn && isN(live.spP) ? live.spP / 100 * (live.spMaxP || SP_KW) : null;
+            if (spNm !== null && (tq === null || spNm > tq)) tq = spNm;
+            if (spKw !== null && (kw === null || spKw > kw)) kw = spKw;
             out.torqueNm = tq; out.hp = kw !== null ? kw * 1.341 : null;
             out.torquePct = tq !== null ? tq / TQ_MAX * 100 : null;
             out.powerPct = kw !== null ? kw / PW_MAX * 100 : null;
@@ -244,6 +276,11 @@ function startHud(ctx) {
             const soc = hvSoc !== null && now - hvAt < 20000 ? hvSoc : (live.battery !== undefined && now - (live.batteryAt || 0) < 60000 ? live.battery : null);
             out.soc = soc; out.kwh = soc !== null ? soc / 100 * usableKwh : null;
             if (live.evAt && now - live.evAt < 30000) { out.evDrive = live.evDrive; out.evRegen = live.evRegen; }
+            {   // 0.7.4 / 0.11.4: the rev meter's electric mode (engine off): drive and recuperation as 0..1, the needle first, else the battery's kW
+                const bk = evp ? evp.batteryKw(now) : null, needle = live.evAt && now - live.evAt < 30000;
+                out.evDriveShare = needle ? live.evDrive / 100 : bk !== null ? Math.max(0, bk) / EL_KW : null;
+                out.evRegenShare = needle ? live.evRegen / 100 : bk !== null ? Math.max(0, -bk) / EV_REGEN_KW : null;
+            }
             out.volts12 = battery12 ? battery12.volts() : null;
             const ws = warmState(d);
             out.warm = ws.state; out.warmLate = ws.late;
@@ -520,7 +557,7 @@ function startHud(ctx) {
             log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
         };
 
-        const keyOf = (f, o) => [f.mode, f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+        const keyOf = (f, o) => [f.mode, Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v) + (x.ready ? (x.ready.min || (x.ready.off ? 'o' : 's')) : '')).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', f.zone ? [f.zone.state, f.zone.limit, Math.round(f.zone.avg || 0), Math.round(f.zone.maxRest || 0), f.zone.kmLeft ? f.zone.kmLeft.toFixed(1) : '', Math.round((f.zone.m || 0) / 10)].join('/') : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
@@ -589,7 +626,7 @@ function startHud(ctx) {
             } catch (e) { return 'alerts: error'; }
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
 }
 
 mgu.run({
@@ -601,7 +638,7 @@ mgu.run({
     start(ctx) {
         const { ui, settings } = ctx;
         const hud = ctx.background || startHud(ctx);
-        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen, gpsInfo } = hud;
+        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen, gpsInfo, evInfo } = hud;
         ctx.onTab && ctx.onTab(() => {});
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
@@ -828,12 +865,13 @@ mgu.run({
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
             c.text('CONFIGURATOR', 40, 64, 22, t.text, { font: 'bold', literal: true });
+            if (evInfo) c.text(evInfo(), 40, 30, 13, t.dim, { align: 'left', literal: true });   // 0.7.4 / 0.11.4: what the torque and power figures are made of, for a photo
             { const fd = frameData(); c.text(status() + '  -  driving mode: ' + (fd.modeRaw === null ? 'not reported' : String(fd.modeRaw)) + '  -  now: ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode], 210, 62, 13, t.dim, { literal: true }); }
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
             {   // the traffic items the car last listed on the route, word for word: a photo of this box shows what they carry (length, severity)
                 const ts = trafficSeen ? trafficSeen() : null, ks = kindsSeen ? kindsSeen() : [];
-                const lines = ['ALERTS FROM THE CAR: ' + (ks.length ? ks.join(', ') : 'none yet') + (gpsInfo ? '   ·   ' + gpsInfo() : '')];   // one line, so the picture's bottom stays visible
+                const lines = ['ALERTS FROM THE CAR: ' + (ks.length ? ks.join(', ') : 'none yet') + (gpsInfo ? '   ·   ' + gpsInfo() : '')];   // one line, so the picture's bottom stays visible   // one line, so the picture's bottom stays visible
                 if (ts && ts.items.length) {
                     lines.push('TRAFFIC, ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago:');
                     ts.items.slice(0, 2).forEach((x) => {

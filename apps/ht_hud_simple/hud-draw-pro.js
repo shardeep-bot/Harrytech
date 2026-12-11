@@ -102,8 +102,28 @@ function cell(cv, q, col, lit) {
 const KNEE_RPM = 4000, KNEE_POS = 0.7;
 const posOf = (rpm) => (rpm <= KNEE_RPM ? KNEE_POS * rpm / KNEE_RPM : KNEE_POS + (1 - KNEE_POS) * (Math.min(rpm, SCALE_MAX) - KNEE_RPM) / (SCALE_MAX - KNEE_RPM));
 const rpmOf = (t) => (t <= KNEE_POS ? t / KNEE_POS * KNEE_RPM : KNEE_RPM + (t - KNEE_POS) / (1 - KNEE_POS) * (SCALE_MAX - KNEE_RPM));
+/** 0.11.4: the electric motor's drive and recuperation (0..1) while the engine is off, else null. */
+function evOff(d) {
+    if (isNum(d.rpm) && d.rpm >= 400) return null;
+    const dr = isNum(d.evDriveShare) ? d.evDriveShare : null, rg = isNum(d.evRegenShare) ? d.evRegenShare : null;
+    if (dr === null && rg === null) return null;
+    return { drive: Math.max(0, Math.min(1, dr || 0)), regen: Math.max(0, Math.min(1, rg || 0)) };
+}
 function revBar(cv, d, o) {
     const rpm = isNum(d.rpm) ? d.rpm : 0, redline = o.redline || 6500;
+    const ev = evOff(d);
+    if (ev) {                     // engine off: the same bar shows the electric drive in blue, the recuperation on a green line under it
+        for (let k = 0; k < CELLS; k++) cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 5), BLUE, (k + 0.5) / CELLS <= ev.drive);
+        const M = 120, OFF = 10;
+        for (let i = 0; i < M; i++) {
+            const a = at(i / M), b = at((i + 1) / M), on = (i + 0.5) / M <= ev.regen;
+            cv.line(a.x + a.nx * OFF, a.y + a.ny * OFF, b.x + b.nx * OFF, b.y + b.ny * OFF, on ? 3.5 : 1, on ? GREEN : withAlpha(GREEN, 0.55));
+        }
+        const rg = ev.regen > 0.01;   // the start label: EV in blue, REGEN in green while it recuperates
+        cv.text(rg ? 'REGEN' : 'EV', at(0).x + (rg ? 16 : 26), at(0).y + 4, 14, rg ? GREEN : BLUE, { align: rg ? 'left' : 'center', font: 'bold', literal: true });
+        [25, 50, 75, 100].forEach((v) => { const p = at(v / 100); cv.text(String(v), Math.min(IW - 14, p.x), p.y + 27, 14, WHITE, { align: 'center', font: 'bold', literal: true }); });
+        return;
+    }
     for (let k = 0; k < CELLS; k++) {
         const mid = rpmOf((k + 0.5) / CELLS);
         cell(cv, quad(at(k / CELLS), at((k + 0.8) / CELLS), 5), mid >= redline - 300 ? RPMRED : RPM, mid <= rpm);

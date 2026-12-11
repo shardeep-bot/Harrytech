@@ -133,6 +133,13 @@ const lAt = (t) => {                                                 // the poin
     const f = (l - P.cum[i - 1]) / Math.max(1e-6, P.cum[i] - P.cum[i - 1]), a = P.pts[i - 1], b = P.pts[i];
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 };
+/** 0.7.4: the electric motor's drive and recuperation (0..1) while the engine is off, else null. */
+function evOff(d) {
+    if (isNum(d.rpm) && d.rpm >= 400) return null;
+    const dr = isNum(d.evDriveShare) ? d.evDriveShare : null, rg = isNum(d.evRegenShare) ? d.evRegenShare : null;
+    if (dr === null && rg === null) return null;
+    return { drive: Math.max(0, Math.min(1, dr || 0)), regen: Math.max(0, Math.min(1, rg || 0)) };
+}
 function lRev(cv, d, o, ox, oy) {
     // as the original (BMW M HUD): a thin bright rail along the top of the whole line, a band under it (10 px on the diagonal, 7 px along the top)
     // that the revs fill, small ticks every 1000 rpm (longer at the figures), the figures 0 1 2 3 6 8, a small red square at the end of the fill.
@@ -140,7 +147,10 @@ function lRev(cv, d, o, ox, oy) {
     const L_KNEE = 3000, L_POS = 0.75;
     const pos = (r) => (r <= L_KNEE ? L_POS * r / L_KNEE : L_POS + (1 - L_POS) * (Math.min(r, SCALE_MAX) - L_KNEE) / (SCALE_MAX - L_KNEE));
     const rpm = isNum(d.rpm) ? Math.max(0, Math.min(SCALE_MAX, d.rpm)) : 0, redline = o.redline || 6500;
-    const f = pos(rpm), fr = Math.min(1, pos(redline - 300));
+    // 0.7.4: engine off (ELECTRIC, or the engine stopped while driving): the same L shows the electric motor - its drive fills the band
+    // in blue, the recuperation fills a green line along the band's lower edge; figures in % of the motor's most
+    const ev = evOff(d);
+    const f = ev ? ev.drive : pos(rpm), fr = ev ? 2 : Math.min(1, pos(redline - 300));
     const N = 160, bw = (t) => 10 - 3 * Math.min(1, t / 0.3);
     const Q = [];
     for (let i = 0; i <= N; i++) {
@@ -157,9 +167,24 @@ function lRev(cv, d, o, ox, oy) {
     for (let i = 0; i < N; i++) {                                    // the fill
         const a = Q[i]; if (a.t >= f) break;
         const b = Q[i + 1], k = b.t <= f ? 1 : (f - a.t) / (b.t - a.t);
-        cv.line(a.cx, a.cy, a.cx + (b.cx - a.cx) * k, a.cy + (b.cy - a.cy) * k, a.w, a.t >= fr ? RPMRED : WHITE);
+        cv.line(a.cx, a.cy, a.cx + (b.cx - a.cx) * k, a.cy + (b.cy - a.cy) * k, a.w, ev ? BLUE : a.t >= fr ? RPMRED : WHITE);
+    }
+    if (ev) {                                                        // the regen line just under the band: faint, filled green with the recuperation
+        for (let i = 0; i < N; i++) {
+            const a = Q[i], b = Q[i + 1], oa = a.w + 4.5, ob = b.w + 4.5, on = a.t < ev.regen;
+            const k = on && b.t > ev.regen ? (ev.regen - a.t) / (b.t - a.t) : 1;
+            cv.line(a.x + a.nx * oa, a.y + a.ny * oa, b.x + b.nx * ob, b.y + b.ny * ob, 1, withAlpha(GREEN, 0.55));
+            if (on) cv.line(a.x + a.nx * oa, a.y + a.ny * oa, a.x + a.nx * oa + (b.x + b.nx * ob - a.x - a.nx * oa) * k, a.y + a.ny * oa + (b.y + b.ny * ob - a.y - a.ny * oa) * k, 3.5, GREEN);
+        }
     }
     for (let i = 0; i < N; i++) { const a = Q[i], b = Q[i + 1]; cv.line(a.x, a.y, b.x, b.y, 3.5, WHITE); }       // the rail
+    if (ev) {                                                        // the electric figures instead of the revs
+        if (ev.drive > 0.01) { const q = Q[Math.min(N, Math.round(ev.drive * N))]; cv.fillRect(q.x + q.nx * (q.w - 1) - 2.5, q.y + q.ny * (q.w - 1) - 2.5, 5, 5, RED); }
+        const q0 = Q[0];
+        cv.text(ev.regen > 0.01 ? 'REGEN' : 'EV', q0.x + (ev.regen > 0.01 ? 30 : 17), q0.y + 26, F15, ev.regen > 0.01 ? GREEN : BLUE, TC);   // EV in blue, REGEN in green while it recuperates
+        [25, 50, 75, 100].forEach((v) => { const q = Q[Math.round(v / 100 * N)]; cv.text(String(v), Math.min(q.x, Q[N].x - 10), Q[N].y + 31, F15, WHITE, TC); });
+        return;
+    }
     const FIG = [0, 1, 2, 3, 6, 8];
     for (let k = 1; k <= 8; k++) {                                   // ticks every 1000 rpm, longer at the figures
         const q = Q[Math.round(pos(k * 1000) * N)], len = FIG.indexOf(k) >= 0 ? 5 : 3, y0 = q.w + 3;
