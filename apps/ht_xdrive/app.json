@@ -2,7 +2,7 @@
   "id": "ht_xdrive",
   "title": "HT xDrive",
   "description": "Live torque and power split between the front and rear axle (xDrive) on an X5 line drawing, plus the steering (steering wheel and rear axle steering angles) and pitch, roll and yaw dials drawn with the car's side and rear views. Read-only.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "vendor": "custom",
   "loggingId": "OAH4",
   "iconGlyph": "gauge",
@@ -51,7 +51,8 @@
     },
     "de.bmw.chassis.SteeringAngle": {
       "_optional": "the steering wheel angle for the chassis tiles",
-      "ActualSteeringAngleDriver": "rs"
+      "ActualSteeringAngleDriver": "rs",
+      "actualSteeringAngleDriverNoCRC": "rs"
     },
     "de.bmw.chassis.VehicleModel": {
       "_optional": "the road gradient (raw) for the chassis tiles",

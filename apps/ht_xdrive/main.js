@@ -45,18 +45,21 @@ mgu.run({
             },
         };
         /* ---------- chassis tiles (0.3.0): tilt, rotation rates, steering, road gradient (as Live Data reads them) ---------- */
-        const ch = { roll: null, pitch: null, yaw: null, steer: null, gradA: null, gradX: null, at: {} };
+        const ch = { roll: null, pitch: null, yaw: null, steer: null, gradA: null, gradX: null, at: {}, raw: {} };
+        // 0.3.1: the raw values on screen (the steering and pitch-rate scalings are guesses that the car showed wrong): a photo shows what arrives
+        const rawOf = (v) => { try { return JSON.stringify(v).replace(/"/g, '').slice(0, 90); } catch (e) { return String(v); } };
         const rate = (raw) => (typeof raw === 'number' && raw !== 65535 ? raw * 0.005 - 163.84 : null);
         let chLogged = 0;
         const chLog = (what, v) => { if (chLogged < 12) { chLogged++; log.info('chassis raw ' + what + ': ' + JSON.stringify(v)); } };
         extra['de.bmw.infotainment.vehicle.CDS'] = {
-            datenFahrdynamiksensorErweitert: (v) => { chLog('roll/pitch', v); ch.roll = rate(v && v.wankgeschwindigkeitSchwerpunkt); ch.pitch = rate(v && v.nickgeschwindigkeitSchwerpunkt); ch.at.rp = Date.now(); },
+            datenFahrdynamiksensorErweitert: (v) => { chLog('roll/pitch', v); ch.raw.rp = rawOf(v); ch.roll = rate(v && v.wankgeschwindigkeitSchwerpunkt); ch.pitch = rate(v && v.nickgeschwindigkeitSchwerpunkt); ch.at.rp = Date.now(); },
         };
         extra['de.bmw.infotainment.vehicle.CDS2'] = {
-            statusYawVelocityVehicle: (v) => { chLog('yaw', v); ch.yaw = rate(v && v.yawVelocityVehicle); ch.at.yaw = Date.now(); },
+            statusYawVelocityVehicle: (v) => { chLog('yaw', v); ch.raw.yaw = rawOf(v); ch.yaw = rate(v && v.yawVelocityVehicle); ch.at.yaw = Date.now(); },
         };
         extra['de.bmw.chassis.SteeringAngle'] = {
-            ActualSteeringAngleDriver: (v) => { const n = v && v.actualValueSteeringAngleDriver; if (typeof n === 'number' && n !== 65535) { ch.steer = (n > 32767 ? n - 65536 : n) * 0.04395; ch.at.steer = Date.now(); } },
+            actualSteeringAngleDriverNoCRC: (v) => { chLog('steer noCRC', v); ch.raw.steer2 = rawOf(v); },
+            ActualSteeringAngleDriver: (v) => { chLog('steer', v); ch.raw.steer = rawOf(v); const n = v && v.actualValueSteeringAngleDriver; if (typeof n === 'number' && n !== 65535) { ch.steer = (n > 32767 ? n - 65536 : n) * 0.04395; ch.at.steer = Date.now(); } },
         };
         extra['de.bmw.chassis.VehicleModel'] = {
             LaneSlope: (v) => { chLog('gradient', v); ch.gradA = v ? v.actualValueLongitudinalGradientRoadway : null; ch.gradX = v ? v.actualValueTransverseGradientRoadway : null; ch.at.grad = Date.now(); },
@@ -85,7 +88,8 @@ mgu.run({
             const ra = rear ? rear.angle() : null;
             return { pitch: tiltSm.p, roll: tiltSm.r, rollRate: fresh('rp') ? ch.roll : null, pitchRate: fresh('rp') ? ch.pitch : null, yawRate: fresh('yaw') ? ch.yaw : null,
                 steer: fresh('steer') ? ch.steer : null, rear: ra && ra.valid === 1 ? ra.deg : null, rearNote: rear ? rear.info() : 'rear steering: not available',
-                gradAlong: fresh('grad', 5000) ? ch.gradA : null, gradAcross: fresh('grad', 5000) ? ch.gradX : null, speed: d.speed };
+                gradAlong: fresh('grad', 5000) ? ch.gradA : null, gradAcross: fresh('grad', 5000) ? ch.gradX : null, speed: d.speed,
+                raw: 'steering ' + (ch.raw.steer || '--') + '  ·  noCRC ' + (ch.raw.steer2 || '--'), raw2: 'rates ' + (ch.raw.rp || '--') + '  ·  ' + (ch.raw.yaw || '--') };
         }
 
         /* ---------- the transfer case: front axle torque (read-only UDS 22), only while this screen shows ---------- */

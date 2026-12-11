@@ -12,7 +12,7 @@ const W = 1600, H = 520, real = new Canvas(W, H).clear(t.bg), cv = new Recorder(
 const mode = process.argv[3] || 'awd';
 const a = mode === 'rwd' ? { rearPct: 100, frontNm: 0, rearNm: 346, frontKw: 0, rearKw: 101, mode: 'RWD (front clutch open)', from: 'x' }
     : { rearPct: 62, frontNm: 212, rearNm: 346, frontKw: 62, rearKw: 101, mode: 'AWD', from: 'transfer case + engine torque' };
-const c = mode === 'none' ? {} : mode === 'crab' ? { pitch: 1.2, roll: -0.8, pitchRate: 0.3, rollRate: 1.1, yawRate: -4.5, steer: -40, rear: -1.2, speed: 4 } : { pitch: 7.4, roll: -12.6, pitchRate: -1.8, rollRate: 4.2, yawRate: 22.5, steer: 145, rear: -1.6, gradAlong: 33210, gradAcross: 32410, speed: 4 };
+const c = mode === 'none' ? {} : mode === 'crab' ? { pitch: 1.2, roll: -0.8, pitchRate: 0.3, rollRate: 1.1, yawRate: -4.5, steer: -40, rear: -1.2, speed: 4 } : { pitch: 7.4, roll: -12.6, pitchRate: -1.8, rollRate: 4.2, yawRate: 22.5, steer: 145, rear: -1.6, gradAlong: 33210, gradAcross: 32410, speed: 4, raw: 'steering {actualValueSteeringAngleDriver:38005,alive:7,crc:181}  ·  noCRC {actualValueSteeringAngleDriver:38005}', raw2: 'rates {wankgeschwindigkeitSchwerpunkt:32808,nickgeschwindigkeitSchwerpunkt:2048}  ·  {yawVelocityVehicle:32768}' };
 drawScreen(cv, t, { a, c, unit: 'both', status: 'xDrive: ' + a.mode + '  ·  from ' + a.from, note: '' }, W);
 play(cv.words(), real);
 fs.writeFileSync(process.argv[2], Buffer.from(real.d));
