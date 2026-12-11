@@ -2,7 +2,7 @@
   "id": "ht_xdrive",
   "title": "HT xDrive",
   "description": "Live torque and power split between the front and rear axle (xDrive) on an X5 line drawing, plus the steering (steering wheel and rear axle steering angles) and pitch, roll and yaw dials drawn with the car's side and rear views. Read-only.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "vendor": "custom",
   "loggingId": "OAH4",
   "iconGlyph": "gauge",

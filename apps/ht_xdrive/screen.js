@@ -225,7 +225,7 @@ function drawScreen(cv, t, o, W) {
     cv.text(moving ? 'tilt pauses above 10 km/h' : 'tilt from the acceleration sensors (standing or under 10 km/h)', RC, 66, 18, dim, { align: 'center', literal: true });
     cv.text('road gradient (car, raw) ' + (isNum(c.gradAlong) ? c.gradAlong : '--') + ' · ' + (isNum(c.gradAcross) ? c.gradAcross : '--'), RC, 90, 15, dim, { align: 'center', literal: true });
     // 0.3.1: what the car sends, word for word (the steering and pitch-rate scalings are being checked): a photo of these lines decodes them
-    if (c.raw) cv.text(c.raw, RC, 108, 13, dim, { align: 'center', literal: true });
+    if (c.raw) cv.text(c.raw, RC, 110, 15, dim, { align: 'center', literal: true });
     if (c.raw2) cv.text(c.raw2, RC, 124, 13, dim, { align: 'center', literal: true });
     const st = c.steer, ra = c.rear;
     const block = (x, title, icon, val, unit, color, words, wordsOn, words2, iw) => {
