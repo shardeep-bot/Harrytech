@@ -378,7 +378,7 @@ function baseBox(id, o) {
         case 'gear': return c({ x: CX_G - 54, y: dcy - 38, w: 108, h: 76 });
         case 'mstripes': return c({ x: CX_G - 31, y: dcy + 40, w: 62, h: 8 });
         case 'source': return c({ x: CX_G - 20, y: dcy + 52, w: 40, h: 16 });
-        case 'warmTemps': return c({ x: 4, y: dcy - 48, w: 64, h: 60, ax: 4 });
+        case 'warmTemps': return c({ x: 238, y: 244, w: 300, h: 24, ax: 238 });   // 0.7.2: along the bottom, inside the visible picture
         case 'rear': return c({ x: CX_G - 52, y: dcy + 78, w: 104, h: 16 });
         case 'mBar': return c({ x: 50, y: 58, w: 250, h: 40 });
         case 'rpmL': return c({ x: 50, y: 56, w: 290, h: 66, ax: 50, ay: 56 });
@@ -525,14 +525,19 @@ function drawHud(cv, d, o) {
     // while not warm: the temperature furthest from warm (OIL, CLT coolant, GBX gearbox; blue while cold, amber while warming) at the left edge,
     // and under it when it will be ready ("in 12 min", worked out from how fast it rises), "engine off" when only the engine warms it
     P('warmTemps', (cv) => {
-        // 0.7.1: every part not warm yet, as the Warm-Up app lists them: name, temperature (blue cold, amber warming) and when it will be ready
+        // 0.7.2: every part not warm yet in one row along the bottom, inside the visible picture (the left edge, where it was, is outside
+        // what the HUD shows): name and temperature (blue cold, amber warming), then when it will be ready; drawn on black so nothing shows through
         if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
             const SHORT = { OIL: 'OIL', COOLANT: 'CLT', GEARBOX: 'GBX' }, mins = (x) => (x.ready && x.ready.min ? x.ready.min : x.ready && (x.ready.off || x.ready.stalled) ? 999 : 0);
-            d.warmLate.slice().sort((p, q) => mins(q) - mins(p)).slice(0, 3).forEach((x, i) => {
-                const y = dcy - 40 + i * 18, r = x.ready, t = (SHORT[x.name] || x.name) + ' ' + Math.round(x.v) + '\u00B0';
-                cv.text(t, 6, y, F15, x.cold ? BLUE : AMBER, TL);
-                const tw = cv.textWidth(t, F15, TL);
-                cv.text(r ? (r.off ? 'off' : r.stalled ? '--' : r.min + 'm') : '', 6 + tw + 4, y, F15, WHITE, TL);
+            const b = baseBox('warmTemps', o), y = b.y + 18;
+            let x = b.x;
+            d.warmLate.slice().sort((p, q) => mins(q) - mins(p)).slice(0, 3).forEach((it) => {
+                const r = it.ready, a = (SHORT[it.name] || it.name) + ' ' + Math.round(it.v) + '\u00B0', t = r ? (r.off ? 'off' : r.stalled ? '--' : r.min + 'm') : '';
+                const aw = cv.textWidth(a, F15, TL), tw = t ? cv.textWidth(t, F15, TL) : 0;
+                cv.fillRect(x - 2, b.y + 2, aw + tw + 10, 21, '#000000');
+                cv.text(a, x, y, F15, it.cold ? BLUE : AMBER, TL);
+                if (t) cv.text(t, x + aw + 4, y, F15, WHITE, TL);
+                x += aw + tw + 16;
             });
         }
     });

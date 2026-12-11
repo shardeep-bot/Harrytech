@@ -318,7 +318,9 @@ function startHud(ctx) {
                     const gap = !route.at || now - route.at > 60000;
                     const stale = !route.at || now - route.at > 3 * 3600000 || !isFinite(route.left);
                     const same = isFinite(route.left) && Math.abs(kmNow - route.left) <= Math.max(2, route.left * 0.1);
-                    const newDest = isFinite(route.left) && (gap ? !same : kmNow > route.left + Math.max(5, route.left * 0.3));
+                    // 0.7.2 / 0.11.2: while guided, a jump of the km left up OR down by over 2 km or 20 % (driving only takes it down a little at a time)
+                    // is another destination: the car names no destination, so a switch to a nearer or equally far one is seen this way
+                    const newDest = isFinite(route.left) && (gap ? !same : Math.abs(kmNow - route.left) > Math.max(2, route.left * 0.2));
                     if (stale || newDest) { route.covered = 0; route.started = now; }
                     if (isN(d.speed) && d.speed > 1 && dt > 0) route.covered += d.speed * dt / 3600;
                     route.left = kmNow; route.at = now;
@@ -388,6 +390,19 @@ function startHud(ctx) {
             Object.keys(layout).forEach((id) => { const L = layout[id]; if (L && L.sport) { L.modes = ['ev', 'other']; delete L.sport; } });
         };
         loadLayout();
+        // 0.7.2: the warm-up list moved inside the picture; a move or zoom saved for it before could keep it outside, so it is dropped once
+        if (settings.get('warmMoved') !== 'yes') {
+            // only the warm-up element's move and zoom: its colour and driving modes stay, and every other part keeps its place
+            const reset = (L) => { if (L && typeof L === 'object') { delete L.dx; delete L.dy; delete L.k; } };
+            try { Object.keys(layouts).forEach((k) => { if (layouts[k]) reset(layouts[k].warmTemps); }); settings.set('layout', JSON.stringify(layouts)); } catch (e) { /* kept */ }
+            // the same in the saved layouts (SAVE 1-3), so loading one does not put it back outside the picture
+            try {
+                const sv = JSON.parse(settings.get('saved') || '{}');
+                Object.keys(sv || {}).forEach((k) => Object.keys(sv[k] || {}).forEach((n) => { const sl = sv[k][n]; if (sl && sl.lay) reset(sl.lay.warmTemps); }));
+                settings.set('saved', JSON.stringify(sv));
+            } catch (e) { /* kept */ }
+            settings.set('warmMoved', 'yes');
+        }
         const saveLayout = () => {
             Object.keys(layout).forEach((id) => { const L = layout[id]; if (!L || (!L.dx && !L.dy && !L.col && !L.modes && (!L.k || L.k === 1))) delete layout[id]; });
             layouts[lookNow()] = layout;
@@ -813,7 +828,7 @@ mgu.run({
             paintPicture(c, pv, o, frameData());
             {   // the traffic items the car last listed on the route, word for word: a photo of this box shows what they carry (length, severity)
                 const ts = trafficSeen ? trafficSeen() : null, ks = kindsSeen ? kindsSeen() : [];
-                const lines = ['ALERT KINDS FROM THE CAR SINCE START: ' + (ks.length ? ks.join(', ') : 'none yet'), gpsInfo ? gpsInfo() : ''];
+                const lines = ['ALERTS FROM THE CAR: ' + (ks.length ? ks.join(', ') : 'none yet') + (gpsInfo ? '   ·   ' + gpsInfo() : '')];   // one line, so the picture's bottom stays visible
                 if (ts && ts.items.length) {
                     lines.push('TRAFFIC, ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago:');
                     ts.items.slice(0, 2).forEach((x) => {
@@ -823,9 +838,9 @@ mgu.run({
                     });
                 }
                 {
-                    const h = lines.length * 19 + 12, y0 = 506 - h;
+                    const h = lines.length * 17 + 6, y0 = 508 - h;
                     c.fillRect(40, y0, 868, h, '#0A0C10'); c.roundRect(40, y0, 868, 2, 1, '#FF9F1A');
-                    lines.forEach((l, i) => { const head = i === 0 || /^TRAFFIC,/.test(l); c.text(l, 50, y0 + 22 + i * 19, head ? 15 : 14, head ? '#FF9F1A' : '#E6E8EB', head ? { font: 'bold', literal: true } : { literal: true }); });
+                    lines.forEach((l, i) => { const head = i === 0 || /^TRAFFIC,/.test(l); c.text(l, 50, y0 + 15 + i * 17, 13, head ? '#FF9F1A' : '#E6E8EB', head ? { font: 'bold', literal: true } : { literal: true }); });
                 }
             }
             c.fillRect(1044, 44, 2, 464, '#2A2E35');
