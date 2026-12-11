@@ -525,12 +525,15 @@ function drawHud(cv, d, o) {
     // while not warm: the temperature furthest from warm (OIL, CLT coolant, GBX gearbox; blue while cold, amber while warming) at the left edge,
     // and under it when it will be ready ("in 12 min", worked out from how fast it rises), "engine off" when only the engine warms it
     P('warmTemps', (cv) => {
+        // 0.7.1: every part not warm yet, as the Warm-Up app lists them: name, temperature (blue cold, amber warming) and when it will be ready
         if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
-            const WARM_AT = { OIL: 80, COOLANT: 80, GEARBOX: 60 }, SHORT = { OIL: 'OIL', COOLANT: 'CLT', GEARBOX: 'GBX' };
-            const x = d.warmLate.slice().sort((p, q) => ((WARM_AT[q.name] || 80) - q.v) - ((WARM_AT[p.name] || 80) - p.v))[0];
-            cv.text((SHORT[x.name] || x.name) + ' ' + Math.round(x.v) + '\u00B0', 6, dcy - 32, F15, x.cold ? BLUE : AMBER, TL);
-            const r = x.ready;
-            if (r) cv.text(r.off ? 'engine off' : r.stalled ? 'not rising' : 'in ' + r.min + ' min', 6, dcy - 32 + 18, F15, WHITE, TL);
+            const SHORT = { OIL: 'OIL', COOLANT: 'CLT', GEARBOX: 'GBX' }, mins = (x) => (x.ready && x.ready.min ? x.ready.min : x.ready && (x.ready.off || x.ready.stalled) ? 999 : 0);
+            d.warmLate.slice().sort((p, q) => mins(q) - mins(p)).slice(0, 3).forEach((x, i) => {
+                const y = dcy - 40 + i * 18, r = x.ready, t = (SHORT[x.name] || x.name) + ' ' + Math.round(x.v) + '\u00B0';
+                cv.text(t, 6, y, F15, x.cold ? BLUE : AMBER, TL);
+                const tw = cv.textWidth(t, F15, TL);
+                cv.text(r ? (r.off ? 'off' : r.stalled ? '--' : r.min + 'm') : '', 6 + tw + 4, y, F15, WHITE, TL);
+            });
         }
     });
     P('rear', (cv) => { if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '°', CX_G, dcy + 91, F15, WHITE, TC); });

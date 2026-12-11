@@ -302,7 +302,7 @@ function startHud(ctx) {
             // the route so far (the ETA card's progress line), 0.6.8 / 0.10.7: the km driven since the route started (from the speed) against
             // the km driven plus the km still to go, so a detour only moves the bar a little and nothing restarts it. Kept in a hidden setting,
             // so a stop with the car off, an app restart or a gap in the guidance carries on. A new route: the km left jumps up by more than
-            // 20 km and half again, or no guidance for 3 hours.
+            // 20 km and half again, or no guidance for 3 hours (0.7.1 / 0.11.1: stricter, see below).
             {
                 const kmNow = out.eta && out.eta.km !== undefined ? Number(out.eta.km) : NaN;
                 if (!route.loaded) {
@@ -312,8 +312,13 @@ function startHud(ctx) {
                 const dt = route.tick ? Math.min(2, (now - route.tick) / 1000) : 0;
                 route.tick = now;
                 if (isFinite(kmNow) && kmNow >= 0) {
-                    const stale = !route.at || now - route.at > 3 * 3600000;
-                    const newDest = isFinite(route.left) && kmNow > route.left + 20 && kmNow > route.left * 1.5;
+                    // 0.7.1 / 0.11.1: a new trip started at 30 % (it carried the last trip's km): it now carries on only when the km left still match
+                    // where it stopped. After a pause in the guidance of over a minute (car off, app restarted, trip ended): within 2 km or 10 %, else
+                    // a new trip; while guided: the km left jumping up by over 5 km or 30 % is a new destination. Over 3 hours: always new.
+                    const gap = !route.at || now - route.at > 60000;
+                    const stale = !route.at || now - route.at > 3 * 3600000 || !isFinite(route.left);
+                    const same = isFinite(route.left) && Math.abs(kmNow - route.left) <= Math.max(2, route.left * 0.1);
+                    const newDest = isFinite(route.left) && (gap ? !same : kmNow > route.left + Math.max(5, route.left * 0.3));
                     if (stale || newDest) { route.covered = 0; route.started = now; }
                     if (isN(d.speed) && d.speed > 1 && dt > 0) route.covered += d.speed * dt / 3600;
                     route.left = kmNow; route.at = now;
@@ -594,7 +599,7 @@ mgu.run({
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE_ZONE = { state: 'in', limit: 100, avg: 97, maxRest: 104, kmLeft: 3.2 };
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
-            src: 'HYBRID', warm: 'WARM', warmLate: [], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
+            src: 'HYBRID', warm: 'WARMING', warmLate: [{ name: 'OIL', v: 63, cold: false, ready: { min: 7 } }, { name: 'COOLANT', v: 74, cold: false, ready: { min: 2 } }, { name: 'GEARBOX', v: 41, cold: false, ready: { min: 11 } }], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
         const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96 };
         const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
@@ -776,6 +781,7 @@ mgu.run({
             Object.keys(f0).forEach((k) => { if (f0[k] !== null && f0[k] !== undefined) m[k] = f0[k]; });
             m.trip = Object.assign({}, SAMPLE_TRIP); Object.keys(f0.trip || {}).forEach((k) => { if (f0.trip[k] !== null && f0.trip[k] !== undefined) m.trip[k] = f0.trip[k]; });
             m.alerts = SAMPLE_ALERTS; m.zone = Math.floor(Date.now() / 3000) % 2 ? SAMPLE_ZONE : null;   // the alerts and the zone card take turns in their shared place
+            if (!m.warmLate || !m.warmLate.length) { m.warm = 'WARMING'; m.warmLate = SAMPLE.warmLate; }   // 0.7.1: the warm-up list shows in the picture even when the car is warm, so it can be found and moved
             m.slip = null; m.misfire = null; m.sportMode = false; m.mode = null;      // the preview shows every part, whatever its modes
             return m;
         };

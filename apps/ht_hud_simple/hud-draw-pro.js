@@ -359,7 +359,9 @@ function drawHud(cv, d, o) {
             d.warmLate.slice(0, 3).forEach((x, i) => {
                 const col = x.cold ? BLUE : AMBER, y = 110 + i * 30;
                 cv.text(x.name, 120, y, 18, WHITE, B);
-                cv.text(Math.round(x.v) + '°C', 290, y, 22, col, R);
+                cv.text(Math.round(x.v) + '°C', 254, y, 22, col, R);
+                const r = x.ready;                                             // 0.11.1: when it will be ready, as the Warm-Up app shows it
+                cv.text(r ? (r.off ? 'engine off' : r.stalled ? 'not rising' : 'in ' + r.min + ' min') : '', 262, y, 15, WHITE, B);
             });
         }
     });
