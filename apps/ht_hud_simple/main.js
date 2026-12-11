@@ -297,20 +297,25 @@ function startHud(ctx) {
                     // a new trip; while guided: the km left jumping up by over 5 km or 30 % is a new destination. Over 3 hours: always new.
                     const gap = !route.at || now - route.at > 60000;
                     const stale = !route.at || now - route.at > 3 * 3600000 || !isFinite(route.left);
-                    const same = isFinite(route.left) && Math.abs(kmNow - route.left) <= Math.max(2, route.left * 0.1);
+                    // 0.7.3 / 0.11.3: short trips started in the middle: the margins were 2 km at least. Under 10 km left (where the car gives tenths)
+                    // they are now 300 m to carry on and 600 m for a jump; and a trip that arrived (under 300 m left) is closed: the next route is new
+                    const near = isFinite(route.left) && route.left < 10;
+                    const same = isFinite(route.left) && Math.abs(kmNow - route.left) <= (near ? Math.max(0.3, route.left * 0.1) : Math.max(2, route.left * 0.1));
                     // 0.7.2 / 0.11.2: while guided, a jump of the km left up OR down by over 2 km or 20 % (driving only takes it down a little at a time)
                     // is another destination: the car names no destination, so a switch to a nearer or equally far one is seen this way
-                    const newDest = isFinite(route.left) && (gap ? !same : Math.abs(kmNow - route.left) > Math.max(2, route.left * 0.2));
-                    if (stale || newDest) { route.covered = 0; route.started = now; }
+                    const jump = Math.abs(kmNow - route.left) > (near ? Math.max(0.6, route.left * 0.2) : Math.max(2, route.left * 0.2));
+                    const newDest = isFinite(route.left) && (gap ? !same : jump) || (route.arrived && kmNow >= 0.3);
+                    if (stale || newDest) { route.covered = 0; route.started = now; route.arrived = false; }
+                    if (kmNow < 0.3) route.arrived = true;
                     if (isN(d.speed) && d.speed > 1 && dt > 0) route.covered += d.speed * dt / 3600;
                     route.left = kmNow; route.at = now;
                     const total = route.covered + kmNow;
                     if (total > 0.2) out.eta.done = Math.max(0, Math.min(1, route.covered / total));
                     if (!route.savedAt || now - route.savedAt > 30000 || stale || newDest) {
                         route.savedAt = now;
-                        settings.set('routeState', JSON.stringify({ covered: Math.round(route.covered * 100) / 100, left: route.left, at: route.at, started: route.started || now }));
+                        settings.set('routeState', JSON.stringify({ covered: Math.round(route.covered * 100) / 100, left: route.left, at: route.at, started: route.started || now, arrived: !!route.arrived }));
                     }
-                } else if (isN(d.speed) && d.speed > 1 && dt > 0 && route.at && now - route.at < 3 * 3600000) {
+                } else if (!route.arrived && isN(d.speed) && d.speed > 1 && dt > 0 && route.at && now - route.at < 3 * 3600000) {
                     route.covered += d.speed * dt / 3600;                 // driving on through a gap in the guidance still counts
                 }
             }
