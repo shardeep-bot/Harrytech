@@ -242,8 +242,9 @@ function drawScreen(cv, t, o, W) {
         isNum(st) ? 'front wheels about ' + Math.abs(st / 15).toFixed(1) + '°' : '', false, '', 64);
     let rw = isNum(ra) ? (Math.abs(ra) < 0.1 ? 'straight' : '') : '', rwOn = false, crab = false;
     if (isNum(ra) && isNum(st) && Math.abs(ra) >= 0.1 && Math.abs(st) > 3) {
-        crab = (ra > 0) === (st > 0);                                       // front and rear wheels turned the same way: CRAB MODE
-        rwOn = !crab; rw = crab ? '' : 'opposite to front · tighter turn';
+        const same = (ra > 0) === (st > 0);
+        crab = same && (c.crab === undefined || c.crab);                    // the same way: CRAB MODE, when main.js says it is real (speed, angle, a second)
+        rwOn = !same; rw = same ? '' : 'opposite to front · tighter turn';  // the same way but not (yet) CRAB MODE: no label
     }
     block(RX + 380, 'REAR AXLE STEERING', (x, y) => rearSteerIcon(cv, t, x, y, 150, ra, REAR),
         isNum(ra) ? Math.abs(ra).toFixed(1) : null, '° ' + (isNum(ra) ? leftRight(ra, 0.05) : ''), REAR, rw, rwOn,

@@ -82,6 +82,18 @@ mgu.run({
         const fresh = (k, ms) => ch.at[k] && Date.now() - ch.at[k] < (ms || 2000);
         // tilt from the acceleration sensors: standing or slow, they feel mostly gravity (g = sin(angle)); moving faster they feel the driving too
         const tiltSm = { p: null, r: null };
+        // 0.3.3: CRAB MODE only when it can be real: BMW's rear steering turns the same way as the front only at speed (about 60 km/h up), so
+        // at least 50 km/h, the steering wheel at least 10 degrees from centre, a rear reading under a second old and both the same way for a
+        // whole second. Unwinding the wheel showed it falsely: the steering had crossed centre while the rear reading was still the older one.
+        const crabSt = { since: 0 };
+        const crabNow = (d, st, ra) => {
+            const fresh = rear && rear.lastAt && Date.now() - rear.lastAt < 1000;
+            const same = typeof st === 'number' && typeof ra === 'number' && Math.abs(st) >= 10 && Math.abs(ra) >= 0.1 && (st > 0) === (ra > 0);
+            const ok = same && fresh && typeof d.speed === 'number' && d.speed >= 50;
+            if (!ok) { crabSt.since = 0; return false; }
+            if (!crabSt.since) crabSt.since = Date.now();
+            return Date.now() - crabSt.since >= 1000;
+        };
         function chassisView() {
             const d = car.data();
             if (d.demo) {
@@ -95,7 +107,8 @@ mgu.run({
             tiltSm.p = p === null ? null : tiltSm.p === null ? p : tiltSm.p + (p - tiltSm.p) * 0.2;
             tiltSm.r = r === null ? null : tiltSm.r === null ? r : tiltSm.r + (r - tiltSm.r) * 0.2;
             const ra = rear ? rear.angle() : null;
-            return { pitch: tiltSm.p, roll: tiltSm.r, rollRate: fresh('rp') ? ch.roll : null, pitchRate: fresh('rp') ? ch.pitch : null, yawRate: fresh('yaw') ? ch.yaw : null,
+            const stNow = fresh('steer') ? ch.steer : null, raNow = ra && ra.valid === 1 ? ra.deg : null;
+            return { crab: crabNow(d, stNow, raNow), pitch: tiltSm.p, roll: tiltSm.r, rollRate: fresh('rp') ? ch.roll : null, pitchRate: fresh('rp') ? ch.pitch : null, yawRate: fresh('yaw') ? ch.yaw : null,
                 steer: fresh('steer') ? ch.steer : null, rear: ra && ra.valid === 1 ? ra.deg : null, rearNote: rear ? rear.info() : 'rear steering: not available',
                 gradAlong: fresh('grad', 5000) ? ch.gradA : null, gradAcross: fresh('grad', 5000) ? ch.gradX : null, speed: d.speed,
                 raw: 'raw  steering ' + (ch.n.steer !== undefined ? ch.n.steer : '--') + '  ·  pitch ' + (ch.n.pitch !== undefined ? ch.n.pitch : '--') + '  ·  roll ' + (ch.n.roll !== undefined ? ch.n.roll : '--') + '  ·  yaw ' + (ch.n.yaw !== undefined ? ch.n.yaw : '--'), raw2: '' };
