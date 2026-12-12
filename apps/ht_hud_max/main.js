@@ -51,7 +51,13 @@ const MODES = ['off', 'test', 'on'];
 
 /** The HUD itself: reads the car and draws the picture. Runs with the app's screens or, with "Start with the car", by itself. */
 function startHud(ctx) {
-        const { settings, log } = ctx;
+        const { settings } = ctx;
+        // 0.7.9 / 0.11.9: the last log lines are kept for the Diagnostic page
+        const logBuf = [], log0 = ctx.log;
+        const keep = (lvl) => (...a) => { try { const t = new Date(), hh = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') + ':' + String(t.getSeconds()).padStart(2, '0');
+            logBuf.push(hh + ' ' + (lvl === 'info' ? '' : lvl.toUpperCase() + ' ') + a.map((x) => (x && x.stack ? String(x.message || x) : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); if (logBuf.length > 40) logBuf.shift(); } catch (e) { /* kept */ }
+            return log0[lvl] ? log0[lvl].apply(log0, a) : undefined; };
+        const log = Object.create(log0); log.info = keep('info'); log.warn = keep('warn'); log.error = keep('error');
         const live = {};                                   // battery (%), eDRIVE needle from the extra watches
         const cfg = (ctx.spec && ctx.spec.config) || {};
         const eng = cfg.engine || {}, usableKwh = (cfg.battery || {}).usableKwh || 21;
@@ -74,7 +80,7 @@ function startHud(ctx) {
         const heard = (name) => (v) => {
             let txt = ''; try { txt = JSON.stringify(v); } catch (e) { txt = String(v); }
             const L = listen[name] || (listen[name] = { n: 0, logged: 0, prev: null, last: '' });
-            L.n++; L.last = String(txt).slice(0, 60); L.at = Date.now();
+            L.n++; L.last = String(txt).slice(0, 60); L.full = String(txt).slice(0, 200); L.at = Date.now();
             if (L.logged < 6 && txt !== L.prev) { L.logged++; L.prev = txt; log.info('listen ' + name + ': ' + String(txt).slice(0, 300)); }
         };
         const listenInfo = () => { const ks = Object.keys(listen); return 'LISTEN (blind spot test): ' + (ks.length ? ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].last.slice(0, 30)).join(' | ') : 'nothing yet from blind spot, lane change, side collision or the car ahead'); };
@@ -664,9 +670,34 @@ function startHud(ctx) {
                 return 'alerts: ' + (al.length ? al.map((x) => x.raw + (x.m === null ? '' : ' ' + x.m + ' m') + (x.limit ? ' limit ' + x.limit : '')).join(', ') : 'none') + '  (kinds in the last reply: ' + (ks.length ? ks.join(', ') : 'none') + ')';
             } catch (e) { return 'alerts: error'; }
         };
+        /** 0.7.9 / 0.11.9: everything for the Diagnostic page, as [heading, text] rows, then the last log lines */
+        const diagLines = () => {
+            const rows = [], add = (h, t) => { try { rows.push([h, typeof t === 'function' ? String(t()) : String(t)]); } catch (e) { rows.push([h, 'error: ' + (e && e.message || e)]); } };
+            const fd = frameData(), d = car.data();
+            add('HUD', status() + '   ·   look ' + (settings.get('look') || '-') + '   ·   ' + (d.demo ? 'demo data' : 'live car data'));
+            add('GEAR / SPEED', 'stage ' + (d.stage || '-') + '  gear ' + (d.gear === undefined ? '-' : d.gear) + '  ' + (isN(d.speed) ? Math.round(d.speed) + ' km/h' : 'speed -') + '   ·   ' + rpmInfo());
+            add('DRIVING MODE', 'the car sends: ' + (fd.modeRaw === null ? 'not reported' : JSON.stringify(fd.modeRaw)) + '  ->  ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode]);
+            add('TORQUE / POWER', () => hudOut.evInfo());
+            add('PARKING', () => (park ? park.info() : 'link off') + (parkOn ? '   ·   view showing' : '   ·   view off (select reverse)'));
+            add('PARKING UNIT', () => (park ? 'last reply: ' + park.lastWhy() : 'link off'));
+            if (park) park.scanInfo().forEach((l, i) => add(i ? '' : 'PARKING SEARCH', l));
+            { const ks = Object.keys(listen); if (!ks.length) add('BLIND SPOT TEST', 'nothing yet from blind spot, lane change, side collision or the car ahead'); else ks.forEach((k, i) => add(i ? '' : 'LISTEN', k + '  x' + listen[k].n + '  ' + listen[k].full)); }
+            add('OUTSIDE', isN(live.outside) ? live.outside.toFixed(1) + ' C (' + Math.round((Date.now() - live.outsideAt) / 1000) + ' s old)' : 'nothing received');
+            add('WHEELS', slip ? slip.info() : 'wheel speeds: off');
+            if (rear && settings.get('showRearSteer') !== false) add('REAR STEERING', rear.info());
+            add('ROUTE', routeLine());
+            add('CAR TRIP', carEta ? carEta.info() : 'not started yet (30 s after start)');
+            add('GPS', () => hudOut.gpsInfo());
+            add('ALERTS', alertInfo());
+            add('ALERT KINDS', () => (route.kinds && route.kinds.size ? Array.from(route.kinds).join(', ') : 'none yet'));
+            const ts = route.seen;
+            if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
+            return { rows, log: logBuf.slice() };
+        };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
+        const hudOut = { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
             evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+        return hudOut;
 }
 
 mgu.run({
@@ -678,7 +709,7 @@ mgu.run({
     start(ctx) {
         const { ui, settings } = ctx;
         const hud = ctx.background || startHud(ctx);
-        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen, gpsInfo, evInfo, parkInfo } = hud;
+        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen, gpsInfo, evInfo, parkInfo, diagLines } = hud;
         ctx.onTab && ctx.onTab(() => {});
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
@@ -692,7 +723,7 @@ mgu.run({
         // the HMI shows the page from y 38 down (its title strip covers the top) and trims the sides a little: everything sits in x 30..1580, y 44..512
         // left 65 %: the HUD picture (868 x 434, 2:1) with a column of GLASS / MAX / SAVE / LOAD beside it; right 35 %: the pickers
         const PV = { x: 40, y: 72, k: 868 / IW };
-        const E = { sel: null, tab: 0, top: 0, glass: false, resetAt: 0 };
+        const E = { sel: null, tab: 0, top: 0, glass: false, resetAt: 0, diag: false };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE_ZONE = { state: 'in', limit: 100, avg: 97, maxRest: 104, kmLeft: 3.2 };
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
@@ -835,6 +866,7 @@ mgu.run({
         };
         let down = null;
         const touch = (phase, x, y) => {
+            if (E.diag) { down = null; return; }               // the Diagnostic page is only read
             if (phase === 1) {
                 const b = btnAt(x, y);
                 down = { x, y, lx: x, ly: y, btn: b ? b.id : null, part: null, drag: false, moved: false, changed: false, timer: null };
@@ -903,31 +935,36 @@ mgu.run({
             });
             pv.line(0, 0, IW, 0, 1, '#5A606A'); pv.line(IW, 0, IW, IH, 1, '#5A606A'); pv.line(IW, IH, 0, IH, 1, '#5A606A'); pv.line(0, IH, 0, 0, 1, '#5A606A');
         };
+        /** 0.7.9 / 0.11.9: the Diagnostic page (button beside Settings): every reading as a heading and its text, then the newest log lines */
+        const diagLabel = () => ui.text('BTN_DIAG', E.diag ? 'Configurator' : 'Diagnostic');
+        ui.onClick('BTN_DIAG', () => { E.diag = !E.diag; diagLabel(); });
+        const paintDiag = (c, t) => {
+            c.text('DIAGNOSTIC', 40, 64, 22, t.text, { font: 'bold', literal: true });
+            c.text('every reading the HUD uses, and the last log lines  ·  tap Configurator to go back', 210, 62, 13, t.dim, { literal: true });
+            let D = { rows: [], log: [] };
+            try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }
+            const fit = (txt, w, size) => { let s0 = String(txt); while (s0.length > 8 && c.textWidth(s0, size, { literal: true }) > w) s0 = s0.slice(0, Math.floor(s0.length * 0.92)); return s0; };
+            let y = 92;
+            D.rows.forEach((r) => {
+                if (y > 392) return;
+                c.text(r[0], 40, y, 13, '#FF9F1A', { font: 'bold', literal: true });
+                c.text(fit(r[1], 1380, 13), 190, y, 13, '#E6E8EB', { literal: true });
+                y += 17;
+            });
+            c.fillRect(40, y + 2, 1520, 1, '#2A2E35');
+            c.text('LOG', 40, y + 20, 13, '#FF9F1A', { font: 'bold', literal: true });
+            const room = Math.max(1, Math.floor((512 - (y + 20)) / 15)), lines = D.log.slice(-room);
+            lines.forEach((l, i) => c.text(fit(l, 1380, 12), 190, y + 20 + i * 15, 12, '#B8BDC4', { literal: true }));
+            if (!lines.length) c.text('nothing logged yet', 190, y + 20, 12, t.dim, { literal: true });
+        };
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
+            if (!E.labelled) { E.labelled = true; diagLabel(); }
+            if (E.diag) { paintDiag(c, t); await ui.image('MAIN_GFX', c); return; }
             c.text('CONFIGURATOR', 40, 64, 22, t.text, { font: 'bold', literal: true });
-            if (evInfo) c.text(evInfo(), 40, 30, 13, t.dim, { align: 'left', literal: true });
-            if (parkInfo) c.text(parkInfo(), 210, 46, 13, t.dim, { align: 'left', literal: true });   // 0.7.5 / 0.11.5: parking sensors raw, and the blind spot test   // 0.7.4 / 0.11.4: what the torque and power figures are made of, for a photo
-            { const fd = frameData(); c.text(status() + '  -  driving mode: ' + (fd.modeRaw === null ? 'not reported' : String(fd.modeRaw)) + '  -  now: ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode], 210, 62, 13, t.dim, { literal: true }); }
+            c.text(status(), 210, 62, 13, t.dim, { literal: true });   // the driving mode, the alerts and the readings: on the Diagnostic page
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
-            {   // the traffic items the car last listed on the route, word for word: a photo of this box shows what they carry (length, severity)
-                const ts = trafficSeen ? trafficSeen() : null, ks = kindsSeen ? kindsSeen() : [];
-                const lines = ['ALERTS FROM THE CAR: ' + (ks.length ? ks.join(', ') : 'none yet') + (gpsInfo ? '   ·   ' + gpsInfo() : '')];   // one line, so the picture's bottom stays visible   // one line, so the picture's bottom stays visible
-                if (ts && ts.items.length) {
-                    lines.push('TRAFFIC, ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago:');
-                    ts.items.slice(0, 2).forEach((x) => {
-                        lines.push(x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : ''));
-                        const b = String(x.body || '');
-                        for (let i = 0; i < b.length && i < 3 * 104; i += 104) lines.push('   ' + b.slice(i, i + 104));
-                    });
-                }
-                {
-                    const h = lines.length * 17 + 6, y0 = 508 - h;
-                    c.fillRect(40, y0, 868, h, '#0A0C10'); c.roundRect(40, y0, 868, 2, 1, '#FF9F1A');
-                    lines.forEach((l, i) => { const head = i === 0 || /^TRAFFIC,/.test(l); c.text(l, 50, y0 + 15 + i * 17, 13, head ? '#FF9F1A' : '#E6E8EB', head ? { font: 'bold', literal: true } : { literal: true }); });
-                }
-            }
             c.fillRect(1044, 44, 2, 464, '#2A2E35');
             {   // the list's scroll marks, then the selected part's name over its actions
                 const n = listIds().length;

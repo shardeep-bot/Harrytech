@@ -27,16 +27,43 @@ const REAR = ['rearInnerLeft', 'rearInnerRight', 'rearOuterLeft', 'rearOuterRigh
 const ALL = ['frontInnerLeft', 'frontInnerRight', 'frontOuterLeft', 'frontOuterRight', 'sideLeft', 'sideRight',
     'rearInnerLeft', 'rearInnerRight', 'rearOuterLeft', 'rearOuterRight', 'rearSideLeft', 'rearSideRight'];
 const FRESH_MS = 2500;
+const SCAN_FROM = 0xD500, SCAN_TO = 0xD7FF;
 const LIGHT_CM = 65, NUMBER_CM = 45, STOP_CM = 25;
 
 const isN = (v) => typeof v === 'number' && isFinite(v);
 
 function createParking(rd, log) {
-    const st = { cm: {}, raw: {}, at: {}, i: { rear: 0, all: 0 }, miss: 0, lastOk: 0, quietUntil: 0 };
+    const st = { cm: {}, raw: {}, at: {}, i: { rear: 0, all: 0 }, miss: 0, lastOk: 0, quietUntil: 0,
+        // 0.7.9 / 0.11.9: the X5 refuses those DIDs (NRC 31): its own are looked for, read-only (UDS 22 only), D500..D7FF, once
+        scan: { next: SCAN_FROM, hits: {}, order: [], i: 0, id: null, at: 0 } };
+    const hx = (n) => n.toString(16).toUpperCase().padStart(4, '0');
+    const bytesOf = (did) => { const r = rd.raws && rd.raws['44:' + did]; return r ? { b: r.bytes, ok: r.ok || (r.bytes && r.bytes.indexOf('62') === 0), t: r.t, why: r.why } : null; };
+    /** one step of the search: the next few DIDs, or (search done) a fresh read of the ones that answered */
+    async function scanStep(n) {
+        const sc = st.scan;
+        if (sc.id === null) {                                                     // which variant of the unit this is (22 F150)
+            sc.id = '';
+            try { await rd.read({ ecu: PMA, did: 'F150', bytes: 1, timeoutMs: 1200 }); const r = bytesOf('F150'); sc.id = r ? (r.b || r.why || '') : ''; } catch (e) { sc.id = '?'; }
+        }
+        for (let j = 0; j < n; j++) {
+            if (sc.next <= SCAN_TO) {
+                const did = hx(sc.next++);
+                try { await rd.read({ ecu: PMA, did, bytes: 1, timeoutMs: 500 }); } catch (e) { /* refused */ }
+                const r = bytesOf(did);
+                if (r && r.b && /^62 /.test(r.b)) { sc.hits[did] = { b: r.b, first: r.b, t: Date.now(), changed: 0 }; sc.order.push(did); if (sc.order.length <= 40) log.info('parking search: ' + did + ' answers ' + r.b.slice(0, 60)); }
+                if (sc.next > SCAN_TO) log.info('parking search done: ' + sc.order.length + ' DIDs answer on PMA 0x2C');
+            } else if (sc.order.length) {
+                const did = sc.order[sc.i++ % Math.min(sc.order.length, 48)];
+                try { await rd.read({ ecu: PMA, did, bytes: 1, timeoutMs: 700 }); } catch (e) { /* kept */ }
+                const r = bytesOf(did), h = sc.hits[did];
+                if (r && r.b && /^62 /.test(r.b) && h) { if (r.b !== h.b) h.changed++; h.b = r.b; h.t = Date.now(); }
+            } else return;
+        }
+    }
     /** read the next few sensors ('rear' while reversing, else 'all'); resolves true when one answered */
     async function poll(focus, n) {
         const now = Date.now();
-        if (now < st.quietUntil) return false;
+        if (now < st.quietUntil) { await scanStep(n || 3); return false; }
         const list = focus === 'rear' ? REAR : ALL, key = focus === 'rear' ? 'rear' : 'all';
         let got = false;
         for (let j = 0; j < (n || 3); j++) {
@@ -77,7 +104,19 @@ function createParking(rd, log) {
         const now = Date.now();
         return 'PARKING raw (cm?): ' + ALL.map((k) => SHORT[k] + ' ' + (st.at[k] ? st.raw[k] + (now - st.at[k] > FRESH_MS ? '*' : '') : '-')).join('  ') + '   (* = old)';
     }
-    return { poll, values, alive, nearest, info, lastWhy };
+    /** the search's progress and what answered: changing values first (they are the ones that may be distances) */
+    function scanInfo() {
+        const sc = st.scan;
+        if (sc.next === SCAN_FROM && !sc.order.length) return ['not started (it starts in reverse when the usual DIDs are refused)'];
+        const prog = sc.next <= SCAN_TO ? 'searching D500..D7FF, at ' + hx(sc.next) + ' (' + Math.round((sc.next - SCAN_FROM) / (SCAN_TO - SCAN_FROM + 1) * 100) + ' %)' : 'search done';
+        const ord = sc.order.slice().sort((a, b) => sc.hits[b].changed - sc.hits[a].changed);
+        const rows = [prog + '  ·  unit id (22 F150): ' + (sc.id || '-') + '  ·  ' + sc.order.length + ' DIDs answer' + (sc.order.length ? ', changing ones first (* = changed):' : '')];
+        let line = '';
+        ord.forEach((d) => { const h = sc.hits[d], it = d + (h.changed ? '*' : '') + ' ' + h.b.slice(9, 9 + 3 * 8).trim() + '   '; if (line.length + it.length > 170) { rows.push(line); line = ''; } line += it; });
+        if (line) rows.push(line);
+        return rows.slice(0, 7);
+    }
+    return { poll, values, alive, nearest, info, lastWhy, scanInfo };
 }
 
 /* ---------- the picture ---------- */
