@@ -263,8 +263,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { parking: 'Parking view', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking'];
+const PART_NAMES = { outside: 'Outside temp', parking: 'Parking view', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside'];
 const NAV_BOX = { x: 350, y: 62, w: 206, h: 148 };
 function dialMetrics(o) {
     const ds = Math.max(0.7, Math.min(1.1, (o && o.dialScale) || 1));
@@ -280,6 +280,7 @@ function baseBox(id, o) {
         case 'warm': return c({ x: 10, y: 29, w: 92, h: 18, ax: 10 });
         case 'battery': return c({ x: 106, y: 29, w: 144, h: 18, ax: 106 });
         case 'volts': return c({ x: 244, y: 29, w: 78, h: 18, ax: 244 });
+        case 'outside': return c({ x: 236, y: 232, w: 88, h: 20, ax: 280 });   // 0.7.10 / 0.11.10: the middle of the picture, under the dials (move it in the Configurator)
         case 'eta': return c({ x: 300, y: 27, w: 250, h: 20, ax: 550 });
         case 'rev': return c({ x: 50, y: 62, w: 250, h: 30, ax: 50 });
         case 'torque': return c({ x: 75 + XO - 52 * ds, y: dcy - 50 * ds, w: 104 * ds, h: 124 * ds });
@@ -346,6 +347,10 @@ function drawHud(cv, d, o) {
             if (soc > 1) cv.roundRect(bx + 1.5, T - 10.5, Math.max(3, 25 * soc / 100), 11, 3, soc < 20 ? WARN : PLAIN ? WHITE : GREEN);
             cv.text(Math.round(soc) + '%' + (isNum(d.kwh) ? '  ' + d.kwh.toFixed(1) + ' kWh' : ''), bx + 36, T, 13, soc < 20 ? WARN : WHITE, B);
         }
+    });
+    P('outside', (cv) => {     // 0.7.10: the outside temperature, "+5.5 °C" at the warm-up text's size, blue at 3 C or colder (the car's ice warning)
+        const v = (d.trip || {}).outside;
+        if (show.outside === true && isNum(v)) cv.text((v > 0 ? '+' : '') + v.toFixed(1) + ' \u00B0C', 280, 248, 13, v <= 3 && !PLAIN ? '#5AB4FF' : WHITE, { align: 'center', font: 'bold', literal: true });
     });
     P('volts', (cv) => { if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 246, T, 13, d.volts12 < 12.5 ? RED : DIM, B); });
     // the route: arrival time in white, time left and distance dimmed (a ~ marks an estimate)

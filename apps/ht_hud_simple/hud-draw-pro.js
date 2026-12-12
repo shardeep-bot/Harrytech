@@ -310,7 +310,7 @@ function baseBox(id, o) {
         case 'warm': return c({ x: 10, y: 24, w: 80, h: 18, ax: 14 });
         case 'battery': return c({ x: 92, y: 24, w: 130, h: 18, ax: 96 });
         case 'volts': return c({ x: 222, y: 24, w: 80, h: 18, ax: 226 });
-        case 'outside': return c({ x: 436, y: 24, w: 84, h: 18, ax: 440 });   // 0.11.5: between RPM and E E
+        case 'outside': return c({ x: 236, y: 232, w: 88, h: 20, ax: 280 });   // 0.7.10 / 0.11.10: the middle of the picture, under the dials (move it in the Configurator)
         case 'rpmText': return c({ x: 326, y: 22, w: 120, h: 20, ax: 330 });
         case 'source': return c({ x: 512, y: 22, w: 38, h: 20, ax: 548 });
         case 'rev': return c({ x: 8, y: 48, w: 546, h: 92 });
@@ -368,7 +368,7 @@ function drawHud(cv, d, o) {
     P('battery', (cv) => { if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? ' ' + d.kwh.toFixed(1) + ' kWh' : ''), 96, T, 14, d.soc < 20 ? AMBER : WHITE, B); });
     P('outside', (cv) => {     // 0.11.5: the outside temperature, blue at 3 C or colder (the car's own ice warning)
         const v = (d.trip || {}).outside;
-        if (show.outside === true && isNum(v)) cv.text((v > 0 ? '+' : '') + v.toFixed(1) + ' \u00B0C', 440, T, 14, v <= 3 && !PLAIN ? '#5AB4FF' : WHITE, B);
+        if (show.outside === true && isNum(v)) cv.text((v > 0 ? '+' : '') + v.toFixed(1) + ' \u00B0C', 280, 248, 14, v <= 3 && !PLAIN ? '#5AB4FF' : WHITE, { align: 'center', font: 'bold', literal: true });
     });
     P('volts', (cv) => { if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 226, T, 14, d.volts12 < 12.5 ? RED : WHITE, B); });
     // the engine speed as text (0.9.16's label next to the gear, now on the status row)
