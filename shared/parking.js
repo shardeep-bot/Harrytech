@@ -79,7 +79,8 @@ function createParking(rd, log) {
             if (isN(v)) {
                 if (!st.lastOk) log.info('parking: the parking unit answers (' + k + ' ' + r.b + ' = ' + v + ')');
                 st.raw[k] = v; st.cm[k] = v >= 20 && v < 250 ? v : null; st.at[k] = Date.now();
-                { const h = st.hist[k] || (st.hist[k] = []); h.push(v >= 20 && v < 250 ? v : NONE); if (h.length > 3) h.shift(); }   // 0.7.12: the last three, for the median st.lastOk = Date.now(); st.miss = 0; st.bad[k] = 0; got = true;
+                { const h = st.hist[k] || (st.hist[k] = []); h.push(v >= 20 && v < 250 ? v : NONE); if (h.length > 3) h.shift(); }
+                st.lastOk = Date.now(); st.miss = 0; st.bad[k] = 0; got = true;   // 0.7.13: this line had slipped into the comment above in 0.7.12 (so every answer was counted as a miss)
             } else {
                 if (r && r.b && /^7F 22 31/.test(r.b) && r.t >= now - 50) { st.bad[k] = (st.bad[k] || 0) + 1; if (st.bad[k] === 3) log.info('parking: ' + k + ' (' + DIDS[k] + ') not on this car (NRC 31), left out'); }
                 if (++st.miss >= 24) {

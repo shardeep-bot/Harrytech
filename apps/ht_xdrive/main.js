@@ -234,7 +234,7 @@ mgu.run({
         async function render() {
             lastFrame = Date.now();
             const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), a = view(lastFrame);
-            const status = (a.mode ? 'xDrive: ' + a.mode + '  \u00b7  ' : '') + (a.from ? 'from ' + a.from : 'no split data yet');
+            const status = a.mode ? 'xDrive: ' + a.mode : '';   // 0.3.5: only the drive state on top (where the numbers come from is no longer shown)
             let note = '';
             if (!a.from && !car.data().demo) {
                 const why = rd && cfg.front.length ? ((rd.raws[rd.key(cfg.front[0])] || {}).why || 'no answer yet') : 'not available';

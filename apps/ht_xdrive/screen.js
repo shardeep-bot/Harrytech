@@ -199,7 +199,6 @@ function drawScreen(cv, t, o, W) {
 
     /* ----- left half: torque split ----- */
     cv.text(o.status, LC, 66, 20, dim, { align: 'center', literal: true });
-    if (o.note) cv.text(o.note, LC, 90, 15, dim, { align: 'center', literal: true });
     const column = (x, right, title, color, share, nmNow, kwNow) => {
         const opt = (extra) => Object.assign({ align: right ? 'right' : 'left', literal: true }, extra);
         cv.text(title, x, Y0 + 22, 22, dim, opt({ font: 'bold', spacing: 2 }));
@@ -222,11 +221,7 @@ function drawScreen(cv, t, o, W) {
     /* ----- right half, top: steering ----- */
     const RX = HALF + 40, RC = HALF + HALF / 2;
     const moving = isNum(c.speed) && c.speed >= 10;
-    cv.text(moving ? 'tilt pauses above 10 km/h' : 'tilt from the acceleration sensors (standing or under 10 km/h)', RC, 66, 18, dim, { align: 'center', literal: true });
-    cv.text('road gradient (car, raw) ' + (isNum(c.gradAlong) ? c.gradAlong : '--') + ' · ' + (isNum(c.gradAcross) ? c.gradAcross : '--'), RC, 90, 15, dim, { align: 'center', literal: true });
-    // 0.3.1: what the car sends, word for word (the steering and pitch-rate scalings are being checked): a photo of these lines decodes them
-    if (c.raw) cv.text(c.raw, RC, 110, 15, dim, { align: 'center', literal: true });
-    if (c.raw2) cv.text(c.raw2, RC, 124, 13, dim, { align: 'center', literal: true });
+    // 0.3.5: the diagnostic lines (tilt note, road gradient raw, raw steering / pitch / roll / yaw) are gone from the top
     const st = c.steer, ra = c.rear;
     const block = (x, title, icon, val, unit, color, words, wordsOn, words2, iw) => {
         icon(x + (iw || 48), Y0 + 88);
