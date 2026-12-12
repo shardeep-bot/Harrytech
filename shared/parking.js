@@ -26,14 +26,16 @@ const SHORT = { frontOuterLeft: 'FL', frontInnerLeft: 'FIL', frontInnerRight: 'F
 const REAR = ['rearInnerLeft', 'rearInnerRight', 'rearOuterLeft', 'rearOuterRight', 'rearSideLeft', 'rearSideRight', 'sideLeft', 'sideRight'];
 const ALL = ['frontInnerLeft', 'frontInnerRight', 'frontOuterLeft', 'frontOuterRight', 'sideLeft', 'sideRight',
     'rearInnerLeft', 'rearInnerRight', 'rearOuterLeft', 'rearOuterRight', 'rearSideLeft', 'rearSideRight'];
-const FRESH_MS = 2500;
+const FRESH_MS = 4000;
+const NONE = 255, FAR_CM = 95;          // a reading of nothing seen; where the eased line goes to when nothing is seen               // 0.7.12 / 0.11.12: a reading is kept 4 s (was 2.5), so the line no longer drops out between reads
+const FRONT = ['frontInnerLeft', 'frontInnerRight', 'frontOuterLeft', 'frontOuterRight', 'sideLeft', 'sideRight'];
 const SCAN_FROM = 0xD500, SCAN_TO = 0xD7FF;
 const LIGHT_CM = 65, NUMBER_CM = 45, STOP_CM = 25;
 
 const isN = (v) => typeof v === 'number' && isFinite(v);
 
 function createParking(rd, log) {
-    const st = { cm: {}, raw: {}, at: {}, bad: {}, i: { rear: 0, all: 0 }, miss: 0, lastOk: 0, quietUntil: 0,
+    const st = { cm: {}, raw: {}, at: {}, bad: {}, hist: {}, disp: {}, dispAt: 0, i: { rear: 0, front: 0, all: 0 }, miss: 0, lastOk: 0, quietUntil: 0,
         // 0.7.9 / 0.11.9: the X5 refuses those DIDs (NRC 31): its own are looked for, read-only (UDS 22 only), D500..D7FF, once
         scan: { next: SCAN_FROM, hits: {}, order: [], i: 0, id: null, at: 0 } };
     const hx = (n) => n.toString(16).toUpperCase().padStart(4, '0');
@@ -65,18 +67,19 @@ function createParking(rd, log) {
         const now = Date.now();
         if (now < st.quietUntil) { await scanStep(n || 3); return false; }
         // 0.7.11 / 0.11.11: the sensors this car does not have (NRC 31 three times, e.g. no side sensors) are left out
-        const list = (focus === 'rear' ? REAR : ALL).filter((k) => !(st.bad[k] >= 3)), key = focus === 'rear' ? 'rear' : 'all';
+        const list = (focus === 'rear' ? REAR : focus === 'front' ? FRONT : ALL).filter((k) => !(st.bad[k] >= 3)), key = focus === 'rear' || focus === 'front' ? focus : 'all';
         if (!list.length) return false;
         let got = false;
         for (let j = 0; j < Math.min(n || 3, list.length); j++) {
             const k = list[st.i[key]++ % list.length];
-            try { await rd.read({ ecu: PMA, did: DIDS[k], bytes: 1, at: 0, factor: 1, offset: 0, min: 0, max: 255, timeoutMs: 1500 }); } catch (e) { /* below */ }
+            try { await rd.read({ ecu: PMA, did: DIDS[k], bytes: 1, at: 0, factor: 1, offset: 0, min: 0, max: 255, timeoutMs: 600 }); } catch (e) { /* below */ }   // 0.7.12: replies come in well under 100 ms; a sensor that stays silent no longer holds up the others
             // 0.7.11 / 0.11.11: the X5 answers ONE byte per sensor (62 D6 4B 57 = 87 cm); a unit that answers two is read as two
             const r = bytesOf(DIDS[k]), data = r && r.b && /^62 /.test(r.b) && r.t >= now - 50 ? r.b.split(' ').slice(3).map((x) => parseInt(x, 16)).filter((x) => isN(x)) : null;
             const v = data && data.length ? (data.length >= 2 ? data[0] * 256 + data[1] : data[0]) : null;
             if (isN(v)) {
                 if (!st.lastOk) log.info('parking: the parking unit answers (' + k + ' ' + r.b + ' = ' + v + ')');
-                st.raw[k] = v; st.cm[k] = v >= 20 && v < 250 ? v : null; st.at[k] = Date.now(); st.lastOk = Date.now(); st.miss = 0; st.bad[k] = 0; got = true;
+                st.raw[k] = v; st.cm[k] = v >= 20 && v < 250 ? v : null; st.at[k] = Date.now();
+                { const h = st.hist[k] || (st.hist[k] = []); h.push(v >= 20 && v < 250 ? v : NONE); if (h.length > 3) h.shift(); }   // 0.7.12: the last three, for the median st.lastOk = Date.now(); st.miss = 0; st.bad[k] = 0; got = true;
             } else {
                 if (r && r.b && /^7F 22 31/.test(r.b) && r.t >= now - 50) { st.bad[k] = (st.bad[k] || 0) + 1; if (st.bad[k] === 3) log.info('parking: ' + k + ' (' + DIDS[k] + ') not on this car (NRC 31), left out'); }
                 if (++st.miss >= 24) {
@@ -88,9 +91,23 @@ function createParking(rd, log) {
         return got;
     }
     /** the fresh readings: name -> centimetres, or null where the sensor sees nothing (no key = no fresh reading) */
+    /* 0.7.12 / 0.11.12: steady lines. Ultrasonic readings flicker (46, 253, 44, 47...) while the car stands still, so each sensor's
+     * distance is the median of its last three readings (one stray reading, or one 'nothing seen', no longer moves the line), then
+     * eased towards that over about half a second, and the drawn value only moves when it changed by 2 cm or more. */
     function values() {
-        const now = Date.now(), o = {};
-        Object.keys(DIDS).forEach((k) => { if (st.at[k] && now - st.at[k] < FRESH_MS) o[k] = st.cm[k]; });
+        const now = Date.now(), o = {}, dt = Math.min(1000, now - (st.dispAt || now)), a = 1 - Math.exp(-dt / 350);
+        st.dispAt = now;
+        Object.keys(DIDS).forEach((k) => {
+            if (!(st.at[k] && now - st.at[k] < FRESH_MS) || !st.hist[k] || !st.hist[k].length) { delete st.disp[k]; return; }
+            const h = st.hist[k].slice().sort((x, y) => x - y), med = h[Math.floor((h.length - 1) / 2)];   // with two readings: the nearer one (safer)
+            const last = st.hist[k][st.hist[k].length - 1], m = Math.min(med, last);   // getting nearer is followed at once (safer); moving away needs the median
+            const target = m >= NONE ? FAR_CM : m, d0 = st.disp[k], ak = d0 && target < d0.v ? 1 - Math.exp(-dt / 120) : a;
+            let d = d0 === undefined ? target : d0.v + (target - d0.v) * ak;
+            if (Math.abs(target - d) < 0.5) d = target;
+            const shown = d0 === undefined || Math.abs(d - d0.shown) >= 2 || (target >= FAR_CM && d >= LIGHT_CM) ? Math.round(d) : d0.shown;
+            st.disp[k] = { v: d, shown };
+            o[k] = shown >= FAR_CM - 1 || shown > LIGHT_CM + 25 ? null : shown;
+        });
         return o;
     }
     /** the parking unit's last reply or refusal, word for word (DidReader keeps it), for the Configurator */

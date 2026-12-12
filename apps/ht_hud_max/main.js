@@ -210,7 +210,7 @@ function startHud(ctx) {
                 const wantSoc = now - ask >= (miss >= 3 ? 60000 : 5000);
                 if (!wantPw && !wantSoc && !wantPark) return;
                 busy = true;
-                if (wantPark) { try { await park.poll(car.data().stage === 'R' ? 'rear' : 'all', 3); } catch (e) { /* next time */ } }
+                if (wantPark) { try { await park.poll(car.data().stage === 'R' ? 'rear' : 'front', 3); } catch (e) { /* next time */ } }   // 0.7.12 / 0.11.12: reverse reads the rear, forward the front
                 if (wantPw) { pwAsk = now; try { if (await evp.poll()) pwMiss = 0; else pwMiss++; } catch (e) { pwMiss++; } }
                 if (!wantSoc) { busy = false; return; }
                 ask = now;
