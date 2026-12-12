@@ -376,8 +376,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav'];
+const PART_NAMES = { parking: 'Parking view', outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking'];
 // Max 3: four more parts, all off until switched on (Settings or the Layout editor)
 const STATS = ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range', 'coolant', 'oil', 'outside'];     // small value + label parts, in the right zone's slots
 const PART_ORDER_3 = PART_ORDER.concat(['torqueLine', 'powerLine', 'torqueText', 'powerText', 'rpmL', 'mBar'], STATS);
@@ -392,10 +392,12 @@ function baseBox(id, o) {
     const m = dialMetrics(o), ds = m.ds, dcy = m.dcy;
     const c = (b) => Object.assign({ ax: b.x + b.w / 2, ay: b.y + b.h / 2 }, b);
     switch (id) {
+        case 'parking': return c({ x: 214, y: 70, w: 132, h: 172 });   // the parking view (drawn by the app, shared/parking.js): the middle of the picture
         case 'strip': return c({ x: 0, y: 10, w: 560, h: 22 });
         case 'warm': return c({ x: 10, y: 38, w: 92, h: 18, ax: 10 });
         case 'battery': return c({ x: 106, y: 38, w: 144, h: 18, ax: 106 });
         case 'volts': return c({ x: 244, y: 38, w: 78, h: 18, ax: 244 });
+        case 'outside': return c({ x: 326, y: 38, w: 72, h: 18, ax: 326 });   // 0.7.6: in the status row, after 12 V, as the car shows it
         case 'eta': return c({ x: 350, y: 26, w: 200, h: 50, ax: 550 });
         case 'rev': return c({ x: 50, y: 62, w: 290, h: 28, ax: 50 });
         case 'torque': return c({ x: CX_T - 46 * ds, y: dcy - 40 * ds, w: 92 * ds, h: 38 * ds + 38 * ds + 40 });
@@ -411,7 +413,7 @@ function baseBox(id, o) {
         case 'powerLine': return c({ x: 244, y: 257, w: 104, h: 22, ax: 244 });
         case 'torqueText': { const m = dialMetrics(o); return c({ x: CX_T - 45, y: m.dcy - 28, w: 90, h: 50 }); }
         case 'powerText': { const m = dialMetrics(o); return c({ x: CX_P - 45, y: m.dcy - 28, w: 90, h: 50 }); }
-        case 'avgCons1': case 'avgCons2': case 'avgSpeed1': case 'tripTime': case 'tripDist': case 'tank': case 'range': case 'coolant': case 'oil': case 'outside': {
+        case 'avgCons1': case 'avgCons2': case 'avgSpeed1': case 'tripTime': case 'tripDist': case 'tank': case 'range': case 'coolant': case 'oil': {
             const n = STATS.indexOf(id);
             return c({ x: 350 + (n % 2) * 104, y: 74 + Math.floor(n / 2) * 36, w: 100, h: 34, ax: 350 + (n % 2) * 104 });
         }
@@ -588,6 +590,11 @@ function drawHud(cv, d, o) {
     if (o.look === 'max3') {
         STATS.forEach((id) => P(id, (cv) => {
             if (show[id] !== true) return;
+            if (id === 'outside') {        // 0.7.6: one line, "+5.5 °C", the warm-up text's size, as the car's own cluster shows it
+                const t = (d.trip || {}).outside;
+                if (isNum(t)) cv.text((t > 0 ? '+' : '') + t.toFixed(1) + ' \u00B0C', 330, T, F15, t <= 3 && !PLAIN ? '#5AB4FF' : WHITE, TL);
+                return;
+            }
             const b = baseBox(id, o), v = statText(id, d);
             const ice = id === 'outside' && isNum((d.trip || {}).outside) && d.trip.outside <= 3;   // 3 C or colder: blue, as the car's own ice warning
             cv.text(v[0], b.x, b.y + 21, F24, ice && !PLAIN ? '#5AB4FF' : WHITE, TL);

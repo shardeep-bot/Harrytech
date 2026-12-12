@@ -13,7 +13,7 @@ const LOOKS = ['max1', 'max2', 'max3'];
 // the Configurator's tabs: the parts by function
 const GROUPS = [
     ['ENGINE', ['rev', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'rpmL', 'torqueLine', 'powerLine', 'coolant', 'oil']],
-    ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear']],
+    ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear', 'parking']],
     ['ENERGY', ['strip', 'battery', 'volts', 'outside']],
     ['NAVIGATION', ['nav', 'alerts', 'avgZone', 'eta']],
     ['TRIP', ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range']],

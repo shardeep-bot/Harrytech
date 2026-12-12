@@ -294,10 +294,10 @@ function affine(c, k, ox, oy, opts) {
 
 
 /* ---- the parts ---- */
-const PART_NAMES = { outside: 'Outside temperature', strip: 'Top strip', warm: 'Warm-up', battery: 'Battery', volts: '12 V', source: 'Engine / electric (E E)', rev: 'Rev bar', rpmText: 'RPM text',
+const PART_NAMES = { parking: 'Parking view', outside: 'Outside temperature', strip: 'Top strip', warm: 'Warm-up', battery: 'Battery', volts: '12 V', source: 'Engine / electric (E E)', rev: 'Rev bar', rpmText: 'RPM text',
     torque: 'Torque dial', power: 'Power dial', torqueText: 'Torque (text only)', powerText: 'Power (text only)', mBar: 'RPM + torque bars',
     gear: 'Gear', mstripes: 'M stripes', warmTemps: 'Warm-up temps', rear: 'Rear angle', eta: 'ETA card', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'outside', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'avgZone', 'nav'];
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'outside', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'avgZone', 'nav', 'parking'];
 const NAV_BOX = { x: 118, y: 84, w: 206, h: 148 };
 const dialMetrics = (o) => { const ds = Math.max(0.7, Math.min(1, (o && o.dialScale) || 0.9)); return { ds, dcy: 120 - 60 * (1 - ds) + OY }; };
 function baseBox(id, o) {
@@ -305,6 +305,7 @@ function baseBox(id, o) {
     const c = (b) => Object.assign({ ax: b.x + b.w / 2, ay: b.y + b.h / 2 }, b);
     const dialBox = (cx) => c({ x: cx - 50 * ds, y: dcy - 48 * ds, w: 100 * ds, h: 124 * ds });
     switch (id) {
+        case 'parking': return c({ x: 214, y: 70, w: 132, h: 172 });   // the parking view (drawn by the app, shared/parking.js): the middle of the picture
         case 'strip': return c({ x: 0, y: 6, w: 560, h: 12 });
         case 'warm': return c({ x: 10, y: 24, w: 80, h: 18, ax: 14 });
         case 'battery': return c({ x: 92, y: 24, w: 130, h: 18, ax: 96 });
@@ -367,7 +368,7 @@ function drawHud(cv, d, o) {
     P('battery', (cv) => { if (show.battery !== false && isNum(d.soc)) cv.text('EV ' + Math.round(d.soc) + '%' + (isNum(d.kwh) ? ' ' + d.kwh.toFixed(1) + ' kWh' : ''), 96, T, 14, d.soc < 20 ? AMBER : WHITE, B); });
     P('outside', (cv) => {     // 0.11.5: the outside temperature, blue at 3 C or colder (the car's own ice warning)
         const v = (d.trip || {}).outside;
-        if (show.outside === true && isNum(v)) cv.text('OUT ' + v.toFixed(1) + '\u00B0', 440, T, 14, v <= 3 && !PLAIN ? '#5AB4FF' : WHITE, B);
+        if (show.outside === true && isNum(v)) cv.text((v > 0 ? '+' : '') + v.toFixed(1) + ' \u00B0C', 440, T, 14, v <= 3 && !PLAIN ? '#5AB4FF' : WHITE, B);
     });
     P('volts', (cv) => { if (show.volts !== false && isNum(d.volts12)) cv.text('12 V ' + d.volts12.toFixed(1), 226, T, 14, d.volts12 < 12.5 ? RED : WHITE, B); });
     // the engine speed as text (0.9.16's label next to the gear, now on the status row)

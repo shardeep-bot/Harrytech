@@ -43,7 +43,6 @@ let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
 
 const SCENE = Draw.SCENE, IW = Draw.IW, IH = Draw.IH;
-const PARK_AT = { cx: 285, cy: 165 }   // the parking view: the empty middle, between the gear and the dials, clear of BMW's speed;
 const BASE_Y = 100;                       // the picture's top at Position 0 (bottom 306: clear of BMW's speed at y 320)
 const TRANSPARENT = [0, 0, 0, 0];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -218,17 +217,19 @@ function startHud(ctx) {
             }, 250);
         } catch (e) { log.info('hybrid battery read off: ' + (e && e.message || e)); }
         /* ---------- 0.7.5 / 0.11.5: the parking view, Tesla style ----------
-         * Asked for in reverse, or under 12 km/h out of P. Shown in reverse once the parking unit answers, or slow with something
-         * within 65 cm; kept 3 s after. Setting "Parking view". */
-        const PARK_KMH = 12;
-        const parkWanted = () => { const d = car.data(); return settings.get('showParking') !== false && !d.demo && clientVisible() && d.stage !== 'P' && (d.stage === 'R' || (isN(d.speed) && d.speed < PARK_KMH)); };
-        let parkUntil = 0;
-        const parkView = (d) => {
-            if (!park || settings.get('showParking') === false || d.demo) return null;
-            const now = Date.now(), near = park.nearest();
-            if ((d.stage === 'R' && park.alive()) || (d.stage !== 'P' && isN(d.speed) && d.speed < PARK_KMH && near !== null && near <= Park.LIGHT_CM)) parkUntil = now + 3000;
-            return now < parkUntil ? { cm: park.values() } : null;
+         * 0.7.6 / 0.11.6: comes up when reverse is selected and stays (into D while manoeuvring) until the car passes 15 km/h
+         * or P is selected. The sensors are read only while it shows. Setting "Parking view" (a part in the Configurator). */
+        const PARK_OFF_KMH = 15;
+        let parkOn = false;
+        const parkState = () => {
+            const d = car.data();
+            if (settings.get('showParking') === false || d.demo) parkOn = false;
+            else if (d.stage === 'R') parkOn = true;
+            else if (d.stage === 'P' || (isN(d.speed) && d.speed > PARK_OFF_KMH)) parkOn = false;
+            return parkOn;
         };
+        const parkWanted = () => clientVisible() && parkState();
+        const parkView = () => (park && parkState() ? { cm: park.values() } : null);
 
         /* ---------- torque and power: share of the dyno peaks, each held at its peak for HOLD_MS ---------- */
         const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } }, drivePk = { nm: 0, kw: 0, idleAt: 0 };
@@ -430,7 +431,7 @@ function startHud(ctx) {
                 out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.warmLate = []; out.program = 'S';
                 out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
             }
-            out.park = parkView(d);
+            out.park = parkView();
             return out;
         };
         /* the layout editor's result: each part's move and zoom (see hud-draw.js partBoxes), kept in the hidden setting "layout" */
@@ -560,7 +561,9 @@ function startHud(ctx) {
             log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
         };
 
-        const keyOf = (f, o) => [Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+        /** where the parking view sits: its box in the picture, moved and zoomed in the Configurator */
+        const parkAt = (o) => { const b = Draw.baseBox('parking', o), L = (o.layout && o.layout.parking) || {}; return { cx: b.ax + (L.dx || 0), cy: b.ay + (L.dy || 0), s: L.k || 1 }; };
+        const keyOf = (f, o) => [JSON.stringify((o.layout && o.layout.parking) || {}), Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', f.zone ? [f.zone.state, f.zone.limit, Math.round(f.zone.avg || 0), Math.round(f.zone.maxRest || 0), f.zone.kmLeft ? f.zone.kmLeft.toFixed(1) : '', Math.round((f.zone.m || 0) / 10)].join('/') : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
@@ -578,7 +581,7 @@ function startHud(ctx) {
                 lastKey = key;
                 cv.clear(TRANSPARENT);
                 Draw.drawHud(cv, f, o);
-                if (f.park) Park.drawParking(cv, f.park, PARK_AT);
+                if (f.park) { const pa = parkAt(o); Park.clearUnder(cv, Draw.partBoxes(o).filter((b) => !o.show || o.show[b.id] !== false), pa); Park.drawParking(cv, f.park, pa); }
                 if (cr.pixels(layer, null, asBuffer(cv.d))) first = false;
             } catch (e) { log.warn('hud: frame: ' + (e && e.stack || e)); }
         }
@@ -667,7 +670,7 @@ mgu.run({
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
         /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
-        const PART_SETTING = Object.assign({ strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], rpmText: ['showRpmText'], torque: ['showTorque'], power: ['showPower'],
+        const PART_SETTING = Object.assign({ parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], rpmText: ['showRpmText'], torque: ['showTorque'], power: ['showPower'],
             gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
         const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
         const setPart = (id, on) => {
@@ -853,6 +856,7 @@ mgu.run({
             if (!E.glass) (Draw.ZONES ? Draw.ZONES.map((z) => Object.assign({}, z, { col: withAlpha(z.col, 0.08) })) : ZONES).forEach((z) => { pv.fillRect(z.x, z.y, z.w, z.h, z.col); pv.text(z.name, z.lx, z.ly, 11, withAlpha('#FFFFFF', 0.45), { align: z.al, font: 'bold', literal: true }); });
             if (partOn('nav')) try { NavPic.drawRich(Draw.affine(Draw.partTarget(pv, 'nav', o), 1, Draw.baseBox('nav', o).x, Draw.baseBox('nav', o).y, { noClear: true, w: NavPic.RW, h: NavPic.RH }), SAMPLE_NAV, { color: [255, 255, 255, 255], align: 'right' }); } catch (e) { /* the sample directions are only a guide */ }
             Draw.drawHud(pv, merged(f0), o);
+            if (partOn('parking')) { const b = Draw.baseBox('parking', o), L = (o.layout && o.layout.parking) || {}; Park.drawParking(c, { cm: Park.SAMPLE }, { cx: PV.x + (b.ax + (L.dx || 0)) * PV.k, cy: PV.y + (b.ay + (L.dy || 0)) * PV.k, s: (L.k || 1) * PV.k, noClear: true }); }   // a sample, to place it
             if (!E.glass) BMW.forEach((z) => {
                 pv.fillRect(z.x, z.y, z.w, z.h, withAlpha('#969AA0', 0.5));
                 for (let k = 12; k < z.w + z.h; k += 12) pv.line(z.x + Math.min(k, z.w), z.y + k - Math.min(k, z.w), z.x + k - Math.min(k, z.h), z.y + Math.min(k, z.h), 0.6, withAlpha('#D2D6DC', 0.35));
