@@ -287,8 +287,7 @@ function startHud(ctx) {
             out.driveNm = drivePk.nm; out.driveHp = drivePk.kw * 1.341;
             out.torqueMax = out.torquePct !== null ? hold(holds.t, out.torquePct, now) : null;
             out.powerMax = out.powerPct !== null ? hold(holds.p, out.powerPct, now) : null;
-            if (out.torqueMax !== null && out.torquePct !== null && out.torqueMax > out.torquePct + 0.5) out.torqueNm = out.torqueMax / 100 * TQ_MAX;   // the number holds with the bar
-            if (out.powerMax !== null && out.powerPct !== null && out.powerMax > out.powerPct + 0.5) out.hp = out.powerMax / 100 * PW_MAX * 1.341;
+            // 0.7.7 / 0.11.7: the numbers follow the live torque and power, as the dial does (only the peak tick holds for 5 s)
             const soc = hvSoc !== null && now - hvAt < 20000 ? hvSoc : (live.battery !== undefined && now - (live.batteryAt || 0) < 60000 ? live.battery : null);
             out.soc = soc; out.kwh = soc !== null ? soc / 100 * usableKwh : null;
             if (live.evAt && now - live.evAt < 30000) { out.evDrive = live.evDrive; out.evRegen = live.evRegen; }
