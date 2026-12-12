@@ -2,7 +2,7 @@
   "id": "ht_hud_simple",
   "title": "HT HUD Pro",
   "description": "Head-up display: the 0.9.16 look (angled rev bar, torque and power dials, cell strip, gear, E red / E green for engine / electric) plus an ETA card with route progress, sign-style directions with coloured road numbers, alerts, torque / power as text, twin RPM + torque meters (arc or bars), and a Configurator on the app screen to move, zoom and colour every part.",
-  "version": "0.11.4",
+  "version": "0.11.5",
   "vendor": "custom",
   "loggingId": "OAH6",
   "autostart": true,
@@ -93,6 +93,9 @@
       "_optional": "the steering wheel angle, to allow for bends in the slip alert",
       "ActualSteeringAngleDriver": "rs"
     },
+    "de.bmw.infrastructure.EnvironmentalInformation": {
+      "ExteriorTemperature": "rs"
+    },
     "de.bmw.infotainment.KombiIF": {
       "_optional": "the car's on-board computer: average consumption and speed, trip time and distance, fuel in the tank and range (Max 3's trip parts)",
       "statusRangeTankStatus": "rs",
@@ -112,6 +115,27 @@
       "gnssPosition": "rs",
       "mapMatchedPosition": "rs",
       "currentLocation": "rs"
+    },
+    "de.bmw.driverassistance.BlindSpot": {
+      "statusLeft": "rs",
+      "statusRight": "rs",
+      "warning": "rs",
+      "_optional": "blind spot test (Configurator LISTEN line)"
+    },
+    "de.bmw.driverassistance.LaneChange": {
+      "warning": "rs",
+      "status": "rs",
+      "_optional": "lane change test (Configurator LISTEN line)"
+    },
+    "de.bmw.driverassistance.SideCollision": {
+      "statusLeft": "rs",
+      "statusRight": "rs",
+      "_optional": "side collision test (Configurator LISTEN line)"
+    },
+    "de.bmw.dass.GapVehicleAhead": {
+      "DataFrontVehicle": "s",
+      "GapVehicleDrivingAhead": "s",
+      "_optional": "car ahead test (Configurator LISTEN line)"
     }
   },
   "screens": [
@@ -342,6 +366,18 @@
     {
       "key": "showVolts",
       "label": "Show 12 V battery",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showOutside",
+      "label": "Outside temperature",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "showParking",
+      "label": "Parking view (reverse / slow, Tesla style)",
       "type": "bool",
       "default": true
     },
@@ -616,7 +652,9 @@
     "position.js",
     "avgzone.js",
     "avgzones.js",
-    "ev_power.js"
+    "ev_power.js",
+    "parking.js",
+    "car_top.js"
   ],
   "config": {
     "engine": {

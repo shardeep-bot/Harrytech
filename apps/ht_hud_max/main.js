@@ -25,6 +25,7 @@ const { RearSteer } = require('./rear_steer');
 const { createPosition } = require('./position');
 const { createTracker } = require('./avgzone');
 const { createEvPower } = require('./ev_power');
+const Park = require('./parking');
 let AVG_ZONES = [];
 try { AVG_ZONES = require('./avgzones'); } catch (e) { AVG_ZONES = []; }   // OpenStreetMap's average-speed zones (NL, BE)
 const Nav = require('./nav');
@@ -41,6 +42,7 @@ let ClusterRender = null;
 try { ClusterRender = require('./cluster_render_client').ClusterRender; } catch (e) { /* logged at start */ }
 
 const SCENE = Draw.SCENE, IW = Draw.IW, IH = Draw.IH;
+const PARK_AT = { cx: 454, cy: 146 }   // the parking view: the right of the picture, clear of BMW's speed and signs;
 const BASE_Y = 100;                       // the picture's top at Position 0 (bottom 306: clear of BMW's speed at y 320)
 const TRANSPARENT = [0, 0, 0, 0];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -64,12 +66,30 @@ function startHud(ctx) {
         // the parts that are off until switched on (Max 3): id -> its setting
         const EXTRA_SETTINGS = { rpmL: ['showRpmL'], mBar: ['showMBar'], torqueLine: ['showTorqueLine'], powerLine: ['showPowerLine'], torqueText: ['showTorqueText'], powerText: ['showPowerText'],
             avgCons1: ['showAvgCons1'], avgCons2: ['showAvgCons2'], avgSpeed1: ['showAvgSpeed1'], tripTime: ['showTripTime'], tripDist: ['showTripDist'],
-            tank: ['showTank'], range: ['showRange'], coolant: ['showCoolant'], oil: ['showOil'] };
+            tank: ['showTank'], range: ['showRange'], coolant: ['showCoolant'], oil: ['showOil'], outside: ['showOutside'] };
         // the car's on-board computer (KombiIF, as Live Data reads it): average consumption and speed of trip 1 and 2 in the car's own unit, trip time and distance, fuel in the tank and range
         const CONS_UNIT = { VERBRAUCH_IN_L_S_100KM: 'l/100km', VERBRAUCH_IN_MPG_UK: 'mpg', VERBRAUCH_IN_MPG_US: 'mpg US', VERBRAUCH_IN_KM_S_L: 'km/l', 1: 'l/100km', 2: 'mpg', 3: 'mpg US', 4: 'km/l' };
         const SPEED_UNIT = { KM_S_H__KM: 'km/h', MPH__MLS: 'mph', 1: 'km/h', 2: 'mph' };
         const trip = live.trip = {};
+        const listen = {};
+        const heard = (name) => (v) => {
+            let txt = ''; try { txt = JSON.stringify(v); } catch (e) { txt = String(v); }
+            const L = listen[name] || (listen[name] = { n: 0, logged: 0, prev: null, last: '' });
+            L.n++; L.last = String(txt).slice(0, 60); L.at = Date.now();
+            if (L.logged < 6 && txt !== L.prev) { L.logged++; L.prev = txt; log.info('listen ' + name + ': ' + String(txt).slice(0, 300)); }
+        };
+        const listenInfo = () => { const ks = Object.keys(listen); return 'LISTEN (blind spot test): ' + (ks.length ? ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].last.slice(0, 30)).join(' | ') : 'nothing yet from blind spot, lane change, side collision or the car ahead'); };
         const extra = {
+            // 0.7.5 / 0.11.5: the outside temperature, raw x 0.5 - 40 deg C, 255 = none (as Live Data and Car Vitals read it)
+            // 0.7.5 / 0.11.5, a test: blind spot, lane change, side collision and the car ahead - names other apps guess, not seen on
+            // this car. Each is only listened to: the Configurator's LISTEN line shows whether any arrives and what it carries
+            'de.bmw.driverassistance.BlindSpot': { statusLeft: heard('BlindSpot.statusLeft'), statusRight: heard('BlindSpot.statusRight'), warning: heard('BlindSpot.warning') },
+            'de.bmw.driverassistance.LaneChange': { warning: heard('LaneChange.warning'), status: heard('LaneChange.status') },
+            'de.bmw.driverassistance.SideCollision': { statusLeft: heard('SideCollision.statusLeft'), statusRight: heard('SideCollision.statusRight') },
+            'de.bmw.dass.GapVehicleAhead': { DataFrontVehicle: heard('GapVehicleAhead.DataFrontVehicle'), GapVehicleDrivingAhead: heard('GapVehicleAhead.GapVehicleDrivingAhead') },
+            'de.bmw.infrastructure.EnvironmentalInformation': {
+                ExteriorTemperature: (v) => { const t = v && v.temperatureExterior; live.outside = isFinite(t) && t !== 255 && t !== null ? t * 0.5 - 40 : null; live.outsideAt = Date.now(); },
+            },
             'de.bmw.infotainment.KombiIF': {
                 statusRangeTankStatus: (v) => {
                     const f = v && v.fluidLevelFuelTank, r = v && v.range;
@@ -160,7 +180,7 @@ function startHud(ctx) {
 
         /* ---------- readings from the control units (read-only) ---------- */
         const isDemo = () => !!car.data().demo;
-        let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null, evp = null;
+        let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null, evp = null, park = null;
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
@@ -175,14 +195,17 @@ function startHud(ctx) {
             const rd = new DidReader(link, { ecu: 18 });
             const HV_SOC = { ecu: 0x07, did: 'DDBC', bytes: 2, at: 0, factor: 0.1, offset: 0, min: 0, max: 100, timeoutMs: 1000 };
             evp = createEvPower(rd, log);                // 0.7.4 / 0.11.4: the battery's own power, for the electric torque and power
+            park = Park.createParking(rd, log);          // 0.7.5 / 0.11.5: the park distance sensors (PMA 0x2C)
             let busy = false, miss = 0, ask = 0, pwMiss = 0, pwAsk = 0;
             hvTimer = setInterval(async () => {
                 const now = Date.now();
                 if (busy || isDemo() || !clientVisible()) return;
-                const wantPw = settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : 500);
+                const wantPark = !!park && parkWanted();         // parking first: the power figures don't matter while parking
+                const wantPw = !wantPark && settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : 500);
                 const wantSoc = now - ask >= (miss >= 3 ? 60000 : 5000);
-                if (!wantPw && !wantSoc) return;
+                if (!wantPw && !wantSoc && !wantPark) return;
                 busy = true;
+                if (wantPark) { try { await park.poll(car.data().stage === 'R' ? 'rear' : 'all', 3); } catch (e) { /* next time */ } }
                 if (wantPw) { pwAsk = now; try { if (await evp.poll()) pwMiss = 0; else pwMiss++; } catch (e) { pwMiss++; } }
                 if (!wantSoc) { busy = false; return; }
                 ask = now;
@@ -193,6 +216,18 @@ function startHud(ctx) {
                 } catch (e) { miss++; } finally { busy = false; }
             }, 250);
         } catch (e) { log.info('hybrid battery read off: ' + (e && e.message || e)); }
+        /* ---------- 0.7.5 / 0.11.5: the parking view, Tesla style ----------
+         * Asked for in reverse, or under 12 km/h out of P. Shown in reverse once the parking unit answers, or slow with something
+         * within 65 cm; kept 3 s after. Setting "Parking view". */
+        const PARK_KMH = 12;
+        const parkWanted = () => { const d = car.data(); return settings.get('showParking') !== false && !d.demo && clientVisible() && d.stage !== 'P' && (d.stage === 'R' || (isN(d.speed) && d.speed < PARK_KMH)); };
+        let parkUntil = 0;
+        const parkView = (d) => {
+            if (!park || settings.get('showParking') === false || d.demo) return null;
+            const now = Date.now(), near = park.nearest();
+            if ((d.stage === 'R' && park.alive()) || (d.stage !== 'P' && isN(d.speed) && d.speed < PARK_KMH && near !== null && near <= Park.LIGHT_CM)) parkUntil = now + 3000;
+            return now < parkUntil ? { cm: park.values() } : null;
+        };
 
         /* ---------- torque and power: share of the dyno peaks, each held at its peak for HOLD_MS ---------- */
         const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } }, drivePk = { nm: 0, kw: 0, idleAt: 0 };
@@ -289,7 +324,7 @@ function startHud(ctx) {
             out.sportMode = live.sport === true;
             out.modeRaw = live.modeRaw === undefined ? null : live.modeRaw;
             out.trip = { cons1: trip.cons1 || null, cons2: trip.cons2 || null, speed1: trip.speed1 || null, time: trip.time || null, dist: isN(trip.dist) ? trip.dist : null,
-                tank: isN(trip.tank) ? trip.tank : null, range: isN(trip.range) ? trip.range : null, coolant: isN(d.coolant) ? d.coolant : null, oil: isN(d.oil) ? d.oil : null };
+                tank: isN(trip.tank) ? trip.tank : null, range: isN(trip.range) ? trip.range : null, coolant: isN(d.coolant) ? d.coolant : null, oil: isN(d.oil) ? d.oil : null, outside: isN(live.outside) ? live.outside : null };
             out.slip = slip && !d.demo && settings.get('showSlip') === true ? slip.update(d.speed, now) : null;
             // the route: km left from the first event's distance to the destination, minutes left from a destination event's
             // travelTime (seconds, when the car fills it in), arrival from the clock
@@ -415,6 +450,7 @@ function startHud(ctx) {
                 out.soc = 64; out.kwh = 64 / 100 * usableKwh; out.volts12 = 14.1; out.warm = 'WARM'; out.warmLate = []; out.program = 'S';
                 out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
             }
+            out.park = parkView(d);
             return out;
         };
         /* the layout editor's result: each part's move and zoom (see hud-draw.js partBoxes), kept in the hidden setting "layout" */
@@ -557,7 +593,7 @@ function startHud(ctx) {
             log.info('hud: on, ' + r.w + 'x' + r.h + ' at ' + r.x + ',' + r.y + ', ' + fps + ' fps');
         };
 
-        const keyOf = (f, o) => [f.mode, Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+        const keyOf = (f, o) => [Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v) + (x.ready ? (x.ready.min || (x.ready.off ? 'o' : 's')) : '')).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', f.zone ? [f.zone.state, f.zone.limit, Math.round(f.zone.avg || 0), Math.round(f.zone.maxRest || 0), f.zone.kmLeft ? f.zone.kmLeft.toFixed(1) : '', Math.round((f.zone.m || 0) / 10)].join('/') : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
@@ -575,6 +611,7 @@ function startHud(ctx) {
                 lastKey = key;
                 cv.clear(TRANSPARENT);
                 Draw.drawHud(cv, f, o);
+                if (f.park) Park.drawParking(cv, f.park, PARK_AT);
                 if (cr.pixels(layer, null, asBuffer(cv.d))) first = false;
             } catch (e) { log.warn('hud: frame: ' + (e && e.stack || e)); }
         }
@@ -626,7 +663,8 @@ function startHud(ctx) {
             } catch (e) { return 'alerts: error'; }
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+        return { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
+            evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
 }
 
 mgu.run({
@@ -638,7 +676,7 @@ mgu.run({
     start(ctx) {
         const { ui, settings } = ctx;
         const hud = ctx.background || startHud(ctx);
-        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen, gpsInfo, evInfo } = hud;
+        const { mode, status, frameData, drawOpts, car, diag, trafficSeen, kindsSeen, gpsInfo, evInfo, parkInfo } = hud;
         ctx.onTab && ctx.onTab(() => {});
         ui.onClick('BTN_ACTION', () => { settings.set('hud', MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); label(); });
         const label = () => ui.text('BTN_ACTION', 'HUD: ' + (mode() === 'on' ? 'On' : mode() === 'test' ? 'Test' : 'Off'));
@@ -657,7 +695,7 @@ mgu.run({
         const SAMPLE_ZONE = { state: 'in', limit: 100, avg: 97, maxRest: 104, kmLeft: 3.2 };
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
             src: 'HYBRID', warm: 'WARMING', warmLate: [{ name: 'OIL', v: 63, cold: false, ready: { min: 7 } }, { name: 'COOLANT', v: 74, cold: false, ready: { min: 2 } }, { name: 'GEARBOX', v: 41, cold: false, ready: { min: 11 } }], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
-        const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96 };
+        const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96, outside: 7.5 };
         const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
@@ -865,7 +903,8 @@ mgu.run({
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
             c.text('CONFIGURATOR', 40, 64, 22, t.text, { font: 'bold', literal: true });
-            if (evInfo) c.text(evInfo(), 40, 30, 13, t.dim, { align: 'left', literal: true });   // 0.7.4 / 0.11.4: what the torque and power figures are made of, for a photo
+            if (evInfo) c.text(evInfo(), 40, 30, 13, t.dim, { align: 'left', literal: true });
+            if (parkInfo) c.text(parkInfo(), 210, 46, 13, t.dim, { align: 'left', literal: true });   // 0.7.5 / 0.11.5: parking sensors raw, and the blind spot test   // 0.7.4 / 0.11.4: what the torque and power figures are made of, for a photo
             { const fd = frameData(); c.text(status() + '  -  driving mode: ' + (fd.modeRaw === null ? 'not reported' : String(fd.modeRaw)) + '  -  now: ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode], 210, 62, 13, t.dim, { literal: true }); }
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
             paintPicture(c, pv, o, frameData());
