@@ -3,8 +3,8 @@
  * parking.js - the park distance sensors on the HUD, Tesla style (0.7.5 / 0.11.5).
  *
  * Reading: the 12 ultrasonic sensors from the parking unit (PMA, 0x2C), read-only UDS 22 reads, the DIDs as
- * alexp50's Parking & Clearance app reads them (2 bytes, big-endian, 20..249 = centimetres, anything else = nothing
- * seen). Reversing: only the rear and side sensors, so the picture refreshes faster. Not yet seen on this car: the
+ * alexp50's Parking & Clearance app reads them (20..249 = centimetres, anything else = nothing seen). The X5 answers one
+ * byte per sensor (62 D6 4B 57 = 87 cm, 0.7.11 / 0.11.11), others two; sensors it lacks answer NRC 31 and are left out. Reversing: only the rear and side sensors, so the picture refreshes faster. Not yet seen on this car: the
  * Configurator's top line shows the raw values, so one test drive tells whether they arrive and are centimetres.
  *
  * Drawing: the owner's own top view of the car, and for the front and the rear one smooth line around the car. The
@@ -33,7 +33,7 @@ const LIGHT_CM = 65, NUMBER_CM = 45, STOP_CM = 25;
 const isN = (v) => typeof v === 'number' && isFinite(v);
 
 function createParking(rd, log) {
-    const st = { cm: {}, raw: {}, at: {}, i: { rear: 0, all: 0 }, miss: 0, lastOk: 0, quietUntil: 0,
+    const st = { cm: {}, raw: {}, at: {}, bad: {}, i: { rear: 0, all: 0 }, miss: 0, lastOk: 0, quietUntil: 0,
         // 0.7.9 / 0.11.9: the X5 refuses those DIDs (NRC 31): its own are looked for, read-only (UDS 22 only), D500..D7FF, once
         scan: { next: SCAN_FROM, hits: {}, order: [], i: 0, id: null, at: 0 } };
     const hx = (n) => n.toString(16).toUpperCase().padStart(4, '0');
@@ -64,18 +64,25 @@ function createParking(rd, log) {
     async function poll(focus, n) {
         const now = Date.now();
         if (now < st.quietUntil) { await scanStep(n || 3); return false; }
-        const list = focus === 'rear' ? REAR : ALL, key = focus === 'rear' ? 'rear' : 'all';
+        // 0.7.11 / 0.11.11: the sensors this car does not have (NRC 31 three times, e.g. no side sensors) are left out
+        const list = (focus === 'rear' ? REAR : ALL).filter((k) => !(st.bad[k] >= 3)), key = focus === 'rear' ? 'rear' : 'all';
+        if (!list.length) return false;
         let got = false;
-        for (let j = 0; j < (n || 3); j++) {
+        for (let j = 0; j < Math.min(n || 3, list.length); j++) {
             const k = list[st.i[key]++ % list.length];
-            let v = null;
-            try { v = await rd.read({ ecu: PMA, did: DIDS[k], bytes: 2, at: 0, factor: 1, offset: 0, min: 0, max: 65535, timeoutMs: 1500 }); } catch (e) { v = null; }
+            try { await rd.read({ ecu: PMA, did: DIDS[k], bytes: 1, at: 0, factor: 1, offset: 0, min: 0, max: 255, timeoutMs: 1500 }); } catch (e) { /* below */ }
+            // 0.7.11 / 0.11.11: the X5 answers ONE byte per sensor (62 D6 4B 57 = 87 cm); a unit that answers two is read as two
+            const r = bytesOf(DIDS[k]), data = r && r.b && /^62 /.test(r.b) && r.t >= now - 50 ? r.b.split(' ').slice(3).map((x) => parseInt(x, 16)).filter((x) => isN(x)) : null;
+            const v = data && data.length ? (data.length >= 2 ? data[0] * 256 + data[1] : data[0]) : null;
             if (isN(v)) {
-                if (!st.lastOk) log.info('parking: the parking unit answers (' + k + ' raw ' + v + ')');
-                st.raw[k] = v; st.cm[k] = v >= 20 && v < 250 ? v : null; st.at[k] = Date.now(); st.lastOk = Date.now(); st.miss = 0; got = true;
-            } else if (++st.miss >= 24) {
-                if (st.miss === 24) log.info('parking: no answer from the parking unit (PMA 0x2C): ' + lastWhy() + ', trying again every 4 s');
-                st.quietUntil = Date.now() + 4000; break;
+                if (!st.lastOk) log.info('parking: the parking unit answers (' + k + ' ' + r.b + ' = ' + v + ')');
+                st.raw[k] = v; st.cm[k] = v >= 20 && v < 250 ? v : null; st.at[k] = Date.now(); st.lastOk = Date.now(); st.miss = 0; st.bad[k] = 0; got = true;
+            } else {
+                if (r && r.b && /^7F 22 31/.test(r.b) && r.t >= now - 50) { st.bad[k] = (st.bad[k] || 0) + 1; if (st.bad[k] === 3) log.info('parking: ' + k + ' (' + DIDS[k] + ') not on this car (NRC 31), left out'); }
+                if (++st.miss >= 24) {
+                    if (st.miss === 24) log.info('parking: no answer from the parking unit (PMA 0x2C): ' + lastWhy() + ', trying again every 4 s');
+                    st.quietUntil = Date.now() + 4000; break;
+                }
             }
         }
         return got;
