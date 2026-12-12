@@ -229,7 +229,7 @@ function startHud(ctx) {
             return parkOn;
         };
         const parkWanted = () => clientVisible() && parkState();
-        const parkView = () => (park && parkState() ? { cm: park.values() } : null);
+        const parkView = () => (park && parkState() ? { cm: park.values(), noData: !park.alive() } : null);
 
         /* ---------- torque and power: share of the dyno peaks, each held at its peak for HOLD_MS ---------- */
         const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } }, drivePk = { nm: 0, kw: 0, idleAt: 0 };

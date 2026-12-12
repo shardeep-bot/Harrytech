@@ -42,13 +42,13 @@ function createParking(rd, log) {
         for (let j = 0; j < (n || 3); j++) {
             const k = list[st.i[key]++ % list.length];
             let v = null;
-            try { v = await rd.read({ ecu: PMA, did: DIDS[k], bytes: 2, at: 0, factor: 1, offset: 0, min: 0, max: 65535, timeoutMs: 700 }); } catch (e) { v = null; }
+            try { v = await rd.read({ ecu: PMA, did: DIDS[k], bytes: 2, at: 0, factor: 1, offset: 0, min: 0, max: 65535, timeoutMs: 1500 }); } catch (e) { v = null; }
             if (isN(v)) {
                 if (!st.lastOk) log.info('parking: the parking unit answers (' + k + ' raw ' + v + ')');
                 st.raw[k] = v; st.cm[k] = v >= 20 && v < 250 ? v : null; st.at[k] = Date.now(); st.lastOk = Date.now(); st.miss = 0; got = true;
             } else if (++st.miss >= 24) {
-                if (st.miss === 24) log.info('parking: no answer from the parking unit (PMA 0x2C), trying again every 15 s');
-                st.quietUntil = Date.now() + 15000; break;
+                if (st.miss === 24) log.info('parking: no answer from the parking unit (PMA 0x2C): ' + lastWhy() + ', trying again every 4 s');
+                st.quietUntil = Date.now() + 4000; break;
             }
         }
         return got;
@@ -59,20 +59,29 @@ function createParking(rd, log) {
         Object.keys(DIDS).forEach((k) => { if (st.at[k] && now - st.at[k] < FRESH_MS) o[k] = st.cm[k]; });
         return o;
     }
+    /** the parking unit's last reply or refusal, word for word (DidReader keeps it), for the Configurator */
+    const lastWhy = () => {
+        try {
+            const ks = Object.keys(rd.raws || {}).filter((k) => /^44:D6/.test(k)).sort((a, b) => rd.raws[b].t - rd.raws[a].t);
+            if (!ks.length) return 'nothing asked yet';
+            const r = rd.raws[ks[0]];
+            return ks[0].slice(3) + ': ' + (r.bytes ? 'reply ' + r.bytes.slice(0, 24) : 'no reply') + (r.why ? ' (' + r.why + ')' : '');
+        } catch (e) { return '?'; }
+    };
     const alive = () => !!st.lastOk && Date.now() - st.lastOk < FRESH_MS;
     /** the nearest fresh distance, or null */
     function nearest() { const v = values(); let m = null; Object.keys(v).forEach((k) => { if (isN(v[k]) && (m === null || v[k] < m)) m = v[k]; }); return m; }
     /** one line for the Configurator: raw values as they arrive */
     function info() {
-        if (!st.lastOk) return 'PARKING (PMA 0x2C): ' + (st.miss ? 'no answer yet (' + st.miss + ' tries)' : 'not asked yet (reverse, or slow with something close)');
+        if (!st.lastOk) return 'PARKING (PMA 0x2C): ' + (st.miss ? 'no answer yet (' + st.miss + ' tries) - last: ' + lastWhy() : 'not asked yet (select reverse)');
         const now = Date.now();
         return 'PARKING raw (cm?): ' + ALL.map((k) => SHORT[k] + ' ' + (st.at[k] ? st.raw[k] + (now - st.at[k] > FRESH_MS ? '*' : '') : '-')).join('  ') + '   (* = old)';
     }
-    return { poll, values, alive, nearest, info };
+    return { poll, values, alive, nearest, info, lastWhy };
 }
 
 /* ---------- the picture ---------- */
-const CAR_W = 46, CAR_H = 86;                 // the car on the HUD, picture pixels
+const CAR_W = 56, CAR_H = 104;                 // the car on the HUD, picture pixels
 // each sensor's direction round the car, degrees clockwise from straight ahead
 const CEN = { frontOuterLeft: -35, frontInnerLeft: -11, frontInnerRight: 11, frontOuterRight: 35, sideLeft: -68, sideRight: 68,
     rearSideRight: 112, rearOuterRight: 147, rearInnerRight: 169, rearInnerLeft: 191, rearOuterLeft: 213, rearSideLeft: 248 };
@@ -88,11 +97,20 @@ function colourOf(d) {
     return [255, Math.round(214 - 158 * t), Math.round(26 + 15 * t), 255];
 }
 
+/** paint a box solid black (opaque): on the HUD black shows as nothing, and it covers what lies under it, BMW's own content included */
+function blackOut(base, x0, y0, x1, y1) {
+    if (x1 <= x0 || y1 <= y0) return;
+    const d = base.d;
+    for (let y = y0; y < y1; y++) for (let i = (y * base.w + x0) * 4, e = (y * base.w + x1) * 4; i < e; i += 4) { d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 255; }
+}
+
 let carCache = null;
 /** the car mask resampled to the canvas' own pixels (area average), kept until the size changes */
 function carPixels(w, h) {
     if (carCache && carCache.w === w && carCache.h === h) return carCache;
-    const m = CarTop.get(), a = new Uint8Array(w * h), fx = m.w / w, fy = m.h / h;
+    const one = CarTop.get(false);
+    if (w === one.w && h === one.h) { carCache = { w, h, a: one.a }; return carCache; }   // the HUD at zoom 1: the drawing as made for it
+    const m = CarTop.get(true), a = new Uint8Array(w * h), fx = m.w / w, fy = m.h / h;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const sx0 = x * fx, sx1 = (x + 1) * fx, sy0 = y * fy, sy1 = (y + 1) * fy;
         let s = 0, n = 0;
@@ -100,16 +118,30 @@ function carPixels(w, h) {
             const wx = Math.min(sx + 1, sx1) - Math.max(sx, sx0), wy = Math.min(sy + 1, sy1) - Math.max(sy, sy0), ww = wx * wy;
             s += m.a[Math.min(m.h - 1, sy) * m.w + Math.min(m.w - 1, sx)] * ww; n += ww;
         }
-        a[y * w + x] = n ? Math.min(255, Math.round(s / n * 1.25)) : 0;
+        a[y * w + x] = n ? Math.min(255, Math.round(s / n * (fx > 1.5 ? 1.4 : 1))) : 0;
     }
     carCache = { w, h, a };
     return carCache;
 }
 
+const PREVIEW_ID = 0x50524B31;          // 'PRK1': the car drawing as a picture for recorded screens
+let previewReady = false;
+/** the car drawing registered as a pixel picture (white lines on black), for the Configurator's preview; false where not possible */
+function previewImage() {
+    if (previewReady) return true;
+    try {
+        const rec = require('./kit/record'), m = CarTop.get(true), d = new Uint8Array(m.w * m.h * 4);
+        for (let i = 0; i < m.w * m.h; i++) { const a = m.a[i]; d[i * 4] = a; d[i * 4 + 1] = a; d[i * 4 + 2] = a; d[i * 4 + 3] = 255; }
+        rec.setImage(PREVIEW_ID, m.w, m.h, d);
+        previewReady = true;
+    } catch (e) { previewReady = false; }
+    return previewReady;
+}
+
 /**
  * Draw the parking view on cv (a Canvas, or a ScaledCanvas in picture pixels) centred on (at.cx, at.cy), at.s its zoom
- * (1 = the car 46 x 86). park = { cm: values() }. The area under it is cleared first (not with at.noClear), so nothing
- * else shows through.
+ * (1 = the car 56 x 104). park = { cm: values() }. The area under it is painted solid black first (not with at.noClear),
+ * so nothing behind shows through, BMW's own HUD content included.
  */
 function drawParking(cv, park, at) {
     try {
@@ -118,10 +150,10 @@ function drawParking(cv, park, at) {
         const ar = (th, off) => { const a = CW / 2 + off, b = CH / 2 + off, t = th * Math.PI / 180, dx = Math.sin(t), dy = -Math.cos(t), n = 3.2;
             const q = 1 / Math.pow(Math.pow(Math.abs(dx / a), n) + Math.pow(Math.abs(dy / b), n), 1 / n); return [cx + dx * q, cy + dy * q]; };
         const off = (d) => offOf(d) * s;
-        if (!at.noClear && base.d) {           // clear the box under the view (transparent on the HUD)
-            const bx0 = Math.max(0, Math.floor((cx - 66 * s) * k)), bx1 = Math.min(base.w, Math.ceil((cx + 66 * s) * k));
-            const by0 = Math.max(0, Math.floor((cy - 74 * s) * k)), by1 = Math.min(base.h, Math.ceil((cy + 86 * s) * k));
-            for (let y = by0; y < by1; y++) if (bx1 > bx0) base.d.fill(0, (y * base.w + bx0) * 4, (y * base.w + bx1) * 4);
+        if (!at.noClear && base.d) {           // the box under the view: solid black, so nothing behind shows through
+            const bx0 = Math.max(0, Math.floor((cx - 72 * s) * k)), bx1 = Math.min(base.w, Math.ceil((cx + 72 * s) * k));
+            const by0 = Math.max(0, Math.floor((cy - 76 * s) * k)), by1 = Math.min(base.h, Math.ceil((cy + 96 * s) * k));
+            blackOut(base, bx0, by0, bx1, by1);
         }
         // the car
         const w = Math.round(CW * k), h = Math.round(CH * k), px = Math.round((cx - CW / 2) * k), py = Math.round((cy - CH / 2) * k);
@@ -129,12 +161,10 @@ function drawParking(cv, park, at) {
         if (typeof base._blend === 'function') {
             const car = carPixels(w, h);
             for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = car.a[y * w + x]; if (a) base._blend(px + x, py + y, white, a / 255); }
-        } else {                     // a recorded screen (the Configurator's preview) has no pixels: an outline of the car, only to place it
-            const x0 = cx - CW / 2, y0 = cy - CH / 2;
-            cv.strokeRoundRect(x0, y0, CW, CH, 12 * s, 1.6 * s, white);
-            cv.strokeRoundRect(x0 + 6 * s, y0 + 20 * s, CW - 12 * s, CH - 38 * s, 6 * s, 1.2 * s, white);
-            cv.line(x0 + 6 * s, y0 + 30 * s, x0 + CW - 6 * s, y0 + 30 * s, 1.2 * s, white);
+        } else if (typeof cv.image === 'function' && previewImage()) {
+            cv.image(PREVIEW_ID, cx - CW / 2, cy - CH / 2, CW, CH);   // a recorded screen (the Configurator's preview): the same drawing as a picture
         }
+        if (park && park.noData) cv.text('NO SENSOR DATA', cx, cy + CH / 2 + 22 * s, 13 * s, [158, 163, 173, 255], { align: 'center', font: 'bsc', literal: true });
         // a line for the front and for the rear, where something is under 65 cm
         ZONES.forEach((z) => {
             const vals = z.keys.map((key) => [CEN[key], isN(cm[key]) ? cm[key] : FAR]);
@@ -177,14 +207,14 @@ function clearUnder(cv, boxes, at) {
     try {
         const base = cv.canvas || cv, k = cv.k || 1, s = at.s || 1;
         if (!base.d) return;
-        const pb = { x: at.cx - 66 * s, y: at.cy - 74 * s, w: 132 * s, h: 160 * s };
+        const pb = { x: at.cx - 72 * s, y: at.cy - 80 * s, w: 144 * s, h: 176 * s };
         (boxes || []).forEach((b) => {
             if (b.id === 'parking' || b.id === 'nav' || !(b.w > 0 && b.h > 0)) return;
             const ix = Math.min(b.x + b.w, pb.x + pb.w) - Math.max(b.x, pb.x), iy = Math.min(b.y + b.h, pb.y + pb.h) - Math.max(b.y, pb.y);
             if (ix <= 0 || iy <= 0 || ix * iy < 0.25 * b.w * b.h) return;
             const x0 = Math.max(0, Math.floor(b.x * k)), x1 = Math.min(base.w, Math.ceil((b.x + b.w) * k));
             const y0 = Math.max(0, Math.floor(b.y * k)), y1 = Math.min(base.h, Math.ceil((b.y + b.h) * k));
-            for (let y = y0; y < y1; y++) if (x1 > x0) base.d.fill(0, (y * base.w + x0) * 4, (y * base.w + x1) * 4);
+            blackOut(base, x0, y0, x1, y1);
         });
     } catch (e) { /* kept */ }
 }
@@ -192,7 +222,7 @@ function clearUnder(cv, boxes, at) {
 function parkKey(park) {
     if (!park) return '';
     const cm = park.cm || {};
-    return 'P' + ALL.map((k) => (isN(cm[k]) ? Math.round(cm[k] / 2) : '-')).join(',');
+    return 'P' + (park.noData ? 'n' : '') + ALL.map((k) => (isN(cm[k]) ? Math.round(cm[k] / 2) : '-')).join(',');
 }
 
 /** sample distances for the Configurator's preview */

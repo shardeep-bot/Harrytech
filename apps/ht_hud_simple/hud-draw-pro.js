@@ -305,7 +305,7 @@ function baseBox(id, o) {
     const c = (b) => Object.assign({ ax: b.x + b.w / 2, ay: b.y + b.h / 2 }, b);
     const dialBox = (cx) => c({ x: cx - 50 * ds, y: dcy - 48 * ds, w: 100 * ds, h: 124 * ds });
     switch (id) {
-        case 'parking': return c({ x: 214, y: 70, w: 132, h: 172 });   // the parking view (drawn by the app, shared/parking.js): the middle of the picture
+        case 'parking': return c({ x: 208, y: 72, w: 144, h: 176 });   // the parking view (drawn by the app, shared/parking.js): the middle of the picture
         case 'strip': return c({ x: 0, y: 6, w: 560, h: 12 });
         case 'warm': return c({ x: 10, y: 24, w: 80, h: 18, ax: 14 });
         case 'battery': return c({ x: 92, y: 24, w: 130, h: 18, ax: 96 });

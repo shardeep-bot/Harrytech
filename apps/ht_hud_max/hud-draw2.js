@@ -392,7 +392,7 @@ function baseBox(id, o) {
     const m = dialMetrics(o), ds = m.ds, dcy = m.dcy;
     const c = (b) => Object.assign({ ax: b.x + b.w / 2, ay: b.y + b.h / 2 }, b);
     switch (id) {
-        case 'parking': return c({ x: 214, y: 70, w: 132, h: 172 });   // the parking view (drawn by the app, shared/parking.js): the middle of the picture
+        case 'parking': return c({ x: 208, y: 72, w: 144, h: 176 });   // the parking view (drawn by the app, shared/parking.js): the middle of the picture
         case 'strip': return c({ x: 0, y: 10, w: 560, h: 22 });
         case 'warm': return c({ x: 10, y: 38, w: 92, h: 18, ax: 10 });
         case 'battery': return c({ x: 106, y: 38, w: 144, h: 18, ax: 106 });
