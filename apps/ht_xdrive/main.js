@@ -199,11 +199,33 @@ mgu.run({
             if (v) { e.v = v; e.at = now; } else if (now - e.at > 4000) e.v = '';
             return e.v;
         };
+        /* 0.3.4: steady numbers. Each value is smoothed, then the number on screen only moves when the reading has really changed:
+         * a step of at least `band` that holds for half a second, or a step of three bands at once (a real change shows straight away).
+         * Small wobbles inside the band leave the number where it is. */
+        const st = {};
+        const steady = (key, v, now, band) => {
+            const e = st[key] || (st[key] = { shown: null, since: 0, at: 0 });
+            if (!isNum(v)) { if (now - e.at > 1500) e.shown = null; return e.shown; }
+            e.at = now;
+            if (e.shown === null) { e.shown = v; e.since = 0; return v; }
+            const diff = Math.abs(v - e.shown);
+            if (diff >= band * 3) { e.shown = v; e.since = 0; }
+            else if (diff >= band) { if (!e.since) e.since = now; else if (now - e.since >= 500) { e.shown = v; e.since = 0; } }
+            else e.since = 0;
+            return e.shown;
+        };
+        const BANDS = { rearPct: 3, frontNm: 20, rearNm: 20, frontKw: 4, rearKw: 4, steer: 3, rear: 0.2, pitch: 0.5, roll: 0.5, rollRate: 1, pitchRate: 1, yawRate: 1 };
+        const steadyChassis = (c, now) => {
+            if (!c) return c;
+            const o = Object.assign({}, c);
+            ['steer', 'rear', 'pitch', 'roll', 'rollRate', 'pitchRate', 'yawRate'].forEach((k) => { if (k in o) o[k] = steady('c_' + k, smooth('c_' + k, o[k], now, 0.25), now, BANDS[k]); });
+            return o;
+        };
         function view(now) {
-            const a = axles(now);
+            const a = axles(now), S = (k, key, al) => steady(k, smooth(key, a[k], now, al), now, BANDS[k]);
             return Object.assign({}, a, {
-                rearPct: smooth('rp', a.rearPct, now, 0.3), frontNm: smooth('fn', a.frontNm, now, 0.35), rearNm: smooth('rn', a.rearNm, now, 0.35),
-                frontKw: smooth('fk', a.frontKw, now, 0.35), rearKw: smooth('rk', a.rearKw, now, 0.35),
+                rearPct: S('rearPct', 'rp', 0.2), frontNm: S('frontNm', 'fn', 0.25), rearNm: S('rearNm', 'rn', 0.25),
+                frontKw: S('frontKw', 'fk', 0.25), rearKw: S('rearKw', 'rk', 0.25),
                 mode: hold('mode', a.mode, now), from: hold('from', a.from, now),
             });
         }
@@ -218,7 +240,7 @@ mgu.run({
                 const why = rd && cfg.front.length ? ((rd.raws[rd.key(cfg.front[0])] || {}).why || 'no answer yet') : 'not available';
                 note = 'transfer case: ' + why + '  \u00b7  car split: ' + (live.splitRawN ? 'last ' + live.splitRawLast : 'not sent');
             }
-            drawScreen(cv, t, { a, c: chassisView(), unit: settings.get('powerUnit'), status, note }, W);
+            drawScreen(cv, t, { a, c: car.data().demo ? chassisView() : steadyChassis(chassisView(), lastFrame), unit: settings.get('powerUnit'), status, note }, W);
             G.frame(cv, t, ['xDrive'], 0, [car.data().demo && { text: 'DEMO' }]);
             await ui.image('MAIN_GFX', cv);
         }
