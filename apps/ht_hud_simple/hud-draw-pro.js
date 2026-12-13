@@ -247,19 +247,29 @@ function drawAvgZone(cv, d, cx, y) {
     cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 17, SMALL, DAY ? WHITE : DIMA, L);
 }
 
+// 0.7.14 / 0.11.14: the alerts (CAM, JAM, traffic light...) sit in the top status row, after 12 V, clear of BMW's own warnings lower down
+const ALERT_AT = { cx: 458, y: 33 };
 function drawAlerts(cv, d) {
     const list = Array.isArray(d.alerts) ? d.alerts : [];
     if (!list.length) return;
     const near = {};
     list.forEach((x) => { const o = near[x.kind]; if (!o || (x.m !== null && (o.m === null || x.m < o.m))) near[x.kind] = x; });
-    const shown = ['camera', 'limit', 'traffic', 'hazard'].filter((k) => near[k]).map((k) => near[k]);
+    const shown = ['camera', 'light', 'limit', 'traffic', 'hazard'].filter((k) => near[k]).map((k) => near[k]);
     const x = shown[Math.floor(Date.now() / 3000) % shown.length];
     const dist = x.m === null ? '' : x.m >= 1000 ? (x.m / 1000).toFixed(1) + ' km' : Math.round(x.m / 10) * 10 + ' m';
-    const cx = 450, y = 226;
+    const cx = ALERT_AT.cx, y = ALERT_AT.y;
     if (x.kind === 'limit') {                                        // the limit as a round sign
         cv.circle(cx - 50, y, 21, RED); cv.circle(cx - 50, y, 16, '#FFFFFF');
         cv.text(x.limit ? String(x.limit) : '!', cx - 50, y + 8, x.limit && x.limit > 99 ? F15 : F24, '#000000', TC);
         if (dist) cv.text(dist, cx - 22, y + 8, F24, DAY ? WHITE : DIMA, TL);
+        return;
+    }
+    if (x.kind === 'light') {                                        // 0.7.14 / 0.11.14: a traffic light ahead (OpenStreetMap), an icon and the distance
+        const tw = dist ? cv.textWidth(dist, F24, TL) : 0, w = 26 + tw + 18, x0 = cx - w / 2;
+        cv.roundRect(x0, y - 17, w, 34, 8, AMBER);
+        cv.roundRect(x0 + 8, y - 13, 12, 26, 4, '#000000');
+        cv.circle(x0 + 14, y - 7, 3, '#FF3B30'); cv.circle(x0 + 14, y, 3, '#FFB000'); cv.circle(x0 + 14, y + 7, 3, '#34C759');
+        if (dist) cv.text(dist, x0 + 26 + tw / 2, y + 8, F24, '#000000', TC);
         return;
     }
     const word = x.kind === 'camera' ? 'CAM' : x.kind === 'traffic' ? 'JAM' : 'CAUTION', col = x.kind === 'traffic' ? RED : AMBER;
@@ -324,7 +334,7 @@ function baseBox(id, o) {
         case 'powerText': return c({ x: 495 - 45, y: dcy - 28, w: 90, h: 50 });
         case 'mBar': return c({ x: 96, y: 44, w: 250, h: 40 });
         case 'eta': return c({ x: 350, y: 204, w: 200, h: 54, ax: 550 });
-        case 'alerts': return c({ x: 350, y: 206, w: 200, h: 40 });
+        case 'alerts': return c({ x: 358, y: 16, w: 200, h: 34 });   // 0.7.14 / 0.11.14: the top status row (was bottom right, under BMW's own warnings)
         case 'avgZone': return c({ x: 110, y: 206, w: 200, h: 40 });
         case 'nav': return c(NAV_BOX);
         default: return null;

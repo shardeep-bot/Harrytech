@@ -24,6 +24,9 @@ const { WheelSlip } = require('./slip');
 const { RearSteer } = require('./rear_steer');
 const { createPosition } = require('./position');
 const { createTracker } = require('./avgzone');
+const { createLights } = require('./lights');
+let LIGHTS = '';
+try { LIGHTS = require('./lights_data'); } catch (e) { LIGHTS = ''; }   // OpenStreetMap's traffic lights (NL, BE), 0.7.14 / 0.11.14
 const { createEvPower } = require('./ev_power');
 const Park = require('./parking');
 let AVG_ZONES = [];
@@ -175,6 +178,7 @@ function startHud(ctx) {
         const pos = createPosition(log);
         Object.assign(extra, pos.handlers);
         const zones = createTracker(AVG_ZONES);
+        const lights = createLights(LIGHTS);
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'torque', 'temps', 'condition'], extra);
         car.setRedline(7000);
 
@@ -441,6 +445,8 @@ function startHud(ctx) {
                 const al = directions && !d.demo ? directions.alerts() : [];
                 const want = { camera: settings.get('showCameras') !== false, limit: settings.get('showLimits') !== false, traffic: settings.get('showTraffic') !== false, hazard: settings.get('showTraffic') !== false };
                 al.forEach((x) => { if (want[x.kind]) out.alerts.push(x); });
+                // 0.7.14 / 0.11.14: a traffic light ahead, from the GPS and OpenStreetMap (no navigation needed); shown in the same alert box
+                if (settings.get('showLights') !== false && !d.demo) { const lt = lights.update(pos.fix(), Date.now()); if (lt) out.alerts.push(lt); }
             } catch (e) { out.alerts = []; }
             // an average-speed zone ahead or under the car (the GPS position against OpenStreetMap's zones)
             out.zone = null;
@@ -486,6 +492,18 @@ function startHud(ctx) {
                 settings.set('saved', JSON.stringify(sv));
             } catch (e) { /* kept */ }
             settings.set('warmMoved', 'yes');
+        }
+        // 0.7.14 / 0.11.14: the alert box's place moved from the bottom right to the top row; a box the driver had moved keeps its place
+        if (settings.get('alertsTop') !== 'yes') {
+            const OLD = { x: 350, y: 232 };
+            const fix = (L, k) => { try { if (!L || !(L.dx || L.dy)) return; const nb = Draw.baseBox('alerts', { look: k }); L.dx = (L.dx || 0) - (nb.x - OLD.x); L.dy = (L.dy || 0) - (nb.y - OLD.y); } catch (e) { /* kept */ } };
+            try { Object.keys(layouts).forEach((k) => fix(layouts[k] && layouts[k].alerts, k)); settings.set('layout', JSON.stringify(layouts)); } catch (e) { /* kept */ }
+            try {
+                const sv = JSON.parse(settings.get('saved') || '{}');
+                Object.keys(sv || {}).forEach((k) => Object.keys(sv[k] || {}).forEach((n) => { const sl = sv[k][n]; if (sl && sl.lay) fix(sl.lay.alerts, k); }));
+                settings.set('saved', JSON.stringify(sv));
+            } catch (e) { /* kept */ }
+            settings.set('alertsTop', 'yes');
         }
         const saveLayout = () => {
             Object.keys(layout).forEach((id) => { const L = layout[id]; if (!L || (!L.dx && !L.dy && !L.col && !L.modes && (!L.k || L.k === 1))) delete layout[id]; });
@@ -696,7 +714,7 @@ function startHud(ctx) {
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
         const hudOut = { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
-            evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+            evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
         return hudOut;
 }
 
