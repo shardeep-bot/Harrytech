@@ -27,7 +27,9 @@ const { createTracker } = require('./avgzone');
 const { createLights } = require('./lights');
 const { createCameras } = require('./cameras');
 let CAMS = '';
-try { CAMS = require('./cameras_data'); } catch (e) { CAMS = ''; }   // OpenStreetMap's fixed speed cameras (NL, BE), 0.7.16 / 0.11.16
+try { CAMS = require('./cameras_data'); } catch (e) { CAMS = ''; }
+let DATA_INFO = {};
+try { DATA_INFO = require('./data_info'); } catch (e) { DATA_INFO = {}; }   // when the map data was refreshed (weekly, by GitHub)   // OpenStreetMap's fixed speed cameras (NL, BE), 0.7.16 / 0.11.16
 let LIGHTS = '';
 try { LIGHTS = require('./lights_data'); } catch (e) { LIGHTS = ''; }   // OpenStreetMap's traffic lights (NL, BE), 0.7.14 / 0.11.14
 const { createEvPower } = require('./ev_power');
@@ -718,6 +720,7 @@ function startHud(ctx) {
             add('ROUTE', routeLine());
             add('CAR TRIP', carEta ? carEta.info() : 'not started yet (30 s after start)');
             add('GPS', () => hudOut.gpsInfo());
+            add('MAP DATA', () => { const l = DATA_INFO.lights || {}, c = DATA_INFO.cameras || {}; return 'traffic lights ' + (l.count || 0) + ' (refreshed ' + (l.refreshed || '?') + ')  ·  speed cameras ' + (c.count || 0) + ' (refreshed ' + (c.refreshed || '?') + ')  ·  OpenStreetMap, refreshed every Monday'; });
             add('ALERTS', alertInfo());
             add('ALERT KINDS', () => (route.kinds && route.kinds.size ? Array.from(route.kinds).join(', ') : 'none yet'));
             const ts = route.seen;

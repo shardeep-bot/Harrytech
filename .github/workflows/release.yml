@@ -33,6 +33,22 @@ jobs:
             TITLE=$(python3 -c "import json;print(json.load(open('$f'))['title'])")
             TAG="$ID@$VER"
             if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG exists, skipped"; continue; fi
-            gh release create "$TAG" --target "${{ github.sha }}" --title "$TITLE $VER" \
-              --notes "$(printf '%s %s\n\nCommit: %s' "$TITLE" "$VER" "$(git log -1 --pretty=%s)")"
+            # apps that carry the map data (shared/data_info.js) say in the notes when it was refreshed and how much it holds
+            DATA=$(python3 - "$f" <<'EOF'
+          import json, sys
+          try:
+              app = json.load(open(sys.argv[1]))
+              if 'data_info.js' in app.get('shared', []):
+                  t = open('shared/data_info.js').read()
+                  d = json.loads(t[t.index('{'):t.rindex('}') + 1])
+                  l, c = d.get('lights', {}), d.get('cameras', {})
+                  print('Map data (OpenStreetMap, NL + BE):\n- Traffic lights: %s junctions, refreshed %s (map of %s)\n- Speed cameras: %s, refreshed %s (map of %s)'
+                        % (format(l.get('count', 0), ','), l.get('refreshed', '?'), l.get('osm', '?'), format(c.get('count', 0), ','), c.get('refreshed', '?'), c.get('osm', '?')))
+          except Exception as e:
+              pass
+          EOF
+            )
+            NOTES=$(printf '%s %s\n\nCommit: %s' "$TITLE" "$VER" "$(git log -1 --pretty=%s)")
+            if [ -n "$DATA" ]; then NOTES=$(printf '%s\n\n%s' "$NOTES" "$DATA"); fi
+            gh release create "$TAG" --target "${{ github.sha }}" --title "$TITLE $VER" --notes "$NOTES"
           done

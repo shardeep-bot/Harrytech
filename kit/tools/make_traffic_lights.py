@@ -71,7 +71,22 @@ def main(src):
           "module.exports = '" + ';'.join(parts) + "';\n")
     open(os.path.join(ROOT, 'shared', 'lights_data.js'), 'w').write(js)
     print(len(pts), 'signals ->', len(out), 'points,', len(js), 'bytes')
+    note_refresh('lights', len(out), len(pts), data)
 
+
+def note_refresh(key, count, total, data):
+    """Keep shared/data_info.js up to date: when the map data was refreshed, its OpenStreetMap date, how many."""
+    import datetime
+    path = os.path.join(ROOT, 'shared', 'data_info.js')
+    try:
+        txt = open(path, encoding='utf-8').read()
+        info = json.loads(txt[txt.index('{'):txt.rindex('}') + 1])
+    except Exception:
+        info = {}
+    osm = (data.get('osm3s') or {}).get('timestamp_osm_base', '')[:10]
+    info[key] = {'count': count, 'from': total, 'osm': osm, 'refreshed': datetime.date.today().isoformat()}
+    open(path, 'w', encoding='utf-8').write("'use strict';\n// When the HUD's map data (OpenStreetMap, NL + BE) was refreshed. Written by kit/tools/make_*.py; read by the app and the release notes.\nmodule.exports = "
+                                            + json.dumps(info, indent=2, sort_keys=True) + ";\n")
 
 if __name__ == '__main__':
     main(sys.argv[1])
