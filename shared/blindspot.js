@@ -13,14 +13,30 @@
  * (200 ms on, 200 ms off) while it flashes. Two parts, 'bsLeft' and 'bsRight', each switched and moved on its own.
  */
 const BDC = 0x40, DID = 'D347';
-const POLL_MS = 240, STALE_MS = 3000, FLASH_MS = 200;
+const POLL_MS = 180, STALE_MS = 3000, FLASH_MS = 200, HOLD_MS = 2000;   // 0.7.21 / 0.11.21: read faster, own timer; a warning held 2 s
+const { hhmmss } = require('./localtime');
 const AMBER = [255, 176, 0];
 
 const decode = (v) => (v === 1 ? 1 : v >= 2 && v <= 4 ? 2 : 0);
 
 function createBlindSpot(rd, log) {
-    const st = { l: 0, r: 0, rawL: null, rawR: null, at: 0, ask: 0, n: 0, miss: 0, why: '', lsince: 0, rsince: 0, logged: '' };
-    /** one read, at most every 300 ms; never throws */
+    const st = { l: 0, r: 0, rawL: null, rawR: null, at: 0, ask: 0, n: 0, miss: 0, why: '', lsince: 0, rsince: 0, logged: '', times: [] };
+    // 0.7.21 / 0.11.21: what each mirror showed this drive, and a hold so a short warning stays on the HUD for HOLD_MS
+    const side = () => ({ ev: 0, steady: 0, flash: 0, raws: {}, seq: [], lastAt: 0, lastMode: 0, heldMode: 0, heldUntil: 0, since: 0 });
+    const S = { left: side(), right: side() };
+    function note(k, mode, raw, t) {
+        const m = S[k];
+        if (m.seq.length === 0 || m.seq[m.seq.length - 1] !== raw) { m.seq.push(raw); if (m.seq.length > 12) m.seq.shift(); }
+        if (mode) {
+            if (!m.lastMode) { m.ev++; m.since = t; }                       // a new warning starts
+            if (mode !== m.lastMode) { if (mode === 1) m.steady++; else m.flash++; }
+            m.raws[raw] = (m.raws[raw] || 0) + 1; m.lastAt = t;
+            if (mode >= m.heldMode || t > m.heldUntil) m.heldMode = mode;   // blinking outranks steady while held
+            m.heldUntil = t + HOLD_MS;
+        }
+        m.lastMode = mode;
+    }
+    /** one read, at most every POLL_MS; never throws */
     async function poll() {
         const now = Date.now();
         if (now - st.ask < POLL_MS) return;
@@ -33,6 +49,8 @@ function createBlindSpot(rd, log) {
             if (l !== st.l) st.lsince = t;
             if (rr !== st.r) st.rsince = t;
             st.l = l; st.r = rr; st.rawL = b[0]; st.rawR = b[1]; st.at = t; st.n++; st.miss = 0;
+            st.times.push(t); while (st.times.length && t - st.times[0] > 10000) st.times.shift();
+            note('left', l, b[0], t); note('right', rr, b[1], t);
             const said = 'left ' + ['off', 'steady', 'flashing'][l] + ' (' + b[0] + '), right ' + ['off', 'steady', 'flashing'][rr] + ' (' + b[1] + ')';
             if (said !== st.logged) { st.logged = said; log.info('blind spot: mirror lamps ' + said); }
         } else {
@@ -41,17 +59,28 @@ function createBlindSpot(rd, log) {
             if (st.miss === 25) log.info('blind spot: no answer from the body controller (BDC 0x40, 22 D347): ' + st.why);
         }
     }
-    /** { left, right }: 0 off, 1 steady, 2 flashing; both 0 when the last answer is older than 3 s */
+    /** { left, right }: 0 off, 1 steady, 2 flashing, as shown: a warning is held HOLD_MS after the lamp went off; 0 when the answers stopped */
     function state() {
-        if (!st.at || Date.now() - st.at > STALE_MS) return { left: 0, right: 0 };
-        return { left: st.l, right: st.r, lsince: st.lsince, rsince: st.rsince };
+        const now = Date.now();
+        if (!st.at || now - st.at > STALE_MS) return { left: 0, right: 0 };
+        const show = (k, cur, since) => { const m = S[k]; if (cur) return [Math.max(cur, now < m.heldUntil ? m.heldMode : 0), m.since || since]; return now < m.heldUntil ? [m.heldMode, m.since] : [0, since]; };
+        const L = show('left', st.l, st.lsince), R = show('right', st.r, st.rsince);
+        return { left: L[0], right: R[0], lsince: L[1], rsince: R[1] };
     }
+    const rate = () => (st.times.length > 1 ? (st.times.length - 1) / ((st.times[st.times.length - 1] - st.times[0]) / 1000) : 0);
     function info() {
         if (!st.at) return 'mirror lamps (BDC 0x40, 22 D347): no answer yet' + (st.miss ? ' (' + st.miss + ' tries' + (st.why ? ', last: ' + st.why : '') + ')' : '');
-        const s = state(), age = Math.round((Date.now() - st.at) / 100) / 10;
-        return 'mirror lamps: left ' + ['off', 'steady', 'flashing'][s.left] + ' (' + st.rawL + '), right ' + ['off', 'steady', 'flashing'][s.right] + ' (' + st.rawR + ')  ·  ' + st.n + ' answers, last ' + age + ' s ago';
+        const age = Math.round((Date.now() - st.at) / 100) / 10;
+        return 'mirror lamps now: left ' + ['off', 'steady', 'flashing'][st.l] + ' (' + st.rawL + '), right ' + ['off', 'steady', 'flashing'][st.r] + ' (' + st.rawR + ')  ·  ' + st.n + ' answers, ' + (Date.now() - st.at < 3000 ? rate().toFixed(1) + ' a second' : 'last ' + age + ' s ago (only read out of P)');
     }
-    return { poll, state, info };
+    /** one line per mirror: what it showed this drive (since the app started) */
+    function memory(k) {
+        const m = S[k];
+        if (!m.ev) return k + ': nothing lit this drive  ·  raw seen ' + (m.seq.join(' > ') || '-');
+        const raws = Object.keys(m.raws).map((x) => x + ' x' + m.raws[x]).join(', ');
+        return k + ': ' + m.ev + ' warning' + (m.ev > 1 ? 's' : '') + ' (steady ' + m.steady + ', blinking ' + m.flash + ')  ·  last ' + hhmmss(m.lastAt) + '  ·  raw ' + raws + '  ·  sequence ' + m.seq.join(' > ');
+    }
+    return { poll, state, info, memory };
 }
 
 /** whether a side's mark is lit now: steady is lit, flashing blinks 200 ms on / 200 ms off from its start */

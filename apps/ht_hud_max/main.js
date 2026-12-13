@@ -35,7 +35,8 @@ let LIGHTS = '';
 try { LIGHTS = require('./lights_data'); } catch (e) { LIGHTS = ''; }   // OpenStreetMap's traffic lights (NL, BE), 0.7.14 / 0.11.14
 const { createEvPower } = require('./ev_power');
 const Park = require('./parking');
-const Bs = require('./blindspot');   // 0.7.15 / 0.11.15
+const Bs = require('./blindspot');
+const Clock = require('./localtime');   // 0.7.21 / 0.11.21: Dutch time (the head unit's clock is UTC)   // 0.7.15 / 0.11.15
 let AVG_ZONES = [];
 try { AVG_ZONES = require('./avgzones'); } catch (e) { AVG_ZONES = []; }   // OpenStreetMap's average-speed zones (NL, BE)
 const Nav = require('./nav');
@@ -64,7 +65,7 @@ function startHud(ctx) {
         const { settings } = ctx;
         // 0.7.9 / 0.11.9: the last log lines are kept for the Diagnostic page
         const logBuf = [], log0 = ctx.log;
-        const keep = (lvl) => (...a) => { try { const t = new Date(), hh = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') + ':' + String(t.getSeconds()).padStart(2, '0');
+        const keep = (lvl) => (...a) => { try { const hh = Clock.hhmmss(Date.now());
             logBuf.push(hh + ' ' + (lvl === 'info' ? '' : lvl.toUpperCase() + ' ') + a.map((x) => (x && x.stack ? String(x.message || x) : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); if (logBuf.length > 40) logBuf.shift(); } catch (e) { /* kept */ }
             return log0[lvl] ? log0[lvl].apply(log0, a) : undefined; };
         const log = Object.create(log0); log.info = keep('info'); log.warn = keep('warn'); log.error = keep('error');
@@ -223,16 +224,23 @@ function startHud(ctx) {
             park = Park.createParking(rd, log);          // 0.7.5 / 0.11.5: the park distance sensors (PMA 0x2C)
             bs = Bs.createBlindSpot(rd, log);            // 0.7.15 / 0.11.15: the mirrors' lane change lamps (BDC 0x40, read only)
             let busy = false, miss = 0, ask = 0, pwMiss = 0, pwAsk = 0;
+            // 0.7.21 / 0.11.21: the blind spot on its own timer, about five reads a second (before, it waited for the power
+            // readings each round and got about one a second, too slow for a short blink)
+            let bsBusy = false;
+            setInterval(async () => {
+                if (bsBusy || !bs || isDemo() || !clientVisible() || car.data().stage === 'P') return;
+                if (settings.get('showBsLeft') === false && settings.get('showBsRight') === false) return;
+                bsBusy = true;
+                try { await bs.poll(); } catch (e) { /* next time */ } finally { bsBusy = false; }
+            }, 60);
             hvTimer = setInterval(async () => {
                 const now = Date.now();
                 if (busy || isDemo() || !clientVisible()) return;
                 const wantPark = !!park && parkWanted();         // parking first: the power figures don't matter while parking
                 const wantPw = !wantPark && settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : 500);
                 const wantSoc = now - ask >= (miss >= 3 ? 60000 : 5000);
-                const wantBs = !!bs && (settings.get('showBsLeft') !== false || settings.get('showBsRight') !== false) && clientVisible() && !car.data().demo && car.data().stage !== 'P';
-                if (!wantPw && !wantSoc && !wantPark && !wantBs) return;
+                if (!wantPw && !wantSoc && !wantPark) return;
                 busy = true;
-                if (wantBs) { try { await bs.poll(); } catch (e) { /* next time */ } }   // 0.7.15 / 0.11.15: about four times a second
                 if (wantPark) { try { await park.poll(car.data().stage === 'R' ? 'rear' : 'front', 3); } catch (e) { /* next time */ } }   // 0.7.12 / 0.11.12: reverse reads the rear, forward the front
                 if (wantPw) { pwAsk = now; try { if (await evp.poll()) pwMiss = 0; else pwMiss++; } catch (e) { pwMiss++; } }
                 if (!wantSoc) { busy = false; return; }
@@ -373,7 +381,7 @@ function startHud(ctx) {
                     if (dest && dest.tt >= 30 && dest.tt < 86400) {
                         eta.min = Math.round(dest.tt / 60);
                         const t = new Date(Date.now() + dest.tt * 1000);
-                        eta.arrive = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
+                        eta.arrive = Clock.hhmm(t.getTime());
                     }
                     // the car gave no time: an estimate from the km left and the average speed (shown with a ~), after 2 minutes of driving
                     const kmNum = r.final > 0 ? r.final / 1000 : f.dtd > 0 ? f.dtd / 1000 : null;
@@ -382,7 +390,7 @@ function startHud(ctx) {
                         if (secs < 86400) {
                             eta.min = Math.round(secs / 60); eta.est = true;
                             const t = new Date(Date.now() + secs * 1000);
-                            eta.arrive = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
+                            eta.arrive = Clock.hhmm(t.getTime());
                         }
                     }
                     if (eta.km !== undefined || eta.min !== undefined) out.eta = eta;
@@ -722,7 +730,8 @@ function startHud(ctx) {
             add('PARKING UNIT', () => (park ? 'last reply: ' + park.lastWhy() : 'link off'));
             if (park) park.scanInfo().forEach((l, i) => add(i ? '' : 'PARKING SEARCH', l));
             add('BLIND SPOT', () => (bs ? bs.info() : 'link off'));
-            { const ks = Object.keys(listen); if (!ks.length) add('BLIND SPOT TEST', 'nothing yet from blind spot, lane change, side collision or the car ahead'); else ks.forEach((k, i) => add(i ? '' : 'LISTEN', k + '  x' + listen[k].n + '  ' + listen[k].full)); }
+            if (bs) { add('BS THIS DRIVE', () => bs.memory('left'), () => (/warning/.test(bs.memory('left')) ? '#FFB000' : null)); add('', () => bs.memory('right'), () => (/warning/.test(bs.memory('right')) ? '#FFB000' : null)); }
+            { const ks = Object.keys(listen); if (!ks.length) add('BLIND SPOT TEST', 'nothing yet from blind spot, lane change, side collision or the car ahead'); else add('LISTEN', ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].full.slice(0, 80)).join('   ·   ')); }
             add('OUTSIDE', isN(live.outside) ? live.outside.toFixed(1) + ' C (' + Math.round((Date.now() - live.outsideAt) / 1000) + ' s old)' : 'nothing received');
             add('WHEELS', slip ? slip.info() : 'wheel speeds: off');
             if (rear && settings.get('showRearSteer') !== false) add('REAR STEERING', rear.info());
@@ -802,7 +811,7 @@ mgu.run({
         const saveSlot = (n) => {
             const all = readSaved(), k = lookKey(), flags = {};
             flagKeys().concat(['theme', 'dialSize', 'hudZoom', 'hudMoveX', 'hudMoveY']).forEach((f) => { const v = settings.get(f); if (v !== undefined) flags[f] = v; });
-            const at = new Date(), hm = ('0' + at.getHours()).slice(-2) + ':' + ('0' + at.getMinutes()).slice(-2);
+            const hm = Clock.hhmm(Date.now());
             all[k] = all[k] || {}; all[k][n] = { lay: JSON.parse(JSON.stringify(hud.layout())), flags, at: hm };
             settings.set('saved', JSON.stringify(all)); say('Saved as layout ' + n + ' (' + hm + ')');
         };
@@ -1004,10 +1013,10 @@ mgu.run({
             const fit = (txt, w, size) => { let s0 = String(txt); while (s0.length > 8 && c.textWidth(s0, size, { literal: true }) > w) s0 = s0.slice(0, Math.floor(s0.length * 0.92)); return s0; };
             let y = 92;
             D.rows.forEach((r) => {
-                if (y > 392) return;
-                c.text(r[0], 40, y, 13, '#FF9F1A', { font: 'bold', literal: true });
-                c.text(fit(r[1], 1380, 13), 190, y, 13, r[2] || '#E6E8EB', { literal: true });
-                y += 17;
+                if (y > 404) return;                                     // 0.7.21 / 0.11.21: 15 px rows, so the blind spot memory and the map lines fit
+                c.text(r[0], 40, y, 12, '#FF9F1A', { font: 'bold', literal: true });
+                c.text(fit(r[1], 1380, 12), 190, y, 12, r[2] || '#E6E8EB', { literal: true });
+                y += 15;
             });
             c.fillRect(40, y + 2, 1520, 1, '#2A2E35');
             c.text('LOG', 40, y + 20, 13, '#FF9F1A', { font: 'bold', literal: true });

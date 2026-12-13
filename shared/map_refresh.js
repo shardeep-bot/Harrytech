@@ -18,6 +18,7 @@ const http = require('http');
 const https = require('https');
 const zlib = require('zlib');
 const urlp = require('url');
+const { hhmm } = require('./localtime');
 const dgram = require('dgram');
 const net = require('net');
 
@@ -263,10 +264,10 @@ function createMapRefresh(opts) {
             opts.apply(lt, ct, info);
             st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
             st.result = 'ok'; st.resultAt = Date.now();
-            st.state = 'SUCCESS: refreshed ' + new Date().toTimeString().slice(0, 5) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras';
+            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras';
             log.info('map refresh: ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras (map of ' + info.lights.osm + ')');
         } catch (e) {
-            st.lastErr = why(e); st.state = 'FAILED ' + new Date().toTimeString().slice(0, 5); st.result = 'failed'; st.resultAt = Date.now();
+            st.lastErr = why(e); st.state = 'FAILED ' + hhmm(Date.now()); st.result = 'failed'; st.resultAt = Date.now();
             log.warn('map refresh failed: ' + st.lastErr);
             try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); s.lastTry = st.lastTry; fs.writeFileSync(file, JSON.stringify(s)); } catch (e2) { /* nothing saved yet */ }
         } finally { st.busy = false; }
