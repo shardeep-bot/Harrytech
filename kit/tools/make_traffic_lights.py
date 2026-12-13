@@ -33,30 +33,34 @@ def b36(n):
 def main(src):
     data = json.load(open(src, encoding='utf-8'))
     pts = [(e['lat'], e['lon']) for e in data.get('elements', []) if e.get('type') == 'node' and 'lat' in e]
-    # cluster: union-find over a 40 m grid
-    parent = list(range(len(pts)))
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]; i = parent[i]
-        return i
+    # only Europe (the export also holds the Caribbean Netherlands)
+    pts = [p for p in pts if 49.0 < p[0] < 54.5 and 2.0 < p[1] < 7.5]
+    # join the signals of one junction: greedy, each group is the signals within 40 m of its first one, so a road with a
+    # signal every 30 m never chains into one long group
     cell = {}
     g = 0.0005                                       # about 55 m north-south
     for i, (la, lo) in enumerate(pts):
         cell.setdefault((int(la / g), int(lo / g)), []).append(i)
-    for (a, b), lst in cell.items():
+    used = [False] * len(pts)
+    out, span = [], 0.0
+    for i in range(len(pts)):
+        if used[i]:
+            continue
+        la1, lo1 = pts[i]
+        ky, kx = 111320.0, 111320.0 * math.cos(math.radians(la1))
+        grp = []
+        a0, b0 = int(la1 / g), int(lo1 / g)
         for da in (-1, 0, 1):
             for db in (-1, 0, 1):
-                for j in cell.get((a + da, b + db), []):
-                    for i in lst:
-                        if i < j:
-                            la1, lo1 = pts[i]; la2, lo2 = pts[j]
-                            ky, kx = 111320.0, 111320.0 * math.cos(math.radians(la1))
-                            if math.hypot((la1 - la2) * ky, (lo1 - lo2) * kx) <= JOIN_M:
-                                parent[find(i)] = find(j)
-    groups = {}
-    for i in range(len(pts)):
-        groups.setdefault(find(i), []).append(pts[i])
-    out = sorted((sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for v in groups.values())
+                for j in cell.get((a0 + da, b0 + db), []):
+                    if not used[j] and math.hypot((pts[j][0] - la1) * ky, (pts[j][1] - lo1) * kx) <= JOIN_M:
+                        grp.append(j)
+        for j in grp:
+            used[j] = True
+        cla = sum(pts[j][0] for j in grp) / len(grp); clo = sum(pts[j][1] for j in grp) / len(grp)
+        span = max(span, max(math.hypot((pts[j][0] - cla) * ky, (pts[j][1] - clo) * kx) for j in grp))
+        out.append((cla, clo))
+    print('largest distance from a joined point to one of its signals:', round(span), 'm')
     out.sort(key=lambda p: (round(p[0], 1), p[1]))
     parts, pla, plo = [], 0, 0
     for la, lo in out:

@@ -2,7 +2,7 @@
   "id": "ht_hud_max",
   "title": "HT HUD Max",
   "description": "Head-up display, the full version: rev line with its number, torque and power dials, the gear with the drive source and rear angle between them, a status row with the car's own arrival time, and rich directions on the right (turn, distance, next turn, street or junction name, lanes with BUS / HOV / TOLL marks). Use it instead of HT HUD Pro.",
-  "version": "0.7.14",
+  "version": "0.7.15",
   "vendor": "custom",
   "loggingId": "OAH8",
   "autostart": true,
@@ -600,6 +600,18 @@
       "default": true
     },
     {
+      "key": "showBsLeft",
+      "label": "Blind spot arc, left",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showBsRight",
+      "label": "Blind spot arc, right",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "showDelay",
       "label": "Delay on the route (+5 min, amber)",
       "type": "bool",
@@ -773,7 +785,8 @@
     "parking.js",
     "car_top.js",
     "lights.js",
-    "lights_data.js"
+    "lights_data.js",
+    "blindspot.js"
   ],
   "config": {
     "engine": {

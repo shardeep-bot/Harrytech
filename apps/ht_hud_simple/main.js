@@ -30,6 +30,7 @@ let LIGHTS = '';
 try { LIGHTS = require('./lights_data'); } catch (e) { LIGHTS = ''; }   // OpenStreetMap's traffic lights (NL, BE), 0.7.14 / 0.11.14
 const { createEvPower } = require('./ev_power');
 const Park = require('./parking');
+const Bs = require('./blindspot');   // 0.7.15 / 0.11.15
 let AVG_ZONES = [];
 try { AVG_ZONES = require('./avgzones'); } catch (e) { AVG_ZONES = []; }   // OpenStreetMap's average-speed zones (NL, BE)
 const Nav = require('./nav');
@@ -190,7 +191,7 @@ function startHud(ctx) {
 
         /* ---------- readings from the control units (read-only) ---------- */
         const isDemo = () => !!car.data().demo;
-        let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null, evp = null, park = null;
+        let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null, evp = null, park = null, bs = null;
         try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
@@ -206,6 +207,7 @@ function startHud(ctx) {
             const HV_SOC = { ecu: 0x07, did: 'DDBC', bytes: 2, at: 0, factor: 0.1, offset: 0, min: 0, max: 100, timeoutMs: 1000 };
             evp = createEvPower(rd, log);                // 0.7.4 / 0.11.4: the battery's own power, for the electric torque and power
             park = Park.createParking(rd, log);          // 0.7.5 / 0.11.5: the park distance sensors (PMA 0x2C)
+            bs = Bs.createBlindSpot(rd, log);            // 0.7.15 / 0.11.15: the mirrors' lane change lamps (BDC 0x40, read only)
             let busy = false, miss = 0, ask = 0, pwMiss = 0, pwAsk = 0;
             hvTimer = setInterval(async () => {
                 const now = Date.now();
@@ -213,8 +215,10 @@ function startHud(ctx) {
                 const wantPark = !!park && parkWanted();         // parking first: the power figures don't matter while parking
                 const wantPw = !wantPark && settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : 500);
                 const wantSoc = now - ask >= (miss >= 3 ? 60000 : 5000);
-                if (!wantPw && !wantSoc && !wantPark) return;
+                const wantBs = !!bs && (settings.get('showBsLeft') !== false || settings.get('showBsRight') !== false) && clientVisible() && !car.data().demo && car.data().stage !== 'P';
+                if (!wantPw && !wantSoc && !wantPark && !wantBs) return;
                 busy = true;
+                if (wantBs) { try { await bs.poll(); } catch (e) { /* next time */ } }   // 0.7.15 / 0.11.15: about four times a second
                 if (wantPark) { try { await park.poll(car.data().stage === 'R' ? 'rear' : 'front', 3); } catch (e) { /* next time */ } }   // 0.7.12 / 0.11.12: reverse reads the rear, forward the front
                 if (wantPw) { pwAsk = now; try { if (await evp.poll()) pwMiss = 0; else pwMiss++; } catch (e) { pwMiss++; } }
                 if (!wantSoc) { busy = false; return; }
@@ -443,6 +447,7 @@ function startHud(ctx) {
                 out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
             }
             out.park = parkView();
+            out.bs = bs ? Object.assign(bs.state(), { showL: settings.get('showBsLeft') !== false, showR: settings.get('showBsRight') !== false }) : null;
             return out;
         };
         /* the layout editor's result: each part's move and zoom (see hud-draw.js partBoxes), kept in the hidden setting "layout" */
@@ -586,7 +591,8 @@ function startHud(ctx) {
 
         /** where the parking view sits: its box in the picture, moved and zoomed in the Configurator */
         const parkAt = (o) => { const b = Draw.baseBox('parking', o), L = (o.layout && o.layout.parking) || {}; return { cx: b.ax + (L.dx || 0), cy: b.ay + (L.dy || 0), s: L.k || 1 }; };
-        const keyOf = (f, o) => [JSON.stringify((o.layout && o.layout.parking) || {}), Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+        const bsKey = (b) => (b ? (Bs.lit(b.left, b.lsince, Date.now()) ? 'L' : '') + (Bs.lit(b.right, b.rsince, Date.now()) ? 'R' : '') : '');
+        const keyOf = (f, o) => [bsKey(f.bs), JSON.stringify((o.layout && o.layout.parking) || {}), Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v)).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', f.zone ? [f.zone.state, f.zone.limit, Math.round(f.zone.avg || 0), Math.round(f.zone.maxRest || 0), f.zone.kmLeft ? f.zone.kmLeft.toFixed(1) : '', Math.round((f.zone.m || 0) / 10)].join('/') : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
@@ -666,6 +672,7 @@ function startHud(ctx) {
             add('PARKING', () => (park ? park.info() : 'link off') + (parkOn ? '   ·   view showing' : '   ·   view off (select reverse)'));
             add('PARKING UNIT', () => (park ? 'last reply: ' + park.lastWhy() : 'link off'));
             if (park) park.scanInfo().forEach((l, i) => add(i ? '' : 'PARKING SEARCH', l));
+            add('BLIND SPOT', () => (bs ? bs.info() : 'link off'));
             { const ks = Object.keys(listen); if (!ks.length) add('BLIND SPOT TEST', 'nothing yet from blind spot, lane change, side collision or the car ahead'); else ks.forEach((k, i) => add(i ? '' : 'LISTEN', k + '  x' + listen[k].n + '  ' + listen[k].full)); }
             add('OUTSIDE', isN(live.outside) ? live.outside.toFixed(1) + ' C (' + Math.round((Date.now() - live.outsideAt) / 1000) + ' s old)' : 'nothing received');
             add('WHEELS', slip ? slip.info() : 'wheel speeds: off');
@@ -718,7 +725,7 @@ mgu.run({
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
         /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
-        const PART_SETTING = Object.assign({ parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], rpmText: ['showRpmText'], torque: ['showTorque'], power: ['showPower'],
+        const PART_SETTING = Object.assign({ bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], rpmText: ['showRpmText'], torque: ['showTorque'], power: ['showPower'],
             gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
         const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
         const setPart = (id, on) => {
@@ -896,6 +903,7 @@ mgu.run({
             m.trip = Object.assign({}, SAMPLE_TRIP); Object.keys(f0.trip || {}).forEach((k) => { if (f0.trip[k] !== null && f0.trip[k] !== undefined) m.trip[k] = f0.trip[k]; });
             m.alerts = Math.floor(Date.now() / 4000) % 2 ? SAMPLE_ALERTS : []; m.zone = SAMPLE_ZONE;   // the sample alert comes and goes, so the ETA card under it shows too; the zone card has its own place
             if (!m.warmLate || !m.warmLate.length) { m.warm = 'WARMING'; m.warmLate = SAMPLE.warmLate; }   // 0.11.1: the warm-up list shows in the picture even when the car is warm
+            m.bs = { left: 1, right: 1, showL: true, showR: true };   // the blind spot arcs show in the preview, so they can be placed
             m.slip = null; m.misfire = null; m.sportMode = false; m.mode = null;      // the preview shows every part, whatever its modes (0.11.1: this line had slipped into a comment)
             return m;
         };
