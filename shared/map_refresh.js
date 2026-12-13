@@ -63,7 +63,7 @@ function post(server, query) {
 /** plain words for the usual network errors, so the Diagnostic page says what is wrong */
 function why(e) {
     const c = e && e.code, m = String(e && e.message || e);
-    if (c === 'ENOTFOUND' || c === 'EAI_AGAIN') return 'no internet (name not found) - hotspot on?';
+    if (c === 'ENOTFOUND' || c === 'EAI_AGAIN') return 'no internet (name not found) - hotspot on, Store Online?';
     if (c === 'ENETUNREACH' || c === 'EHOSTUNREACH') return 'no internet (network unreachable) - hotspot on?';
     if (c === 'ECONNREFUSED') return 'connection refused';
     if (c === 'EACCES' || c === 'EPERM') return 'blocked by the car (' + c + ')';
