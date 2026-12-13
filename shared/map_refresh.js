@@ -18,6 +18,8 @@ const http = require('http');
 const https = require('https');
 const zlib = require('zlib');
 const urlp = require('url');
+const dgram = require('dgram');
+const net = require('net');
 
 const LIGHTS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;node(area.a)[highway=traffic_signals];out skel;';
 const CAMS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;(node(area.a)[highway=speed_camera];node(area.a)["enforcement"];);out body;';
@@ -28,15 +30,81 @@ const WEEK = 7 * 864e5, RETRY = 6 * 3600e3, FIRST_WAIT = 120e3, CHECK_EVERY = 10
 const MAX_BYTES = 60 * 1024 * 1024, TIMEOUT = 330e3;
 const FILE = 'map_data.json';
 
+
+/* ---------- names through the Store's uplink (0.7.20 / 0.11.20) ----------
+ * The head unit's own resolver does not reach the internet: mgu-uplink writes each allowed app a lease,
+ * <data folder>/uplink.json {ip, dns[], dnsSource?}, present only while online, and allowed apps ask those DNS
+ * servers themselves (UDP 53, bound to dnsSource when the lease gives one), as the Store's updater does
+ * (native/mgu-uplink/README.md, native/mgu-updater/go/dns.go in robertnisipeanu/mgu-store). */
+function readLease(dataDir) {
+    const uid = process.getuid ? process.getuid() : -1;
+    const files = [path.join(dataDir || '.', 'uplink.json'), path.join(process.cwd(), 'uplink.json'), '/var/opt/public/oap/oap_' + uid + '/data/uplink.json', '/run/mgu-uplink/lease.json'];
+    for (let i = 0; i < files.length; i++) {
+        try { const l = JSON.parse(fs.readFileSync(files[i], 'utf8')); if (l && Array.isArray(l.dns)) { l.file = files[i]; return l; } } catch (e) { /* next */ }
+    }
+    return null;
+}
+
+function askDns(server, source, host, timeoutMs) {
+    return new Promise((resolve, reject) => {
+        const id = Math.floor(Math.random() * 65535);
+        const parts = host.split('.').filter(Boolean), q = [];
+        q.push(Buffer.from([id >> 8, id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]));       // recursion desired, one question
+        parts.forEach((p) => { q.push(Buffer.from([p.length])); q.push(Buffer.from(p, 'ascii')); });
+        q.push(Buffer.from([0, 0, 1, 0, 1]));                                          // end of name, type A, class IN
+        const msg = Buffer.concat(q), sock = dgram.createSocket('udp4');
+        let done = false;
+        const end = (e, v) => { if (done) return; done = true; clearTimeout(t); try { sock.close(); } catch (x) { /* closed */ } if (e) reject(e); else resolve(v); };
+        const t = setTimeout(() => end(new Error('DNS ' + server + ': no answer')), timeoutMs);
+        sock.on('error', (e) => end(e));
+        sock.on('message', (r) => {
+            try {
+                if (r.length < 12 || r.readUInt16BE(0) !== id) return;
+                const rcode = r[3] & 15, an = r.readUInt16BE(6);
+                if (rcode) return end(Object.assign(new Error('DNS ' + server + ': ' + (rcode === 3 ? 'no such name' : 'error ' + rcode)), { code: rcode === 3 ? 'ENOTFOUND' : 'EDNS' }));
+                const skip = (i) => { while (i < r.length) { const n = r[i]; if (n === 0) return i + 1; if ((n & 0xc0) === 0xc0) return i + 2; i += n + 1; } return i; };
+                let i = skip(12) + 4; const ips = [];
+                for (let k = 0; k < an && i < r.length; k++) {
+                    i = skip(i);
+                    const type = r.readUInt16BE(i), len = r.readUInt16BE(i + 8);
+                    if (type === 1 && len === 4) ips.push(r[i + 10] + '.' + r[i + 11] + '.' + r[i + 12] + '.' + r[i + 13]);
+                    i += 10 + len;
+                }
+                if (ips.length) end(null, ips); else end(Object.assign(new Error('DNS ' + server + ': no address for ' + host), { code: 'ENOTFOUND' }));
+            } catch (e) { end(e); }
+        });
+        const send = () => sock.send(msg, 0, msg.length, 53, server, (e) => { if (e) end(e); });
+        if (source) sock.bind(0, source, send); else send();
+    });
+}
+
+/** a lookup for http / https (net.connect's lookup option): the lease's DNS servers, else the unit's own resolver */
+function leaseLookup(lease) {
+    return (host, opts, cb) => {
+        if (typeof opts === 'function') { cb = opts; opts = {}; }
+        if (net.isIP(host)) return cb(null, host, net.isIP(host));
+        const servers = (lease && lease.dns || []).filter((x) => net.isIPv4(x));
+        if (!servers.length) return require('dns').lookup(host, { family: 4 }, cb);
+        let i = 0, last = null;
+        const next = () => {
+            if (i >= servers.length * 2) return cb(last || new Error('DNS: no answer'));
+            const s = servers[i % servers.length]; i++;
+            askDns(s, lease.dnsSource, host, 3000).then((ips) => cb(null, ips[0], 4), (e) => { last = e; next(); });
+        };
+        next();
+    };
+}
+
 /* ---------- download ---------- */
-function post(server, query) {
+function post(server, query, lease) {
     return new Promise((resolve, reject) => {
         const u = urlp.parse(server), body = 'data=' + encodeURIComponent(query);
         const lib = u.protocol === 'http:' ? http : https;
         let done = false;
         const fail = (e) => { if (!done) { done = true; reject(e); } };
         const req = lib.request({
-            hostname: u.hostname, port: u.port, path: u.path, method: 'POST',
+            hostname: u.hostname, port: u.port, path: u.path, method: 'POST', lookup: leaseLookup(lease), family: 4,
+            localAddress: lease && lease.ip && net.isIPv4(lease.ip) ? lease.ip : undefined,   // the uplink's address: its routing table
             headers: { 'User-Agent': UA, 'Accept': 'application/json', 'Accept-Encoding': 'gzip',
                 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
         }, (res) => {
@@ -64,7 +132,9 @@ function post(server, query) {
 function why(e) {
     const c = e && e.code, m = String(e && e.message || e);
     if (c === 'ENOTFOUND' || c === 'EAI_AGAIN') return 'no internet (name not found) - hotspot on, Store Online?';
-    if (c === 'ENETUNREACH' || c === 'EHOSTUNREACH') return 'no internet (network unreachable) - hotspot on?';
+    if (c === 'ENETUNREACH' || c === 'EHOSTUNREACH') return 'no internet (uplink down) - hotspot on, Store Online?';
+    if (c === 'EADDRNOTAVAIL') return 'the uplink address went away (hotspot changed?)';
+    if (c === 'NOLEASE') return m;
     if (c === 'ECONNREFUSED') return 'connection refused';
     if (c === 'EACCES' || c === 'EPERM') return 'blocked by the car (' + c + ')';
     if (c === 'ECONNRESET') return 'connection dropped';
@@ -152,11 +222,14 @@ function createMapRefresh(opts) {
 
     async function fetchOne(query, label) {
         let last = null;
+        const lease = readLease(opts.dataDir);
+        if (!lease) throw Object.assign(new Error('no internet from the Store (no uplink lease: hotspot on, Store Online? after an update, restart the head unit once)'), { code: 'NOLEASE' });
+        st.lease = lease;
         const servers = opts.servers || SERVERS;
         for (let i = 0; i < servers.length; i++) {
             const host = urlp.parse(servers[i]).host + (servers[i].indexOf('http:') === 0 ? ' (http)' : '');
             st.state = 'downloading ' + label + ' from ' + host;
-            try { const j = await post(servers[i], query); return j; } catch (e) {
+            try { const j = await post(servers[i], query, lease); return j; } catch (e) {
                 last = why(e);
                 log.warn('map refresh: ' + label + ' from ' + host + ' failed: ' + last);
                 // no internet at all: the other servers will not do better
@@ -223,7 +296,8 @@ function createMapRefresh(opts) {
         /** one line for the Diagnostic page */
         status: () => {
             const next = st.busy ? '' : ageMs() < WEEK ? '  ·  next: ' + new Date(oldest() + WEEK).toISOString().slice(0, 10) : '  ·  next: when the car stands still';
-            return (st.busy ? st.state + ' ...' : st.state === 'waiting' ? 'not tried yet' : st.state) + (st.lastErr && !st.busy ? ': ' + st.lastErr : '') + next;
+            const lz = readLease(opts.dataDir), up = lz ? '  ·  uplink ' + (lz.ip || '?') + ', DNS ' + (lz.dns || []).join(' ') + (lz.dnsSource ? ' from ' + lz.dnsSource : '') : '  ·  no uplink lease';
+            return (st.busy ? st.state + ' ...' : st.state === 'waiting' ? 'not tried yet' : st.state) + (st.lastErr && !st.busy ? ': ' + st.lastErr : '') + next + up;
         },
         line: () => {
             const l = st.info.lights || {}, c = st.info.cameras || {};
@@ -233,4 +307,4 @@ function createMapRefresh(opts) {
     };
 }
 
-module.exports = { createMapRefresh, buildLights, buildCameras, encode, why };
+module.exports = { createMapRefresh, buildLights, buildCameras, encode, why, askDns, leaseLookup, readLease };
