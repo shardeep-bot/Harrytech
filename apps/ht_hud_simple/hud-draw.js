@@ -9,7 +9,7 @@ const LOOKS = ['pro'];
 // the Configurator's tabs: the parts by function
 const GROUPS = [
     ['ENGINE', ['rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar']],
-    ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear', 'parking', 'bsLeft', 'bsRight']],
+    ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmTemps', 'rear', 'parking', 'bsLeft', 'bsRight', 'tca']],
     ['ENERGY', ['strip', 'battery', 'volts', 'outside']],
     ['NAVIGATION', ['nav', 'eta', 'alerts', 'avgZone']],
 ];

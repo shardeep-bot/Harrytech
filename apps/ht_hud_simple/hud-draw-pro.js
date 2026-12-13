@@ -7,7 +7,8 @@
  * meters (arc and bars). Nothing is filled behind it: black stays clear glass.
  */
 const { withAlpha } = require('./kit/canvas');
-const Bs = require('./blindspot');   // 0.7.15 / 0.11.15: the blind spot arcs
+const Bs = require('./blindspot');
+const Cam = require('./cameras');   // 0.7.16 / 0.11.16: the TCA element (speed cameras ahead)   // 0.7.15 / 0.11.15: the blind spot arcs
 
 const IW = 560, IH = 280;
 const OY = 6;                                   // the 0.9.16 picture sits this much lower (the very top rows of the glass can be cut off)
@@ -305,10 +306,10 @@ function affine(c, k, ox, oy, opts) {
 
 
 /* ---- the parts ---- */
-const PART_NAMES = { bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', strip: 'Top strip', warm: 'Warm-up', battery: 'Battery', volts: '12 V', source: 'Engine / electric (E E)', rev: 'Rev bar', rpmText: 'RPM text',
+const PART_NAMES = { tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', strip: 'Top strip', warm: 'Warm-up', battery: 'Battery', volts: '12 V', source: 'Engine / electric (E E)', rev: 'Rev bar', rpmText: 'RPM text',
     torque: 'Torque dial', power: 'Power dial', torqueText: 'Torque (text only)', powerText: 'Power (text only)', mBar: 'RPM + torque bars',
     gear: 'Gear', mstripes: 'M stripes', warmTemps: 'Warm-up temps', rear: 'Rear angle', eta: 'ETA card', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'outside', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'avgZone', 'nav', 'parking', 'bsLeft', 'bsRight'];
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'outside', 'source', 'rev', 'rpmText', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'gear', 'mstripes', 'warmTemps', 'rear', 'eta', 'alerts', 'avgZone', 'nav', 'parking', 'bsLeft', 'bsRight', 'tca'];
 const NAV_BOX = { x: 118, y: 84, w: 206, h: 148 };
 const dialMetrics = (o) => { const ds = Math.max(0.7, Math.min(1, (o && o.dialScale) || 0.9)); return { ds, dcy: 120 - 60 * (1 - ds) + OY }; };
 function baseBox(id, o) {
@@ -335,6 +336,7 @@ function baseBox(id, o) {
         case 'powerText': return c({ x: 495 - 45, y: dcy - 28, w: 90, h: 50 });
         case 'mBar': return c({ x: 96, y: 44, w: 250, h: 40 });
         case 'eta': return c({ x: 350, y: 204, w: 200, h: 54, ax: 550 });
+        case 'tca': return c(Object.assign({}, Cam.BOX.pro));   // 0.7.16 / 0.11.16: speed cameras ahead (GPS, OpenStreetMap)
         case 'bsLeft': return c(Object.assign({}, Bs.BOX.left));     // 0.7.15 / 0.11.15: the blind spot arcs at the picture's edges
         case 'bsRight': return c(Object.assign({}, Bs.BOX.right, { ax: Bs.BOX.right.x + Bs.BOX.right.w }));
         case 'alerts': return c({ x: 358, y: 16, w: 200, h: 34 });   // 0.7.14 / 0.11.14: the top status row (was bottom right, under BMW's own warnings)
@@ -427,6 +429,8 @@ function drawHud(cv, d, o) {
     const zoneOn = show.avgZone !== false && !!d.zone;
     P('avgZone', (cv) => { if (zoneOn) drawAvgZone(cv, d, 210, 226); });            // bottom left, so the ETA card stays
     P('alerts', (cv) => { if (show.alerts !== false) drawAlerts(cv, d); });
+    // 0.7.16 / 0.11.16: TCA, the next fixed speed camera ahead: its speed sign (or a camera mark) and the distance
+    P('tca', (cv) => { if (d.tca) Cam.drawTca(cv, d.tca, Cam.BOX.pro, AMBER, F24, TL); });
     // 0.7.15 / 0.11.15: a car in the blind spot (the mirror's lane change lamp): an arc at that side, steady or blinking like the lamp
     { const bs = d.bs, now = Date.now();
         P('bsLeft', (cv) => { if (bs && bs.showL && Bs.lit(bs.left, bs.lsince, now)) Bs.drawArc(cv, 'left', Bs.BOX.left, PLAIN); });

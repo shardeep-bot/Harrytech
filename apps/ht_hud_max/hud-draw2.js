@@ -14,7 +14,8 @@
  *   o = { redline, show: { strip, warm, battery, volts, source } }
  */
 const { withAlpha } = require('./kit/canvas');
-const Bs = require('./blindspot');   // 0.7.15 / 0.11.15: the blind spot arcs
+const Bs = require('./blindspot');
+const Cam = require('./cameras');   // 0.7.16 / 0.11.16: the TCA element (speed cameras ahead)   // 0.7.15 / 0.11.15: the blind spot arcs
 // glass rules (0.6.1): black is see-through, so an empty track is a thin outline, never a dim fill (a dim fill is haze over the road)
 const OUTW = 1.3;
 function outlineRect(cv, x, y, w, h, col, t) { t = t || OUTW; cv.fillRect(x, y, w, t, col); cv.fillRect(x, y + h - t, w, t, col); cv.fillRect(x, y, t, h, col); cv.fillRect(x + w - t, y, t, h, col); }
@@ -387,8 +388,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight'];
+const PART_NAMES = { tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca'];
 // Max 3: four more parts, all off until switched on (Settings or the Layout editor)
 const STATS = ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range', 'coolant', 'oil'];     // small value + label parts, in the right zone's slots
 const PART_ORDER_3 = PART_ORDER.concat(['torqueLine', 'powerLine', 'torqueText', 'powerText', 'rpmL', 'mBar'], STATS);
@@ -428,6 +429,7 @@ function baseBox(id, o) {
             const n = STATS.indexOf(id);
             return c({ x: 350 + (n % 2) * 104, y: 74 + Math.floor(n / 2) * 36, w: 100, h: 34, ax: 350 + (n % 2) * 104 });
         }
+        case 'tca': return c(Object.assign({}, Cam.BOX.max));   // 0.7.16 / 0.11.16: speed cameras ahead (GPS, OpenStreetMap)
         case 'bsLeft': return c(Object.assign({}, Bs.BOX.left));     // 0.7.15 / 0.11.15: the blind spot arcs at the picture's edges
         case 'bsRight': return c(Object.assign({}, Bs.BOX.right, { ax: Bs.BOX.right.x + Bs.BOX.right.w }));
         case 'alerts': return c({ x: 262, y: 30, w: 200, h: 34 });   // 0.7.14 / 0.11.14: the top status row (was bottom right, under BMW's own warnings)
@@ -545,6 +547,8 @@ function drawHud(cv, d, o) {
     const zoneOn = !(o.show && o.show.avgZone === false) && !!d.zone, zoneMoved = !!(o.layout && ((o.layout.avgZone && (o.layout.avgZone.dx || o.layout.avgZone.dy)) || (o.layout.alerts && (o.layout.alerts.dx || o.layout.alerts.dy))));
     P('avgZone', (cv) => { if (zoneOn) drawAvgZone(cv, d, 450, 252); });
     P('alerts', (cv) => drawAlerts(cv, d));
+    // 0.7.16 / 0.11.16: TCA, the next fixed speed camera ahead: its speed sign (or a camera mark) and the distance
+    P('tca', (cv) => { if (d.tca) Cam.drawTca(cv, d.tca, Cam.BOX.max, AMBER, F24, TL); });
     // 0.7.15 / 0.11.15: a car in the blind spot (the mirror's lane change lamp): an arc at that side, steady or blinking like the lamp
     { const bs = d.bs, now = Date.now();
         P('bsLeft', (cv) => { if (bs && bs.showL && Bs.lit(bs.left, bs.lsince, now)) Bs.drawArc(cv, 'left', Bs.BOX.left, PLAIN); });

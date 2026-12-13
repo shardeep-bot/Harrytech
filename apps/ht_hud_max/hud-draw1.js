@@ -14,7 +14,8 @@
  *   o = { redline, show: { strip, warm, battery, volts, source } }
  */
 const { withAlpha } = require('./kit/canvas');
-const Bs = require('./blindspot');   // 0.7.15 / 0.11.15: the blind spot arcs
+const Bs = require('./blindspot');
+const Cam = require('./cameras');   // 0.7.16 / 0.11.16: the TCA element (speed cameras ahead)   // 0.7.15 / 0.11.15: the blind spot arcs
 
 const IW = 560, IH = 280;                      // the visible HUD box (x 120..680, y 100..380 of the 800x480 scene), 2:1
 const SH = 18;                                 // the left block sits this far lower than in the old 560 x 196 picture; its bottom stays above BMW's speed (picture y 220..268, x < 232)
@@ -274,8 +275,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { bsLeft: 'Blind spot left', bsRight: 'Blind spot right', outside: 'Outside temp', parking: 'Parking view', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight'];
+const PART_NAMES = { tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', outside: 'Outside temp', parking: 'Parking view', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca'];
 const NAV_BOX = { x: 350, y: 62, w: 206, h: 148 };
 function dialMetrics(o) {
     const ds = Math.max(0.7, Math.min(1.1, (o && o.dialScale) || 1));
@@ -301,6 +302,7 @@ function baseBox(id, o) {
         case 'source': return c({ x: cx - 20, y: dcy + 28, w: 40, h: 16 });
         case 'warmTemps': return c({ x: 238, y: 244, w: 300, h: 24, ax: 238 });   // 0.7.2: along the bottom, inside the visible picture
         case 'rear': return c({ x: cx - 52, y: dcy + 62, w: 104, h: 18 });
+        case 'tca': return c(Object.assign({}, Cam.BOX.max));   // 0.7.16 / 0.11.16: speed cameras ahead (GPS, OpenStreetMap)
         case 'bsLeft': return c(Object.assign({}, Bs.BOX.left));     // 0.7.15 / 0.11.15: the blind spot arcs at the picture's edges
         case 'bsRight': return c(Object.assign({}, Bs.BOX.right, { ax: Bs.BOX.right.x + Bs.BOX.right.w }));
         case 'alerts': return c({ x: 290, y: 21, w: 200, h: 34 });   // 0.7.14 / 0.11.14: the top status row (was bottom right, under BMW's own warnings)
@@ -384,6 +386,8 @@ function drawHud(cv, d, o) {
     const zoneOn = !(o.show && o.show.avgZone === false) && !!d.zone, zoneMoved = !!(o.layout && ((o.layout.avgZone && (o.layout.avgZone.dx || o.layout.avgZone.dy)) || (o.layout.alerts && (o.layout.alerts.dx || o.layout.alerts.dy))));
     P('avgZone', (cv) => { if (zoneOn) drawAvgZone(cv, d, 450, 252); });
     P('alerts', (cv) => drawAlerts(cv, d));
+    // 0.7.16 / 0.11.16: TCA, the next fixed speed camera ahead: its speed sign (or a camera mark) and the distance
+    P('tca', (cv) => { if (d.tca) Cam.drawTca(cv, d.tca, Cam.BOX.max, AMBER, 20, { font: 'bold', literal: true }); });
     // 0.7.15 / 0.11.15: a car in the blind spot (the mirror's lane change lamp): an arc at that side, steady or blinking like the lamp
     { const bs = d.bs, now = Date.now();
         P('bsLeft', (cv) => { if (bs && bs.showL && Bs.lit(bs.left, bs.lsince, now)) Bs.drawArc(cv, 'left', Bs.BOX.left, PLAIN); });
