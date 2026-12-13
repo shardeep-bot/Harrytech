@@ -2,11 +2,12 @@
 # Belgium (shared/lights_data.js, shared/cameras_data.js, shared/data_info.js). When the data changed, HT HUD Max and
 # HT HUD Pro get a new patch version and are released, so the car gets the fresh data through the store's "Check now".
 # The release notes carry the refresh date and the counts (see release.yml). Data (c) OpenStreetMap contributors, ODbL.
+#
+# Since HUD Max 0.7.18 / Pro 0.11.18 the car fetches this data itself over the hotspot (shared/map_refresh.js), so this
+# job no longer runs on a schedule: it is kept to refresh the data built into the apps, by hand (Actions, Run workflow).
 name: Refresh map data
 
 on:
-  schedule:
-    - cron: '17 3 * * 1'        # Mondays 03:17 UTC
   workflow_dispatch:
 
 permissions:
@@ -32,10 +33,15 @@ jobs:
           fetch() {   # $1 query, $2 output file: the first server that answers with real data
             for s in $SERVERS; do
               for try in 1 2; do
-                if curl -sS -m 400 --data-urlencode "data=$1" -o "$2" "$s" && python3 -c "import json,sys; d=json.load(open('$2')); sys.exit(0 if len(d.get('elements',[]))>100 and not d.get('remark') else 1)"; then
+                # Overpass servers turn away requests that do not say who they are
+                code=$(curl -sS -m 400 -o "$2" -w '%{http_code}' \
+                  -A "Harrytech-map-refresh/1.0 (+https://github.com/shardeep-bot/Harrytech)" \
+                  -H "Accept: application/json" \
+                  --data-urlencode "data=$1" "$s" || echo 000)
+                if [ "$code" = 200 ] && python3 -c "import json,sys; d=json.load(open('$2')); sys.exit(0 if len(d.get('elements',[]))>100 and not d.get('remark') else 1)" 2>/dev/null; then
                   echo "$2 from $s"; return 0
                 fi
-                echo "$s failed (try $try)"; sleep 30
+                echo "$s failed (try $try): HTTP $code: $(head -c 300 "$2" 2>/dev/null | tr '\n' ' ')"; sleep 30
               done
             done
             return 1

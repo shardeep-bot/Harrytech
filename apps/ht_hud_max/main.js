@@ -26,6 +26,7 @@ const { createPosition } = require('./position');
 const { createTracker } = require('./avgzone');
 const { createLights } = require('./lights');
 const { createCameras } = require('./cameras');
+const { createMapRefresh } = require('./map_refresh');   // 0.7.18 / 0.11.18: the car fetches its own lights and cameras
 let CAMS = '';
 try { CAMS = require('./cameras_data'); } catch (e) { CAMS = ''; }
 let DATA_INFO = {};
@@ -184,9 +185,17 @@ function startHud(ctx) {
         const pos = createPosition(log);
         Object.assign(extra, pos.handlers);
         const zones = createTracker(AVG_ZONES);
-        const lights = createLights(LIGHTS);
-        const cams = createCameras(CAMS);
+        let lights = createLights(LIGHTS);
+        let cams = createCameras(CAMS);
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'torque', 'temps', 'condition'], extra);
+        // 0.7.18 / 0.11.18: over the hotspot (the Store's internet link) the app fetches OpenStreetMap's traffic lights and speed cameras itself,
+        // once a week while the car stands still, or from the Diagnostic page's button; the built-in data stays the fallback
+        let mapRefresh = null;
+        try {
+            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn: DATA_INFO,
+                canRun: () => { const sp = car.data().speed; return !car.data().demo && (!isFinite(sp) || sp < 3); },
+                apply: (lt, ct) => { lights = createLights(lt); cams = createCameras(ct); } });
+        } catch (e) { log.warn('map refresh off: ' + (e && e.message || e)); }
         car.setRedline(7000);
 
         const mode = () => (MODES.indexOf(settings.get('hud')) >= 0 ? settings.get('hud') : 'test');
@@ -703,7 +712,7 @@ function startHud(ctx) {
         };
         /** 0.7.9 / 0.11.9: everything for the Diagnostic page, as [heading, text] rows, then the last log lines */
         const diagLines = () => {
-            const rows = [], add = (h, t) => { try { rows.push([h, typeof t === 'function' ? String(t()) : String(t)]); } catch (e) { rows.push([h, 'error: ' + (e && e.message || e)]); } };
+            const rows = [], add = (h, t, col) => { try { rows.push([h, typeof t === 'function' ? String(t()) : String(t), typeof col === 'function' ? col() : col]); } catch (e) { rows.push([h, 'error: ' + (e && e.message || e)]); } };
             const fd = frameData(), d = car.data();
             add('HUD', status() + '   ·   look ' + (settings.get('look') || '-') + '   ·   ' + (d.demo ? 'demo data' : 'live car data'));
             add('GEAR / SPEED', 'stage ' + (d.stage || '-') + '  gear ' + (d.gear === undefined ? '-' : d.gear) + '  ' + (isN(d.speed) ? Math.round(d.speed) + ' km/h' : 'speed -') + '   ·   ' + rpmInfo());
@@ -720,7 +729,8 @@ function startHud(ctx) {
             add('ROUTE', routeLine());
             add('CAR TRIP', carEta ? carEta.info() : 'not started yet (30 s after start)');
             add('GPS', () => hudOut.gpsInfo());
-            add('MAP DATA', () => { const l = DATA_INFO.lights || {}, c = DATA_INFO.cameras || {}; return 'traffic lights ' + (l.count || 0) + ' (refreshed ' + (l.refreshed || '?') + ')  ·  speed cameras ' + (c.count || 0) + ' (refreshed ' + (c.refreshed || '?') + ')  ·  OpenStreetMap, refreshed every Monday'; });
+            add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
+            add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
             add('ALERTS', alertInfo());
             add('ALERT KINDS', () => (route.kinds && route.kinds.size ? Array.from(route.kinds).join(', ') : 'none yet'));
             const ts = route.seen;
@@ -728,7 +738,7 @@ function startHud(ctx) {
             return { rows, log: logBuf.slice() };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        const hudOut = { mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
+        const hudOut = { mapRefresh: () => mapRefresh, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
             evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' · speed cameras: ' + cams.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
         return hudOut;
 }
@@ -899,7 +909,12 @@ mgu.run({
         };
         let down = null;
         const touch = (phase, x, y) => {
-            if (E.diag) { down = null; return; }               // the Diagnostic page is only read
+            if (E.diag) {                                      // the Diagnostic page is only read, but for its REFRESH MAP DATA button
+                down = null;
+                const mr = hud.mapRefresh && hud.mapRefresh();
+                if (phase === 1 && mr && x >= REFRESH_BTN.x && x < REFRESH_BTN.x + REFRESH_BTN.w && y >= REFRESH_BTN.y && y < REFRESH_BTN.y + REFRESH_BTN.h) mr.now();
+                return;
+            }
             if (phase === 1) {
                 const b = btnAt(x, y);
                 down = { x, y, lx: x, ly: y, btn: b ? b.id : null, part: null, drag: false, moved: false, changed: false, timer: null };
@@ -971,11 +986,19 @@ mgu.run({
             pv.line(0, 0, IW, 0, 1, '#5A606A'); pv.line(IW, 0, IW, IH, 1, '#5A606A'); pv.line(IW, IH, 0, IH, 1, '#5A606A'); pv.line(0, IH, 0, 0, 1, '#5A606A');
         };
         /** 0.7.9 / 0.11.9: the Diagnostic page (button beside Settings): every reading as a heading and its text, then the newest log lines */
+        const REFRESH_BTN = { x: 1330, y: 44, w: 230, h: 38 };                 // 0.7.18 / 0.11.18, on the Diagnostic page
         const diagLabel = () => ui.text('BTN_DIAG', E.diag ? 'Configurator' : 'Diagnostic');
         ui.onClick('BTN_DIAG', () => { E.diag = !E.diag; diagLabel(); });
         const paintDiag = (c, t) => {
             c.text('DIAGNOSTIC', 40, 64, 22, t.text, { font: 'bold', literal: true });
             c.text('every reading the HUD uses, and the last log lines  ·  tap Configurator to go back', 210, 62, 13, t.dim, { literal: true });
+            {   // the REFRESH MAP DATA button: the car fetches the traffic lights and speed cameras now, over the hotspot
+                const mr = hud.mapRefresh && hud.mapRefresh(), b = REFRESH_BTN, busy = !!(mr && mr.busy());
+                const res = mr ? mr.result() : null, fresh = mr && Date.now() - mr.resultAt() < 15000;   // the outcome shows on the button for 15 s
+                const edge = busy ? '#FFD12E' : fresh && res === 'ok' ? '#3DFF93' : fresh && res === 'failed' ? '#FF5A4E' : '#FF9F1A';
+                c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, busy ? '#5A4A1A' : '#1E1E22');
+                c.text(busy ? 'REFRESHING ...' : fresh && res === 'ok' ? 'REFRESHED  \u2713' : fresh && res === 'failed' ? 'FAILED - SEE BELOW' : 'REFRESH MAP DATA', b.x + b.w / 2, b.y + 25, 15, mr ? edge : t.dim, { font: 'bold', align: 'center', literal: true });
+            }
             let D = { rows: [], log: [] };
             try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }
             const fit = (txt, w, size) => { let s0 = String(txt); while (s0.length > 8 && c.textWidth(s0, size, { literal: true }) > w) s0 = s0.slice(0, Math.floor(s0.length * 0.92)); return s0; };
@@ -983,7 +1006,7 @@ mgu.run({
             D.rows.forEach((r) => {
                 if (y > 392) return;
                 c.text(r[0], 40, y, 13, '#FF9F1A', { font: 'bold', literal: true });
-                c.text(fit(r[1], 1380, 13), 190, y, 13, '#E6E8EB', { literal: true });
+                c.text(fit(r[1], 1380, 13), 190, y, 13, r[2] || '#E6E8EB', { literal: true });
                 y += 17;
             });
             c.fillRect(40, y + 2, 1520, 1, '#2A2E35');

@@ -1,0 +1,236 @@
+'use strict';
+/**
+ * map_refresh.js - the car fetches its own traffic lights and speed cameras (HT HUD Max 0.7.18 / Pro 0.11.18).
+ *
+ * Over the head unit's internet link (the phone's hotspot, the same link the Store uses) the app asks OpenStreetMap's
+ * Overpass API for the traffic lights and the fixed speed cameras of the Netherlands and Belgium, turns them into the
+ * same points the makers in kit/tools build (signals of one junction joined within 40 m; camera points within 15 m
+ * joined, their speed kept), saves them in the app's data folder and hands them to the HUD. The data the app was built
+ * with stays as the fallback: nothing changes when a download fails or looks too small.
+ *
+ * When: once a week, while the car stands still (the download and its sums are kept away from driving), and at once
+ * from the Diagnostic page's REFRESH MAP DATA button. A failed try waits 6 hours before the next automatic one.
+ * Written for the head unit's Node 8: http / https and zlib only. Data (c) OpenStreetMap contributors, ODbL.
+ */
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const https = require('https');
+const zlib = require('zlib');
+const urlp = require('url');
+
+const LIGHTS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;node(area.a)[highway=traffic_signals];out skel;';
+const CAMS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;(node(area.a)[highway=speed_camera];node(area.a)["enforcement"];);out body;';
+const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter', 'http://overpass-api.de/api/interpreter'];   // last: plain http, in case the car's certificates are too old
+const UA = 'Harrytech-HUD/1.0 (BMW head unit; +https://github.com/shardeep-bot/Harrytech)';
+const WEEK = 7 * 864e5, RETRY = 6 * 3600e3, FIRST_WAIT = 120e3, CHECK_EVERY = 10 * 60e3;
+const MAX_BYTES = 60 * 1024 * 1024, TIMEOUT = 330e3;
+const FILE = 'map_data.json';
+
+/* ---------- download ---------- */
+function post(server, query) {
+    return new Promise((resolve, reject) => {
+        const u = urlp.parse(server), body = 'data=' + encodeURIComponent(query);
+        const lib = u.protocol === 'http:' ? http : https;
+        let done = false;
+        const fail = (e) => { if (!done) { done = true; reject(e); } };
+        const req = lib.request({
+            hostname: u.hostname, port: u.port, path: u.path, method: 'POST',
+            headers: { 'User-Agent': UA, 'Accept': 'application/json', 'Accept-Encoding': 'gzip',
+                'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
+        }, (res) => {
+            const parts = []; let n = 0;
+            res.on('data', (b) => { n += b.length; if (n > MAX_BYTES) { req.abort(); fail(new Error('answer too big')); } else parts.push(b); });
+            res.on('end', () => {
+                if (done) return;
+                let buf = Buffer.concat(parts);
+                try { if (/gzip/i.test(res.headers['content-encoding'] || '')) buf = zlib.gunzipSync(buf); } catch (e) { return fail(new Error('could not unpack: ' + e.message)); }
+                if (res.statusCode !== 200) return fail(new Error('HTTP ' + res.statusCode + ' ' + buf.slice(0, 120).toString().replace(/\s+/g, ' ')));
+                let j;
+                try { j = JSON.parse(buf.toString('utf8')); } catch (e) { return fail(new Error('not map data: ' + buf.slice(0, 80).toString().replace(/\s+/g, ' '))); }
+                if (j.remark) return fail(new Error('server: ' + String(j.remark).slice(0, 120)));
+                done = true; resolve(j);
+            });
+            res.on('error', fail);
+        });
+        req.setTimeout(TIMEOUT, () => { req.abort(); fail(new Error('no answer in ' + Math.round(TIMEOUT / 1000) + ' s')); });
+        req.on('error', (e) => fail(e));
+        req.end(body);
+    });
+}
+
+/** plain words for the usual network errors, so the Diagnostic page says what is wrong */
+function why(e) {
+    const c = e && e.code, m = String(e && e.message || e);
+    if (c === 'ENOTFOUND' || c === 'EAI_AGAIN') return 'no internet (name not found) - hotspot on?';
+    if (c === 'ENETUNREACH' || c === 'EHOSTUNREACH') return 'no internet (network unreachable) - hotspot on?';
+    if (c === 'ECONNREFUSED') return 'connection refused';
+    if (c === 'EACCES' || c === 'EPERM') return 'blocked by the car (' + c + ')';
+    if (c === 'ECONNRESET') return 'connection dropped';
+    if (/certificate|CERT|SSL|TLS/i.test(m + (c || ''))) return 'secure connection failed: ' + m.slice(0, 80);
+    return m.slice(0, 140);
+}
+
+/* ---------- the same points the makers build ---------- */
+function b36(n) { return n.toString(36); }
+
+function buildLights(j) {
+    const pts = [];
+    (j.elements || []).forEach((e) => { if (e.type === 'node' && isFinite(e.lat) && e.lat > 49 && e.lat < 54.5 && e.lon > 2 && e.lon < 7.5) pts.push([e.lat, e.lon]); });
+    const g = 0.0005, cell = new Map(), used = new Uint8Array(pts.length), out = [];
+    pts.forEach((p, i) => { const k = Math.floor(p[0] / g) + ':' + Math.floor(p[1] / g); let a = cell.get(k); if (!a) cell.set(k, a = []); a.push(i); });
+    for (let i = 0; i < pts.length; i++) {
+        if (used[i]) continue;
+        const la1 = pts[i][0], lo1 = pts[i][1], ky = 111320, kx = 111320 * Math.cos(la1 * Math.PI / 180);
+        const a0 = Math.floor(la1 / g), b0 = Math.floor(lo1 / g), grp = [];
+        for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) {
+            const l = cell.get((a0 + da) + ':' + (b0 + db));
+            if (l) l.forEach((k) => { if (!used[k] && Math.hypot((pts[k][0] - la1) * ky, (pts[k][1] - lo1) * kx) <= 40) grp.push(k); });
+        }
+        let sa = 0, so = 0;
+        grp.forEach((k) => { used[k] = 1; sa += pts[k][0]; so += pts[k][1]; });
+        out.push([Math.round(sa / grp.length * 1e5) / 1e5, Math.round(so / grp.length * 1e5) / 1e5]);
+    }
+    return { pts: out, from: pts.length };
+}
+
+function limitOf(t) {
+    const m = /^\s*(\d{2,3})\s*$/.exec(t.maxspeed || t['maxspeed:forward'] || t['maxspeed:backward'] || '');
+    return m ? parseInt(m[1], 10) : null;
+}
+
+function buildCameras(j) {
+    const pts = [];
+    (j.elements || []).forEach((e) => {
+        if (e.type !== 'node' || !isFinite(e.lat)) return;
+        const t = e.tags || {};
+        if (!(t.highway === 'speed_camera' || 'enforcement' in t)) return;
+        if (!(e.lat > 49 && e.lat < 54.5 && e.lon > 2 && e.lon < 7.5)) return;
+        pts.push([e.lat, e.lon, limitOf(t)]);
+    });
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const out = [];
+    pts.forEach((p) => {
+        const ky = 111320, kx = 111320 * Math.cos(p[0] * Math.PI / 180);
+        let near = null;
+        for (let i = Math.max(0, out.length - 50); i < out.length && !near; i++) if (Math.hypot((out[i][0] - p[0]) * ky, (out[i][1] - p[1]) * kx) <= 15) near = out[i];
+        if (near) { if (near[2] === null && p[2]) near[2] = p[2]; return; }
+        out.push([Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5, p[2]]);
+    });
+    return { pts: out, from: pts.length };
+}
+
+/** the makers' text form (base-36 deltas in 1e-5 degrees), so the file is small and lights.js / cameras.js read it as they read the built-in data */
+function encode(pts) {
+    let pa = 0, po = 0;
+    return pts.map((p) => { const a = Math.round(p[0] * 1e5), b = Math.round(p[1] * 1e5), s = b36(a - pa) + ',' + b36(b - po) + (p.length > 2 && p[2] ? ',' + b36(p[2]) : ''); pa = a; po = b; return s; }).join(';');
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+const dayMs = (d) => { const t = Date.parse(String(d || '') + 'T12:00:00Z'); return isFinite(t) ? t : 0; };
+
+/**
+ * opts: { dataDir, log, builtIn: data_info.js's object, canRun(): true while the car stands still,
+ *         apply(lightsText, camsText, info): hands new data to the HUD }
+ */
+function createMapRefresh(opts) {
+    const log = opts.log || console, file = path.join(opts.dataDir || '.', FILE);
+    const st = { info: JSON.parse(JSON.stringify(opts.builtIn || {})), source: 'built into the app', state: 'waiting', result: null, resultAt: 0, lastTry: 0, lastErr: '', busy: false, started: Date.now(), timer: null };
+
+    // data saved by an earlier refresh in the car, when it is newer than what the app was built with
+    try {
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const newer = (k) => saved.info && saved.info[k] && dayMs(saved.info[k].refreshed) >= dayMs((st.info[k] || {}).refreshed);
+        if (saved.lights && saved.cameras && newer('lights') && newer('cameras')) {
+            st.info = saved.info; st.source = 'refreshed in the car';
+            opts.apply(saved.lights, saved.cameras, saved.info);
+            log.info('map data: using the car\'s own copy of ' + saved.info.lights.refreshed);
+        }
+        if (saved.lastTry) st.lastTry = saved.lastTry;
+    } catch (e) { /* none saved yet */ }
+
+    async function fetchOne(query, label) {
+        let last = null;
+        const servers = opts.servers || SERVERS;
+        for (let i = 0; i < servers.length; i++) {
+            const host = urlp.parse(servers[i]).host + (servers[i].indexOf('http:') === 0 ? ' (http)' : '');
+            st.state = 'downloading ' + label + ' from ' + host;
+            try { const j = await post(servers[i], query); return j; } catch (e) {
+                last = why(e);
+                log.warn('map refresh: ' + label + ' from ' + host + ' failed: ' + last);
+                // no internet at all: the other servers will not do better
+                if (/no internet|blocked by the car/.test(last)) break;
+            }
+        }
+        throw new Error(last || 'no server answered');
+    }
+
+    async function run(byHand) {
+        if (st.busy) return;
+        st.busy = true; st.lastTry = Date.now(); st.resultAt = 0;
+        try {
+            const lj = await fetchOne(LIGHTS_Q, 'traffic lights');
+            st.state = 'working out the junctions';
+            const L = buildLights(lj);
+            const cj = await fetchOne(CAMS_Q, 'speed cameras');
+            const C = buildCameras(cj);
+            const old = st.info, small = (n, k) => n < 0.8 * ((old[k] || {}).count || 0);
+            if (L.pts.length < 1000 || small(L.pts.length, 'lights')) throw new Error('too few traffic lights (' + L.pts.length + '): kept the old data');
+            if (C.pts.length < 200 || small(C.pts.length, 'cameras')) throw new Error('too few speed cameras (' + C.pts.length + '): kept the old data');
+            const osm = (j) => String((j.osm3s || {}).timestamp_osm_base || '').slice(0, 10);
+            const info = {
+                lights: { count: L.pts.length, from: L.from, osm: osm(lj), refreshed: today(), where: 'car' },
+                cameras: { count: C.pts.length, from: C.from, osm: osm(cj), refreshed: today(), where: 'car' },
+            };
+            const lt = encode(L.pts), ct = encode(C.pts);
+            const tmp = file + '.tmp';
+            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, lastTry: st.lastTry }));
+            fs.renameSync(tmp, file);
+            opts.apply(lt, ct, info);
+            st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
+            st.result = 'ok'; st.resultAt = Date.now();
+            st.state = 'SUCCESS: refreshed ' + new Date().toTimeString().slice(0, 5) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras';
+            log.info('map refresh: ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras (map of ' + info.lights.osm + ')');
+        } catch (e) {
+            st.lastErr = why(e); st.state = 'FAILED ' + new Date().toTimeString().slice(0, 5); st.result = 'failed'; st.resultAt = Date.now();
+            log.warn('map refresh failed: ' + st.lastErr);
+            try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); s.lastTry = st.lastTry; fs.writeFileSync(file, JSON.stringify(s)); } catch (e2) { /* nothing saved yet */ }
+        } finally { st.busy = false; }
+    }
+
+    const oldest = () => Math.min(dayMs((st.info.lights || {}).refreshed), dayMs((st.info.cameras || {}).refreshed));
+    const ageMs = () => Date.now() - oldest();
+    function check() {
+        try {
+            if (st.busy || Date.now() - st.started < FIRST_WAIT) return;
+            if (ageMs() < WEEK) return;
+            if (st.lastTry && Date.now() - st.lastTry < RETRY) return;
+            if (opts.canRun && !opts.canRun()) return;
+            run(false);
+        } catch (e) { /* tried again later */ }
+    }
+    st.timer = setInterval(check, CHECK_EVERY);
+    setTimeout(check, FIRST_WAIT + 5000);
+
+    return {
+        now: () => { if (!st.busy) run(true); },
+        busy: () => st.busy,
+        /** 'busy', 'ok', 'failed' or null (not tried since the app started): the Diagnostic page colours by it */
+        result: () => (st.busy ? 'busy' : st.result),
+        resultAt: () => st.resultAt,
+        info: () => st.info,
+        /** one line for the Diagnostic page */
+        status: () => {
+            const next = st.busy ? '' : ageMs() < WEEK ? '  ·  next: ' + new Date(oldest() + WEEK).toISOString().slice(0, 10) : '  ·  next: when the car stands still';
+            return (st.busy ? st.state + ' ...' : st.state === 'waiting' ? 'not tried yet' : st.state) + (st.lastErr && !st.busy ? ': ' + st.lastErr : '') + next;
+        },
+        line: () => {
+            const l = st.info.lights || {}, c = st.info.cameras || {};
+            return 'traffic lights ' + (l.count || 0) + '  ·  speed cameras ' + (c.count || 0) + '  ·  refreshed ' + (l.refreshed || '?') + ' (map of ' + (l.osm || '?') + ')  ·  ' + st.source;
+        },
+        stop: () => clearInterval(st.timer),
+    };
+}
+
+module.exports = { createMapRefresh, buildLights, buildCameras, encode, why };
