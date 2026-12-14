@@ -217,14 +217,19 @@ mgu.run({
             return e.shown;
         };
         const BANDS = { rearPct: 3, frontNm: 20, rearNm: 20, frontKw: 4, rearKw: 4, steer: 3, rear: 0.2, pitch: 0.5, roll: 0.5, rollRate: 1, pitchRate: 1, yawRate: 1 };
-        const rh = { shown: null, cand: null, since: 0, at: 0 };
+        // 0.3.7: 0.3.6 waited for a new angle to stand still for half a second; while turning the angle changes all the time, so it never
+        // did and the number stayed at 0.00. Now the number follows once the reading has been away from it (0.05 degrees or more) for half
+        // a second, to the latest reading, and at once for a big change (half a degree); a short flicker that comes back is still ignored.
+        const rh = { shown: null, away: 0, at: 0 };
         const rearHold = (v, now) => {
-            if (!isNum(v)) { if (now - rh.at > 1500) { rh.shown = null; rh.cand = null; } return rh.shown; }
+            if (!isNum(v)) { if (now - rh.at > 1500) { rh.shown = null; rh.away = 0; } return rh.shown; }
             rh.at = now;
             if (rh.shown === null) { rh.shown = v; return v; }
-            if (Math.abs(v - rh.shown) < 0.05) { rh.cand = null; return rh.shown; }          // still the angle on screen
-            if (rh.cand === null || Math.abs(v - rh.cand) >= 0.05) { rh.cand = v; rh.since = now; return rh.shown; }   // a new angle starts
-            if (now - rh.since >= 500) { rh.shown = v; rh.cand = null; }                     // it held half a second: show it
+            const d = Math.abs(v - rh.shown);
+            if (d < 0.05) { rh.away = 0; return rh.shown; }                                // still the angle on screen
+            if (d >= 0.5) { rh.shown = v; rh.away = 0; return v; }                          // a big change shows at once
+            if (!rh.away) rh.away = now;
+            if (now - rh.away >= 500) { rh.shown = v; rh.away = now; }                       // away half a second: follow, every half second
             return rh.shown;
         };
         const steadyChassis = (c, now) => {
