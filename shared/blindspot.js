@@ -13,7 +13,8 @@
  * (200 ms on, 200 ms off) while it flashes. Two parts, 'bsLeft' and 'bsRight', each switched and moved on its own.
  */
 const BDC = 0x40, DID = 'D347';
-const POLL_MS = 180, STALE_MS = 3000, FLASH_MS = 400, HOLD_MS = 2000;   // 0.7.22 / 0.11.22: blink 0.4 s on, 0.4 s off (0.2 s was lost on the HUD)   // 0.7.21 / 0.11.21: read faster, own timer; a warning held 2 s
+const POLL_MS = 180, STALE_MS = 3000, FLASH_MS = 250, HOLD_MS = 2000;   // 0.7.23 / 0.11.23: blink 0.25 s on / 0.25 s off, nearer the mirror
+// (0.4 s, in 0.7.22, was much slower than the mirror on the car; the red arc now shows plainly, where the 0.2 s amber blink of 0.7.21 did not)   // 0.7.21 / 0.11.21: read faster, own timer; a warning held 2 s
 const { hhmmss } = require('./localtime');
 const AMBER = [255, 176, 0];
 const RED = [255, 40, 30];   // a blinking warning
