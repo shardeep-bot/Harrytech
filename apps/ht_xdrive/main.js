@@ -88,11 +88,13 @@ mgu.run({
         const crabSt = { since: 0 };
         const crabNow = (d, st, ra) => {
             const fresh = rear && rear.lastAt && Date.now() - rear.lastAt < 1000;
-            const same = typeof st === 'number' && typeof ra === 'number' && Math.abs(st) >= 10 && Math.abs(ra) >= 0.1 && (st > 0) === (ra > 0);
+            // 0.3.6: 2 degrees of steering wheel and 0.05 degrees at the rear are enough (a motorway lane change is a few degrees at the wheel;
+            // 10 degrees, as before, never happens there); the speed, the fresh reading and the whole second stay
+            const same = typeof st === 'number' && typeof ra === 'number' && Math.abs(st) >= 2 && Math.abs(ra) >= 0.05 && (st > 0) === (ra > 0);
             const ok = same && fresh && typeof d.speed === 'number' && d.speed >= 50;
             if (!ok) { crabSt.since = 0; return false; }
             if (!crabSt.since) crabSt.since = Date.now();
-            return Date.now() - crabSt.since >= 1000;
+            return Date.now() - crabSt.since >= 500;   // 0.3.6: half a second the same way (was a whole second), as the owner asked
         };
         function chassisView() {
             const d = car.data();
@@ -215,10 +217,24 @@ mgu.run({
             return e.shown;
         };
         const BANDS = { rearPct: 3, frontNm: 20, rearNm: 20, frontKw: 4, rearKw: 4, steer: 3, rear: 0.2, pitch: 0.5, roll: 0.5, rollRate: 1, pitchRate: 1, yawRate: 1 };
+        const rh = { shown: null, cand: null, since: 0, at: 0 };
+        const rearHold = (v, now) => {
+            if (!isNum(v)) { if (now - rh.at > 1500) { rh.shown = null; rh.cand = null; } return rh.shown; }
+            rh.at = now;
+            if (rh.shown === null) { rh.shown = v; return v; }
+            if (Math.abs(v - rh.shown) < 0.05) { rh.cand = null; return rh.shown; }          // still the angle on screen
+            if (rh.cand === null || Math.abs(v - rh.cand) >= 0.05) { rh.cand = v; rh.since = now; return rh.shown; }   // a new angle starts
+            if (now - rh.since >= 500) { rh.shown = v; rh.cand = null; }                     // it held half a second: show it
+            return rh.shown;
+        };
         const steadyChassis = (c, now) => {
             if (!c) return c;
             const o = Object.assign({}, c);
-            ['steer', 'rear', 'pitch', 'roll', 'rollRate', 'pitchRate', 'yawRate'].forEach((k) => { if (k in o) o[k] = steady('c_' + k, smooth('c_' + k, o[k], now, 0.25), now, BANDS[k]); });
+            ['steer', 'pitch', 'roll', 'rollRate', 'pitchRate', 'yawRate'].forEach((k) => { if (k in o) o[k] = steady('c_' + k, smooth('c_' + k, o[k], now, 0.25), now, BANDS[k]); });
+            // 0.3.6: the rear axle angle to two decimals (the unit reads to 0.003 degrees; the 0.2-degree band of 0.3.4 kept small
+            // angles at 0.0), and, as the owner asked, the number only moves to a new angle that has held (within 0.05 degrees) for half
+            // a second, so it does not jump up and down
+            if ('rear' in o) o.rear = rearHold(smooth('c_rear', o.rear, now, 0.6), now);
             return o;
         };
         function view(now) {

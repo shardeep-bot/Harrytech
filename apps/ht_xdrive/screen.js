@@ -235,14 +235,15 @@ function drawScreen(cv, t, o, W) {
     block(RX, 'STEERING WHEEL', (x, y) => steeringWheel(cv, t, x, y, 64, st),
         isNum(st) ? Math.abs(st).toFixed(0) : null, '° ' + (isNum(st) ? leftRight(st, 1) : ''), txt,
         isNum(st) ? 'front wheels about ' + Math.abs(st / 15).toFixed(1) + '°' : '', false, '', 64);
-    let rw = isNum(ra) ? (Math.abs(ra) < 0.1 ? 'straight' : '') : '', rwOn = false, crab = false;
-    if (isNum(ra) && isNum(st) && Math.abs(ra) >= 0.1 && Math.abs(st) > 3) {
+    let rw = isNum(ra) ? (Math.abs(ra) < 0.05 ? 'straight' : '') : '', rwOn = false, crab = false;   // 0.3.6: 0.05 degrees, 1.5 degrees (were 0.1, 3)
+    if (isNum(ra) && isNum(st) && Math.abs(ra) >= 0.05 && Math.abs(st) > 1.5) {
         const same = (ra > 0) === (st > 0);
         crab = same && (c.crab === undefined || c.crab);                    // the same way: CRAB MODE, when main.js says it is real (speed, angle, a second)
         rwOn = !same; rw = same ? '' : 'opposite to front · tighter turn';  // the same way but not (yet) CRAB MODE: no label
     }
     block(RX + 380, 'REAR AXLE STEERING', (x, y) => rearSteerIcon(cv, t, x, y, 150, ra, REAR),
-        isNum(ra) ? Math.abs(ra).toFixed(1) : null, '° ' + (isNum(ra) ? leftRight(ra, 0.05) : ''), REAR, rw, rwOn,
+        isNum(ra) ? Math.abs(ra).toFixed(2) : null,   // 0.3.6: two decimals (lane changes are tenths of a degree)
+        '° ' + (isNum(ra) ? leftRight(ra, 0.05) : ''), REAR, rw, rwOn,
         crab ? '' : isNum(ra) ? 'from the rear steering unit' : (c.rearNote || 'rear steering unit: no answer yet'), 44);
     if (crab) cv.text('CRAB MODE', RX + 380 + 104, Y0 + 132, 36, '#ff3b30', { font: 'bold', spacing: 2, literal: true });
     cv.fillRect(RX, Y0 + 168, HALF - 70, 1, withAlpha(t.tick, 0.5));
