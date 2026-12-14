@@ -13,9 +13,10 @@
  * (200 ms on, 200 ms off) while it flashes. Two parts, 'bsLeft' and 'bsRight', each switched and moved on its own.
  */
 const BDC = 0x40, DID = 'D347';
-const POLL_MS = 180, STALE_MS = 3000, FLASH_MS = 200, HOLD_MS = 2000;   // 0.7.21 / 0.11.21: read faster, own timer; a warning held 2 s
+const POLL_MS = 180, STALE_MS = 3000, FLASH_MS = 400, HOLD_MS = 2000;   // 0.7.22 / 0.11.22: blink 0.4 s on, 0.4 s off (0.2 s was lost on the HUD)   // 0.7.21 / 0.11.21: read faster, own timer; a warning held 2 s
 const { hhmmss } = require('./localtime');
 const AMBER = [255, 176, 0];
+const RED = [255, 40, 30];   // a blinking warning
 
 const decode = (v) => (v === 1 ? 1 : v >= 2 && v <= 4 ? 2 : 0);
 
@@ -80,7 +81,13 @@ function createBlindSpot(rd, log) {
         const raws = Object.keys(m.raws).map((x) => x + ' x' + m.raws[x]).join(', ');
         return k + ': ' + m.ev + ' warning' + (m.ev > 1 ? 's' : '') + ' (steady ' + m.steady + ', blinking ' + m.flash + ')  ·  last ' + hhmmss(m.lastAt) + '  ·  raw ' + raws + '  ·  sequence ' + m.seq.join(' > ');
     }
-    return { poll, state, info, memory };
+    /** the HUD tells how many blinking frames it drew (on and off), so the Diagnostic page shows whether the HUD showed it */
+    const hud = { on: 0, off: 0 };
+    function drew(blinkOn) { if (blinkOn) hud.on++; else hud.off++; }
+    /** a warning is on (or held): the mirrors get the diagnostic link first */
+    const active = () => { const s2 = state(); return !!(s2.left || s2.right); };
+    const hudLine = () => 'HUD drew blinking frames: ' + hud.on + ' on, ' + hud.off + ' off';
+    return { poll, state, info, memory, drew, active, hudLine };
 }
 
 /** whether a side's mark is lit now: steady is lit, flashing blinks 200 ms on / 200 ms off from its start */
@@ -94,15 +101,17 @@ function lit(stateV, since, now) {
  * Draw one arc in box b (picture pixels): side 'left' draws "(" at the box's left edge, 'right' draws ")" at its right
  * edge, the curve bulging outwards. A soft glow under a solid band, in amber (white in the plain look).
  */
-function drawArc(cv, side, b, plain) {
-    const R = 112, half = 36, cy = b.y + b.h / 2;
-    const col = plain ? [255, 255, 255] : AMBER;
+function drawArc(cv, side, b, plain, blinking) {
+    // 0.7.22 / 0.11.22: a blinking warning (you indicate towards a car in the blind spot) is a bright red, thicker arc,
+    // in every look, so it never looks like the steady amber one
+    const R = 112, half = blinking ? 40 : 36, cy = b.y + b.h / 2, w = blinking ? 4 : 0;
+    const col = blinking ? RED : plain ? [255, 255, 255] : AMBER;
     const left = side === 'left';
     const cx = left ? b.x + 6 + R : b.x + b.w - 6 - R;
     const a0 = left ? 270 - half : 90 - half, a1 = left ? 270 + half : 90 + half;
-    cv.arc(cx, cy, R - 12, R + 4, a0, a1, [col[0], col[1], col[2], 60], { round: true });
-    cv.arc(cx, cy, R - 8, R, a0, a1, [col[0], col[1], col[2], 110], { round: true });
-    cv.arc(cx, cy, R - 6, R - 2, a0 + 2, a1 - 2, [col[0], col[1], col[2], 255], { round: true });
+    cv.arc(cx, cy, R - 12 - w, R + 4 + w, a0, a1, [col[0], col[1], col[2], blinking ? 90 : 60], { round: true });
+    cv.arc(cx, cy, R - 8 - w, R + w, a0, a1, [col[0], col[1], col[2], blinking ? 150 : 110], { round: true });
+    cv.arc(cx, cy, R - 6 - w, R - 2 + w, a0 + 2, a1 - 2, [col[0], col[1], col[2], 255], { round: true });
 }
 
 /** the default places: the picture's left and right edges, centred on the dials' height */

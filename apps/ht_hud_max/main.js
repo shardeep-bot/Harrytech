@@ -237,7 +237,7 @@ function startHud(ctx) {
                 const now = Date.now();
                 if (busy || isDemo() || !clientVisible()) return;
                 const wantPark = !!park && parkWanted();         // parking first: the power figures don't matter while parking
-                const wantPw = !wantPark && settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : 500);
+                const wantPw = !wantPark && !(bs && bs.active()) && settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : 500);
                 const wantSoc = now - ask >= (miss >= 3 ? 60000 : 5000);
                 if (!wantPw && !wantSoc && !wantPark) return;
                 busy = true;
@@ -668,7 +668,11 @@ function startHud(ctx) {
                 cv.clear(TRANSPARENT);
                 Draw.drawHud(cv, f, o);
                 if (f.park) { const pa = parkAt(o); Park.clearUnder(cv, Draw.partBoxes(o).filter((b) => !o.show || o.show[b.id] !== false), pa); Park.drawParking(cv, f.park, pa); }
-                if (cr.pixels(layer, null, asBuffer(cv.d))) first = false;
+                if (cr.pixels(layer, null, asBuffer(cv.d))) {
+                    first = false;
+                    // 0.7.22 / 0.11.22: count the blinking frames really sent to the HUD (Diagnostic page)
+                    if (bs && f.bs && (f.bs.left === 2 || f.bs.right === 2)) bs.drew(/[LR]/.test(bsKey(f.bs)));
+                }
             } catch (e) { log.warn('hud: frame: ' + (e && e.stack || e)); }
         }
 
@@ -730,7 +734,7 @@ function startHud(ctx) {
             add('PARKING UNIT', () => (park ? 'last reply: ' + park.lastWhy() : 'link off'));
             if (park) park.scanInfo().forEach((l, i) => add(i ? '' : 'PARKING SEARCH', l));
             add('BLIND SPOT', () => (bs ? bs.info() : 'link off'));
-            if (bs) { add('BS THIS DRIVE', () => bs.memory('left'), () => (/warning/.test(bs.memory('left')) ? '#FFB000' : null)); add('', () => bs.memory('right'), () => (/warning/.test(bs.memory('right')) ? '#FFB000' : null)); }
+            if (bs) { add('BS THIS DRIVE', () => bs.memory('left'), () => (/warning/.test(bs.memory('left')) ? '#FFB000' : null)); add('', () => bs.memory('right'), () => (/warning/.test(bs.memory('right')) ? '#FFB000' : null)); add('', () => bs.hudLine() + '  ·  a blinking warning shows as a red arc, 0.4 s on / 0.4 s off; while a warning is on the mirrors are read first (the power reading pauses)'); }
             { const ks = Object.keys(listen); if (!ks.length) add('BLIND SPOT TEST', 'nothing yet from blind spot, lane change, side collision or the car ahead'); else add('LISTEN', ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].full.slice(0, 80)).join('   ·   ')); }
             add('OUTSIDE', isN(live.outside) ? live.outside.toFixed(1) + ' C (' + Math.round((Date.now() - live.outsideAt) / 1000) + ' s old)' : 'nothing received');
             add('WHEELS', slip ? slip.info() : 'wheel speeds: off');

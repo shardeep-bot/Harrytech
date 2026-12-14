@@ -390,8 +390,8 @@ function drawHud(cv, d, o) {
     P('tca', (cv) => { if (d.tca) Cam.drawTca(cv, d.tca, Cam.BOX.max, AMBER, 20, { font: 'bold', literal: true }); });
     // 0.7.15 / 0.11.15: a car in the blind spot (the mirror's lane change lamp): an arc at that side, steady or blinking like the lamp
     { const bs = d.bs, now = Date.now();
-        P('bsLeft', (cv) => { if (bs && bs.showL && Bs.lit(bs.left, bs.lsince, now)) Bs.drawArc(cv, 'left', Bs.BOX.left, PLAIN); });
-        P('bsRight', (cv) => { if (bs && bs.showR && Bs.lit(bs.right, bs.rsince, now)) Bs.drawArc(cv, 'right', Bs.BOX.right, PLAIN); }); }   // 0.7.14: in the top row now, so no longer hidden under the average-speed card
+        P('bsLeft', (cv) => { if (bs && bs.showL && Bs.lit(bs.left, bs.lsince, now)) Bs.drawArc(cv, 'left', Bs.BOX.left, PLAIN, bs.left === 2); });
+        P('bsRight', (cv) => { if (bs && bs.showR && Bs.lit(bs.right, bs.rsince, now)) Bs.drawArc(cv, 'right', Bs.BOX.right, PLAIN, bs.right === 2); }); }   // 0.7.14: in the top row now, so no longer hidden under the average-speed card
     // the revs as a line on top, then the gear and the two dials (torque, power) under it; the right side is kept for the rich navigation
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
