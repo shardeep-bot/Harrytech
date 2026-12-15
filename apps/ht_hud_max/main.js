@@ -213,7 +213,9 @@ function startHud(ctx) {
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
         let rear = null;
-        try { rear = new RearSteer(ctx, log, () => clientVisible() && !isDemo() && settings.get('showRearSteer') !== false).start(); } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
+        // 0.7.25: in P with the engine off the HUD asks the car nothing over the diagnostic link (12 V battery: let the modules sleep)
+        const parkedOff = () => { const d = car.data(); return d.stage === 'P' && !(isFinite(d.rpm) && d.rpm > 0); };
+        try { rear = new RearSteer(ctx, log, () => clientVisible() && !isDemo() && !parkedOff() && settings.get('showRearSteer') !== false).start(); } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
         try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
         try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
             const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -240,7 +242,7 @@ function startHud(ctx) {
             const pwEvery = () => { const sp = car.data().speed; return isFinite(sp) && sp > 20 && bs && (settings.get('showBsLeft') !== false || settings.get('showBsRight') !== false) ? 1500 : 500; };
             hvTimer = setInterval(async () => {
                 const now = Date.now();
-                if (busy || isDemo() || !clientVisible()) return;
+                if (busy || isDemo() || !clientVisible() || parkedOff()) return;   // 0.7.25: nothing in P with the engine off
                 const wantPark = !!park && parkWanted();         // parking first: the power figures don't matter while parking
                 const wantPw = !wantPark && !(bs && bs.active()) && settings.get('showElectric') !== false && now - pwAsk >= (pwMiss >= 10 ? 30000 : pwEvery());
                 const wantSoc = now - ask >= (miss >= 3 ? 60000 : 5000);
