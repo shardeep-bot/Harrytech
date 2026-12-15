@@ -19,10 +19,12 @@ const https = require('https');
 const zlib = require('zlib');
 const urlp = require('url');
 const { hhmm } = require('./localtime');
+const { buildZones } = require('./avgzones_build');
 const dgram = require('dgram');
 const net = require('net');
 
 const LIGHTS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;node(area.a)[highway=traffic_signals];out skel;';
+const ZONES_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;rel(area.a)[type=enforcement][enforcement=average_speed];out body geom;';   // 0.7.24 (HUD Max): the average-speed zones too
 const CAMS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;(node(area.a)[highway=speed_camera];node(area.a)["enforcement"];);out body;';
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter', 'http://overpass-api.de/api/interpreter'];   // last: plain http, in case the car's certificates are too old
@@ -215,7 +217,7 @@ function createMapRefresh(opts) {
         const newer = (k) => saved.info && saved.info[k] && dayMs(saved.info[k].refreshed) >= dayMs((st.info[k] || {}).refreshed);
         if (saved.lights && saved.cameras && newer('lights') && newer('cameras')) {
             st.info = saved.info; st.source = 'refreshed in the car';
-            opts.apply(saved.lights, saved.cameras, saved.info);
+            opts.apply(saved.lights, saved.cameras, saved.info, opts.zones && Array.isArray(saved.zones) ? saved.zones : null);
             log.info('map data: using the car\'s own copy of ' + saved.info.lights.refreshed);
         }
         if (saved.lastTry) st.lastTry = saved.lastTry;
@@ -249,22 +251,30 @@ function createMapRefresh(opts) {
             const L = buildLights(lj);
             const cj = await fetchOne(CAMS_Q, 'speed cameras');
             const C = buildCameras(cj);
+            let Z = null, zj = null;
+            if (opts.zones) {                                             // HUD Max 0.7.24: the average-speed zones, built as kit/tools/make_avg_zones.py does
+                zj = await fetchOne(ZONES_Q, 'average-speed zones');
+                st.state = 'working out the zones';
+                Z = buildZones(zj);
+            }
             const old = st.info, small = (n, k) => n < 0.8 * ((old[k] || {}).count || 0);
             if (L.pts.length < 1000 || small(L.pts.length, 'lights')) throw new Error('too few traffic lights (' + L.pts.length + '): kept the old data');
             if (C.pts.length < 200 || small(C.pts.length, 'cameras')) throw new Error('too few speed cameras (' + C.pts.length + '): kept the old data');
+            if (Z && (Z.length < 100 || small(Z.length, 'zones'))) throw new Error('too few average-speed zones (' + Z.length + '): kept the old data');
             const osm = (j) => String((j.osm3s || {}).timestamp_osm_base || '').slice(0, 10);
             const info = {
                 lights: { count: L.pts.length, from: L.from, osm: osm(lj), refreshed: today(), where: 'car' },
                 cameras: { count: C.pts.length, from: C.from, osm: osm(cj), refreshed: today(), where: 'car' },
             };
+            if (Z) info.zones = { count: Z.length, osm: osm(zj), refreshed: today(), where: 'car' };
             const lt = encode(L.pts), ct = encode(C.pts);
             const tmp = file + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, lastTry: st.lastTry }));
+            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || undefined, lastTry: st.lastTry }));
             fs.renameSync(tmp, file);
-            opts.apply(lt, ct, info);
+            opts.apply(lt, ct, info, Z);
             st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
             st.result = 'ok'; st.resultAt = Date.now();
-            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras';
+            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (Z ? ', ' + Z.length + ' average-speed zones' : '');
             log.info('map refresh: ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras (map of ' + info.lights.osm + ')');
         } catch (e) {
             st.lastErr = why(e); st.state = 'FAILED ' + hhmm(Date.now()); st.result = 'failed'; st.resultAt = Date.now();
@@ -302,7 +312,8 @@ function createMapRefresh(opts) {
         },
         line: () => {
             const l = st.info.lights || {}, c = st.info.cameras || {};
-            return 'traffic lights ' + (l.count || 0) + '  ·  speed cameras ' + (c.count || 0) + '  ·  refreshed ' + (l.refreshed || '?') + ' (map of ' + (l.osm || '?') + ')  ·  ' + st.source;
+            const zz = opts.zones ? '  ·  average-speed zones ' + ((st.info.zones || {}).count || 0) : '';
+            return 'traffic lights ' + (l.count || 0) + '  ·  speed cameras ' + (c.count || 0) + zz + '  ·  refreshed ' + (l.refreshed || '?') + ' (map of ' + (l.osm || '?') + ')  ·  ' + st.source;
         },
         stop: () => clearInterval(st.timer),
     };

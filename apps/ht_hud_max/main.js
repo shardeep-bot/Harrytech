@@ -185,17 +185,19 @@ function startHud(ctx) {
         // the car's GPS position, for the average-speed zones (0.7.0 / 0.11.0)
         const pos = createPosition(log);
         Object.assign(extra, pos.handlers);
-        const zones = createTracker(AVG_ZONES);
+        let zones = createTracker(AVG_ZONES);   // 0.7.24: replaced by the zones the car refreshes itself
         let lights = createLights(LIGHTS);
         let cams = createCameras(CAMS);
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'torque', 'temps', 'condition'], extra);
         // 0.7.18 / 0.11.18: over the hotspot (the Store's internet link) the app fetches OpenStreetMap's traffic lights and speed cameras itself,
         // once a week while the car stands still, or from the Diagnostic page's button; the built-in data stays the fallback
-        let mapRefresh = null;
+        let mapRefresh = null, zoneCount = AVG_ZONES.length;
         try {
-            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn: DATA_INFO,
+            // 0.7.24: the average-speed zones are refreshed too (weekly, and with REFRESH MAP DATA)
+            const builtIn = Object.assign({}, DATA_INFO, { zones: { count: AVG_ZONES.length, refreshed: (DATA_INFO.lights || {}).refreshed } });
+            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true,
                 canRun: () => { const sp = car.data().speed; return !car.data().demo && (!isFinite(sp) || sp < 3); },
-                apply: (lt, ct) => { lights = createLights(lt); cams = createCameras(ct); } });
+                apply: (lt, ct, info, zs) => { lights = createLights(lt); cams = createCameras(ct); if (Array.isArray(zs) && zs.length) { zones = createTracker(zs); zoneCount = zs.length; } } });
         } catch (e) { log.warn('map refresh off: ' + (e && e.message || e)); }
         car.setRedline(7000);
 
