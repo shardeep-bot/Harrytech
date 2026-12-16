@@ -27,7 +27,7 @@ function createCamLights(log, codes) {
     const green = () => num(codes && codes.green && codes.green()) || 2;
 
     function colourOf(c) {
-        if (c === null || c === 15) return null;
+        if (c === null || c === 15 || c === 0) return null;   // 0.7.31: 0 is 'nothing recognised' too (the car sent it 54x with no light)
         return c === red() ? 'red' : c === green() ? 'green' : 'amber';
     }
 

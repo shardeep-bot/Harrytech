@@ -105,7 +105,14 @@ function startHud(ctx) {
         const camL = createCamLights(log, { red: () => settings.get('camRedCode'), green: () => settings.get('camGreenCode') });
         let gong = null;
         try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
-        let tcaWas = false, goWas = false, litNearAt = 0;
+        let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet';
+        try {   // 0.7.31: once, red 1 / green 3 (the first guess, kept by updates) becomes red 3 / green 2, as the X5 showed; a marker file keeps it to once
+            const fs = require('fs'), mk = require('path').join((ctx && ctx.dataDir) || '.', 'cam_codes_moved');
+            if (!fs.existsSync(mk)) {
+                if (String(settings.get('camRedCode')) === '1' && String(settings.get('camGreenCode')) === '3') { settings.set('camRedCode', '3'); settings.set('camGreenCode', '2'); log.info('front camera codes moved to red 3, green 2'); }
+                fs.writeFileSync(mk, new Date().toISOString());
+            }
+        } catch (e) { /* the settings stay as they are */ }
         const LIGHT_COLOUR_M = 150;   // 0.7.30: the front camera's colour shows for a map light this near
         const extra = {
             'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => camL.onRaw(v) },
@@ -443,8 +450,11 @@ function startHud(ctx) {
                     const ok = (r) => r && isFinite(r.covered) && isFinite(r.left) && isFinite(r.at);
                     let r = null;
                     try { r = JSON.parse(require('fs').readFileSync(ROUTE_FILE, 'utf8')); } catch (e) { r = null; }
+                    const fromFile = ok(r);
                     if (!ok(r)) { try { r = JSON.parse(settings.get('routeState') || '{}'); } catch (e) { r = null; } }
                     if (ok(r)) Object.assign(route, r);
+                    route.src = ok(r) ? (fromFile ? 'file' : 'setting') : 'nothing kept';
+                    route.bootAt = now; route.why = 'not reset since the app started';
                 }
                 const dt = route.tick ? Math.min(2, (now - route.tick) / 1000) : 0;
                 route.tick = now;
@@ -462,7 +472,19 @@ function startHud(ctx) {
                     // is another destination: the car names no destination, so a switch to a nearer or equally far one is seen this way
                     const jump = Math.abs(kmNow - route.left) > (near ? Math.max(0.6, route.left * 0.2) : Math.max(2, route.left * 0.2));
                     const newDest = isFinite(route.left) && (gap ? !same : jump) || (route.arrived && kmNow >= 0.3);
-                    if (stale || newDest) { route.covered = 0; route.started = now; route.arrived = false; }
+                    // 0.7.31: just after the app starts (an update, a restart) the km left can come first from another source (the guidance
+                    // list) before the car's own trip figures (30 s later): for 45 s a mismatch only holds the bar where it was kept
+                    if (newDest && !stale && gap && route.bootAt && now - route.bootAt < 45000 && route.covered > 0) {
+                        const tot = route.covered + route.left;
+                        if (tot > 0.2) out.eta.done = Math.max(0, Math.min(1, route.covered / tot));
+                        route.held = (route.held || 0) + 1;
+                        route.tick = now;
+                    } else {
+                    if (stale || newDest) {
+                        route.why = (stale ? 'over 3 hours or nothing kept' : route.arrived && kmNow >= 0.3 ? 'arrived, a new route' : 'km left ' + route.left + ' -> ' + kmNow + (gap ? ' after a pause' : ' while guided'))
+                            + ' at ' + Clock.hhmm(now) + ', ' + (Math.round(route.covered * 10) / 10) + ' km had been driven';
+                        route.covered = 0; route.started = now; route.arrived = false;
+                    }
                     if (kmNow < 0.3) route.arrived = true;
                     if (isN(d.speed) && d.speed > 1 && dt > 0) route.covered += d.speed * dt / 3600;
                     route.left = kmNow; route.at = now;
@@ -473,6 +495,7 @@ function startHud(ctx) {
                         const keep = JSON.stringify({ covered: Math.round(route.covered * 100) / 100, left: route.left, at: route.at, started: route.started || now, arrived: !!route.arrived });
                         try { const fs = require('fs'); fs.writeFileSync(ROUTE_FILE + '.tmp', keep); fs.renameSync(ROUTE_FILE + '.tmp', ROUTE_FILE); } catch (e) { /* the setting below still has it */ }
                         settings.set('routeState', keep);
+                    }
                     }
                 } else if (!route.arrived && isN(d.speed) && d.speed > 1 && dt > 0 && route.at && now - route.at < 3 * 3600000) {
                     route.covered += d.speed * dt / 3600;                 // driving on through a gap in the guidance still counts
@@ -519,7 +542,12 @@ function startHud(ctx) {
                 if (goNow && !goWas && gong && settings.get('chimeGo') !== false) gong.play('GO');
                 goWas = !!goNow;
                 out.tca = settings.get('showTca') !== false && !d.demo ? cams.update(pos.fix(), Date.now()) : null;   // 0.7.16 / 0.11.16: the TCA element
-                if (out.tca && !tcaWas && gong && settings.get('chimeTca') !== false) gong.play('speed camera');
+                if (out.tca && !tcaWas) {                                   // 0.7.31: counted and logged, so the Diagnostic page shows whether the gong was asked
+                    tcaN++; tcaLast = Clock.hhmm(Date.now()) + ' ' + out.tca.m + ' m' + (out.tca.limit ? ' (' + out.tca.limit + ')' : '');
+                    const want = settings.get('chimeTca');
+                    log.info('speed camera ahead ' + tcaLast + ', gong setting ' + want + (gong ? '' : ', no gong player'));
+                    if (gong && want !== false && want !== 'false') gong.play('speed camera');
+                }
                 tcaWas = !!out.tca;
             } catch (e) { out.alerts = []; }
             // an average-speed zone ahead or under the car (the GPS position against OpenStreetMap's zones)
@@ -790,7 +818,9 @@ function startHud(ctx) {
             add('GPS', () => hudOut.gpsInfo());
             add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
             add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
-            add('LIGHT CAMERA', () => camL.info() + '   ·   ' + (gong ? gong.info() : 'gong off'));   // 0.7.26
+            add('ROUTE', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + route.left + ' km'
+                + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
+            add('LIGHT CAMERA', () => camL.info() + '   ·   ' + (gong ? gong.info() : 'gong off') + '   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);   // 0.7.26
             add('ALERTS', alertInfo());
             add('ALERT KINDS', () => (route.kinds && route.kinds.size ? Array.from(route.kinds).join(', ') : 'none yet'));
             const ts = route.seen;
@@ -798,7 +828,7 @@ function startHud(ctx) {
             return { rows, log: logBuf.slice() };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        const hudOut = { mapRefresh: () => mapRefresh, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
+        const hudOut = { mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
             evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' · speed cameras: ' + cams.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
         return hudOut;
 }
@@ -973,6 +1003,8 @@ mgu.run({
                 down = null;
                 const mr = hud.mapRefresh && hud.mapRefresh();
                 if (phase === 1 && mr && x >= REFRESH_BTN.x && x < REFRESH_BTN.x + REFRESH_BTN.w && y >= REFRESH_BTN.y && y < REFRESH_BTN.y + REFRESH_BTN.h) mr.now();
+                const g = hud.gong && hud.gong(), G = GONG_BTN;
+                if (phase === 1 && g && x >= G.x && x < G.x + G.w && y >= G.y && y < G.y + G.h) { gongTapAt = Date.now(); g.play('TEST GONG button'); }
                 return;
             }
             if (phase === 1) {
@@ -1046,7 +1078,9 @@ mgu.run({
             pv.line(0, 0, IW, 0, 1, '#5A606A'); pv.line(IW, 0, IW, IH, 1, '#5A606A'); pv.line(IW, IH, 0, IH, 1, '#5A606A'); pv.line(0, IH, 0, 0, 1, '#5A606A');
         };
         /** 0.7.9 / 0.11.9: the Diagnostic page (button beside Settings): every reading as a heading and its text, then the newest log lines */
-        const REFRESH_BTN = { x: 1330, y: 44, w: 230, h: 38 };                 // 0.7.18 / 0.11.18, on the Diagnostic page
+        const REFRESH_BTN = { x: 1330, y: 44, w: 230, h: 38 };
+        const GONG_BTN = { x: 1150, y: 44, w: 160, h: 38 };                    // 0.7.31: TEST GONG, beside it
+        let gongTapAt = 0;                 // 0.7.18 / 0.11.18, on the Diagnostic page
         const diagLabel = () => ui.text('BTN_DIAG', E.diag ? 'Configurator' : 'Diagnostic');
         ui.onClick('BTN_DIAG', () => { E.diag = !E.diag; diagLabel(); });
         const paintDiag = (c, t) => {
@@ -1058,6 +1092,12 @@ mgu.run({
                 const edge = busy ? '#FFD12E' : fresh && res === 'ok' ? '#3DFF93' : fresh && res === 'failed' ? '#FF5A4E' : '#FF9F1A';
                 c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, busy ? '#5A4A1A' : '#1E1E22');
                 c.text(busy ? 'REFRESHING ...' : fresh && res === 'ok' ? 'REFRESHED  \u2713' : fresh && res === 'failed' ? 'FAILED - SEE BELOW' : 'REFRESH MAP DATA', b.x + b.w / 2, b.y + 25, 15, mr ? edge : t.dim, { font: 'bold', align: 'center', literal: true });
+            }
+            {   // 0.7.31: TEST GONG plays one BMW gong now; the LIGHT CAMERA line says whether the player took it
+                const g = hud.gong && hud.gong(), b = GONG_BTN, hot = Date.now() - gongTapAt < 2000;
+                const edge = g ? (hot ? '#3DFF93' : '#5AC8FA') : t.dim;
+                c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, hot ? '#1A3A2A' : '#1E1E22');
+                c.text(hot ? 'GONG SENT' : 'TEST GONG', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
             }
             let D = { rows: [], log: [] };
             try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }
