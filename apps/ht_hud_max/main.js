@@ -230,14 +230,16 @@ function startHud(ctx) {
         /* ---------- readings from the control units (read-only) ---------- */
         const isDemo = () => !!car.data().demo;
         let battery12 = null, gearbox = null, hvSoc = null, hvAt = 0, hvTimer = null, evp = null, park = null, bs = null;
-        try { battery12 = new Battery12(ctx, log, clientVisible).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
+        const parkedOff = () => { const d = car.data(); return d.stage === 'P' && !(isFinite(d.rpm) && d.rpm > 0); };
+        // 0.7.33: like the rest since 0.7.25, the 12 V (engine unit, every 10 s) and the gearbox oil (gearbox unit, every 5 s) are no longer
+        // asked in P with the engine off, so a parked car's units are not kept awake by the HUD (they were the two left out)
+        try { battery12 = new Battery12(ctx, log, () => clientVisible() && !parkedOff()).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
         let rear = null;
         // 0.7.25: in P with the engine off the HUD asks the car nothing over the diagnostic link (12 V battery: let the modules sleep)
-        const parkedOff = () => { const d = car.data(); return d.stage === 'P' && !(isFinite(d.rpm) && d.rpm > 0); };
         try { rear = new RearSteer(ctx, log, () => clientVisible() && !isDemo() && !parkedOff() && settings.get('showRearSteer') !== false).start(); } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
-        try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
+        try { gearbox = new Gearbox(ctx, log, () => clientVisible() && !isDemo() && !parkedOff()).start(); } catch (e) { log.info('gearbox oil off: ' + (e && e.message || e)); }
         try {                                            // the hybrid battery's charge from the battery unit (SME 0x07, DDBC), as HT HUD Widgets does
             const { ReadOnlyDiag } = require('./kit/readonly-diag');
             const { DidReader } = require('./kit/dids');

@@ -74,10 +74,13 @@ mgu.run({
             LaneSlope: (v) => { chLog('gradient', v); ch.gradA = v ? v.actualValueLongitudinalGradientRoadway : null; ch.gradX = v ? v.actualValueTransverseGradientRoadway : null; ch.at.grad = Date.now(); },
         };
         const car = new Car(ctx, ['speed', 'rpm', 'gear', 'torque', 'accel'], extra);
+        // 0.3.8: in P with the engine off the app asks the car nothing over the diagnostic link (as HUD Max since 0.7.25 / 0.7.33),
+        // so a parked car's units are not kept awake while this screen stays open
+        const parkedOff = () => { const d = car.data(); return d.stage === 'P' && !(isFinite(d.rpm) && d.rpm > 0); };
         let rear = null;
         try {
             const { RearSteer } = require('./rear_steer');
-            rear = new RearSteer(ctx, log, () => Date.now() - lastFrame < 1500).start();
+            rear = new RearSteer(ctx, log, () => Date.now() - lastFrame < 1500 && !parkedOff()).start();
         } catch (e) { log.info('rear steering off: ' + (e && e.message || e)); }
         const fresh = (k, ms) => ch.at[k] && Date.now() - ch.at[k] < (ms || 2000);
         // tilt from the acceleration sensors: standing or slow, they feel mostly gravity (g = sin(angle)); moving faster they feel the driving too
@@ -130,7 +133,7 @@ mgu.run({
         const lmvTimer = setInterval(() => {
             try {
                 const d = car.data(), now = Date.now();
-                if (!rd || lmvBusy || d.demo || !cfg.front.length || now - lastFrame > 1500) return;
+                if (!rd || lmvBusy || d.demo || !cfg.front.length || now - lastFrame > 1500 || parkedOff()) return;   // 0.3.8: not in P with the engine off
                 if (!(d.rpm > 400 || d.speed > 1) && now - lmvTry < 3000) return;   // standing: asked every 3 s (the state word still answers)
                 if (lmvFails >= 5 && now - lmvTry < 15000) return;            // no answer five times: asked every 15 s
                 lmvBusy = true; lmvTry = now;
