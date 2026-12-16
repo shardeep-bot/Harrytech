@@ -6,7 +6,7 @@
  * TrafficLightRecognitionFrontCameraLegacy.RecognitionTrafficLightCamera: { trafficLightID, trafficLightColor,
  * trafficLightStatus, trafficLightArrow, trafficLightIndicateDirection, qualityRecognitionTrafficLight }, before BMW's
  * regional gate that keeps its own traffic-light display off in many countries (as alexp50's Green Light Alert reads it).
- * BMW never published the colour numbers: red 1 and green 3 are expected (settings camRedCode / camGreenCode), 15 is
+ * BMW never published the colour numbers: red 3 and green 2 on Hardeep's X5 (16 Dec 2026 test; Green Light Alert assumed red 1, green 3) (settings camRedCode / camGreenCode), 15 is
  * "none"; any other code is shown as amber. Every code seen is counted for the Diagnostic page, so the car shows its own.
  *
  * GO: a red light seen while the car stands (below 3 km/h) arms it; the same light (or, within 20 s, any light) turning
@@ -23,8 +23,8 @@ const num = (v) => {
 
 function createCamLights(log, codes) {
     const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null };
-    const red = () => num(codes && codes.red && codes.red()) || 1;
-    const green = () => num(codes && codes.green && codes.green()) || 3;
+    const red = () => num(codes && codes.red && codes.red()) || 3;
+    const green = () => num(codes && codes.green && codes.green()) || 2;
 
     function colourOf(c) {
         if (c === null || c === 15) return null;
