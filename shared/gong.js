@@ -29,7 +29,14 @@ function createGong(signals, log) {
         try {
             if (!st.p || !st.ok) { st.why = 'gong player not available'; return false; }
             st.handle = (st.handle + 1) & 255;
-            await signals.call(st.p, 'requestGong', { location: 0, identifier: 208, handle: st.handle, duration: 0, type: 16, distance: 0, angle: 0 }, 2500);
+            // 0.7.32: the car refused numbers ("duration: Not a string"): its enums go by name, duration SINGLE (0), type SAMPLE_GONG (16),
+            // as alexp50's later keeper sends them; the numbers stay as a fallback for a head unit that wants them
+            const base = { location: 0, identifier: 208, handle: st.handle, distance: 0, angle: 0 };
+            try { await signals.call(st.p, 'requestGong', Object.assign({ duration: 'SINGLE', type: 'SAMPLE_GONG' }, base), 2500); }
+            catch (e1) {
+                if (!/string|enum|type/i.test(String(e1 && e1.message || e1))) throw e1;
+                await signals.call(st.p, 'requestGong', Object.assign({ duration: 0, type: 16 }, base), 2500);
+            }
             st.n++; st.why = 'played for ' + (reason || '?');
             return true;
         } catch (e) {
