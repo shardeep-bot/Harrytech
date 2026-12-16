@@ -27,7 +27,7 @@ function outlineArc(cv, cx, cy, r0, r1, a0, a1, col, t) {
 
 const IW = 560, IH = 280;                      // the visible HUD box (x 120..680, y 100..380 of the 800x480 scene), 2:1
 // the text is Barlow SemiCondensed at five sizes only (as HT HUD Widgets): 13 label, 15 small, 24 medium, 34 big, 96 the gear
-const F13 = 13, F15 = 15, F24 = 24, F34 = 34, F96 = 96;
+const F13 = 13, F15 = 15, F19 = 19, F24 = 24, F34 = 34, F96 = 96;
 const TX = (align) => ({ align, font: 'bsc', literal: true });
 const TL = TX('left'), TC = TX('center'), TR = TX('right');
 // BMW's own speed-limit / traffic signs stack in the left column (picture x 30..90, y 185..292) and its speed sits under the middle (x 105..231, y 238..292): the picture keeps clear of them
@@ -236,6 +236,7 @@ function mBar(cv, d, o, ox, oy) {
 
 /** A round dial: a thin solid ring, 270 degrees from the bottom left round to the bottom right, the number inside, two label rows under it; the held peak is one short bright tick on the ring. */
 const RING_A0 = 225, RING_A1 = 495;
+const HI_NM = 950, HI_BG = '#FFD12E';   // 0.7.34: the torque peak's yellow box from 950 Nm
 function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom) {
     s = s || 1;
     const r1 = 38 * s, r0 = r1 - 7 * Math.max(0.85, s), rf = redFrom === undefined ? RED_FROM : redFrom;
@@ -249,8 +250,17 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFro
     }
     if (pk > live + 0.01) cv.arc(cx, cy, r0 - 3, r1 + 3, ang(pk) - 2.4, ang(pk) + 2.4, HOLD);
     cv.text(isNum(value) ? String(Math.round(value)) : '--', cx, cy + 12 * s, F34, WHITE, TC);
-    cv.text(title + ' ' + unit, cx, cy + r1 + 16, F15, WHITE, TC);
-    if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + r1 + 33, F15, hold(pk, live) ? HOLD : WHITE, TC);
+    // 0.7.34: the unit alone (NM / HP), in the gap at the bottom of the ring; the title (TORQUE / POWER) is gone and MAX is larger, right under the ring
+    cv.text(unit, cx, cy + 33 * s, F15, WHITE, TC);
+    if (showMax) {
+        const txt = isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', y = cy + r1 + 20;
+        // 0.7.34: a torque peak above 950 Nm gets a yellow box, the figure in black on it
+        if (unit === 'Nm' && isNum(max) && max > HI_NM) {
+            const w = (cv.textWidth ? cv.textWidth(txt, F19, TC) : 80) + 12;
+            cv.roundRect(cx - w / 2, y - 17, w, 22, 5, HI_BG);
+            cv.text(txt, cx, y, F19, '#000000', TC);
+        } else cv.text(txt, cx, y, F19, hold(pk, live) ? HOLD : WHITE, TC);
+    }
 }
 const hold = (pk, live) => pk > live + 0.01;
 
@@ -569,7 +579,7 @@ function drawHud(cv, d, o) {
     // the revs as a line, then the torque ring, the big gear and the power ring under it; the right side is kept for the rich navigation
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
-    P('torque', (cv) => { if (show.torque !== false) dial(cv, CX_T, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds); });
+    P('torque', (cv) => { if (show.torque !== false) dial(cv, CX_T, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'Nm', 'TORQUE', d.driveNm, show.max !== false, ds); });
     P('power', (cv) => { if (show.power !== false) dial(cv, CX_P, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
     // between the two rings: the gear (the hero), the M stripes, then only dots for what drives the car (red = the engine, green = the electric
     // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
