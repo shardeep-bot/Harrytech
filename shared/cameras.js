@@ -8,10 +8,10 @@
  * are allowed in the Netherlands and Belgium; the data covers only those two countries, so nothing is shown elsewhere
  * (in Germany such warnings are not allowed).
  *
- * update(fix) gives the nearest camera the car drives towards, within RANGE metres and inside a narrow band along the
+ * update(fix) gives the nearest camera the car drives towards, within RANGE metres (900 since HUD Max 0.7.30) and inside a narrow band along the
  * heading: { m: metres (to 10 m), limit: km/h or null (kept for later; the element shows the camera mark and the distance) }. It goes once passed. Never throws.
  */
-const CELL = 0.01, RANGE = 600, MIN_M = 10, BAND_M = 25, MAX_ANGLE = 30;
+const CELL = 0.01, RANGE = 900, MIN_M = 10, BAND_M = 25, MAX_ANGLE = 30;   // HUD Max 0.7.30: RANGE 900 m (was 600), the owner's wish
 
 /** "lat,lon,limit;..." base-36, lat / lon as deltas in 1e-5 degrees (the first absolute), limit empty when not known */
 function decode(data) {
@@ -40,7 +40,7 @@ function createCameras(data) {
             const ky = 111320, kx = 111320 * Math.cos(fix.lat * Math.PI / 180), h = fix.heading * Math.PI / 180, fx = Math.sin(h), fy = Math.cos(h);
             const c0 = Math.floor(fix.lat / CELL), c1 = Math.floor(fix.lon / CELL);
             let best = null;
-            for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+            for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {   // 0.7.30: two cells each way (a cell is about 0.7 km east-west), so 900 m is always covered
                 const list = grid.get((c0 + a) + ':' + (c1 + b));
                 if (!list) continue;
                 for (let j = 0; j < list.length; j++) {

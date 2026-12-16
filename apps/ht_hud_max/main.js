@@ -105,7 +105,8 @@ function startHud(ctx) {
         const camL = createCamLights(log, { red: () => settings.get('camRedCode'), green: () => settings.get('camGreenCode') });
         let gong = null;
         try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
-        let tcaWas = false, goWas = false;
+        let tcaWas = false, goWas = false, litNearAt = 0;
+        const LIGHT_COLOUR_M = 150;   // 0.7.30: the front camera's colour shows for a map light this near
         const extra = {
             'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => camL.onRaw(v) },
             // 0.7.5 / 0.11.5: the outside temperature, raw x 0.5 - 40 deg C, 255 = none (as Live Data and Car Vitals read it)
@@ -508,10 +509,12 @@ function startHud(ctx) {
                 const camNow = !d.demo && settings.get('showLightColour') !== false ? camL.now() : null;
                 if (settings.get('showLights') !== false && !d.demo) {
                     const lt = lights.update(pos.fix(), Date.now());
-                    if (lt) { if (camNow) lt.colour = camNow.col; out.alerts.push(lt); }
-                    else if (camNow) out.alerts.push({ kind: 'light', raw: 'trafficLightCamera', m: null, limit: null, colour: camNow.col });
+                    // 0.7.30: the camera's colour only for a light the map has within 150 m; the camera's light alone (no metres) is gone,
+                    // as it also showed motorway lane signals (green arrows) as traffic lights
+                    if (lt) { if (camNow && lt.m !== null && lt.m <= LIGHT_COLOUR_M) { lt.colour = camNow.col; litNearAt = Date.now(); } out.alerts.push(lt); }
+                    if (lt && lt.m !== null && lt.m <= LIGHT_COLOUR_M) litNearAt = Date.now();
                 }
-                const goNow = !d.demo && settings.get('showGo') !== false && camL.go();
+                const goNow = !d.demo && settings.get('showGo') !== false && camL.go() && Date.now() - litNearAt < 30000;   // 0.7.30: only at a light the map knows
                 if (goNow) out.alerts.unshift({ kind: 'go', raw: 'trafficLightGreen', m: null, limit: null });
                 if (goNow && !goWas && gong && settings.get('chimeGo') !== false) gong.play('GO');
                 goWas = !!goNow;
