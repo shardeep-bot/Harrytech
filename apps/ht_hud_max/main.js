@@ -334,6 +334,7 @@ function startHud(ctx) {
         let carEta = null;
         { const tE = setTimeout(() => { try { carEta = require('./route_eta').start(ctx, log); } catch (e) { carEta = null; log.info('car trip figures off: ' + (e && e.message || e)); } }, 30000); if (tE.unref) tE.unref(); }
         const route = { covered: 0, left: NaN, at: 0 };
+        const ROUTE_FILE = require('path').join((ctx && ctx.dataDir) || '.', 'route.json');   // 0.7.29: the journey so far, kept over updates
         const frameData = () => {
             const d = car.data(), now = Date.now();
             const out = { gear: d.gear, stage: d.stage, rpm: d.rpm, program: live.program || 'D' };
@@ -436,7 +437,13 @@ function startHud(ctx) {
                 const kmNow = out.eta && out.eta.km !== undefined ? Number(out.eta.km) : NaN;
                 if (!route.loaded) {
                     route.loaded = true;
-                    try { const r = JSON.parse(settings.get('routeState') || '{}'); if (r && isFinite(r.covered) && isFinite(r.left) && isFinite(r.at)) Object.assign(route, r); } catch (e) { /* none kept */ }
+                    // 0.7.29: kept in route.json in the app's data folder (it survives an update, like the saved layouts); the hidden
+                    // setting was put back to its default by every update, so the bar restarted at zero. The setting stays the fallback.
+                    const ok = (r) => r && isFinite(r.covered) && isFinite(r.left) && isFinite(r.at);
+                    let r = null;
+                    try { r = JSON.parse(require('fs').readFileSync(ROUTE_FILE, 'utf8')); } catch (e) { r = null; }
+                    if (!ok(r)) { try { r = JSON.parse(settings.get('routeState') || '{}'); } catch (e) { r = null; } }
+                    if (ok(r)) Object.assign(route, r);
                 }
                 const dt = route.tick ? Math.min(2, (now - route.tick) / 1000) : 0;
                 route.tick = now;
@@ -462,7 +469,9 @@ function startHud(ctx) {
                     if (total > 0.2) out.eta.done = Math.max(0, Math.min(1, route.covered / total));
                     if (!route.savedAt || now - route.savedAt > 30000 || stale || newDest) {
                         route.savedAt = now;
-                        settings.set('routeState', JSON.stringify({ covered: Math.round(route.covered * 100) / 100, left: route.left, at: route.at, started: route.started || now, arrived: !!route.arrived }));
+                        const keep = JSON.stringify({ covered: Math.round(route.covered * 100) / 100, left: route.left, at: route.at, started: route.started || now, arrived: !!route.arrived });
+                        try { const fs = require('fs'); fs.writeFileSync(ROUTE_FILE + '.tmp', keep); fs.renameSync(ROUTE_FILE + '.tmp', ROUTE_FILE); } catch (e) { /* the setting below still has it */ }
+                        settings.set('routeState', keep);
                     }
                 } else if (!route.arrived && isN(d.speed) && d.speed > 1 && dt > 0 && route.at && now - route.at < 3 * 3600000) {
                     route.covered += d.speed * dt / 3600;                 // driving on through a gap in the guidance still counts
