@@ -356,14 +356,19 @@ function startHud(ctx) {
             // 0.7.4 / 0.11.4: measured from the battery's own power when the battery unit answers (so ELECTRIC mode shows too), else the needle estimate
             const em = settings.get('showElectric') === false ? { kw: 0, nm: 0, src: null } : evp ? evp.motor(d, elec, { nm: EL_NM, kw: EL_KW }, now) : { kw: elec * EL_KW, nm: elec * EL_NM, src: elec ? 'needle' : null };
             const elOn = em.src !== null;
-            let tq = engTq !== null ? engTq + em.nm : (elOn ? em.nm : null);
-            let kw = engKw !== null ? engKw + em.kw : (elOn ? em.kw : null);
-            // 0.7.4 / 0.11.4: the car's own sport display, when it sends (the same figures as the native sport gauges, ELECTRIC mode too):
-            // % x the maximum the car sends (else the X5 45e's 600 Nm / 290 kW); the higher of it and engine + electric is shown
+            // 0.7.35: the car's own figures are already engine + electric motor (16 Dec 2026, engine at 0 rpm on electric: sport display 7 % of
+            // 960 = 67 Nm, torque signal 68 Nm), so nothing is added to them any more (adding the battery's motor estimate counted the motor
+            // twice: peaks of 1015 Nm). First the sport display, then the car's torque signal as the total, the battery estimate only without both.
             const spOn = live.spAt && now - live.spAt < 3000;
             const spNm = spOn && isN(live.spT) ? live.spT / 100 * (live.spMaxT || SP_NM) : null, spKw = spOn && isN(live.spP) ? live.spP / 100 * (live.spMaxP || SP_KW) : null;
-            if (spNm !== null && (tq === null || spNm > tq)) tq = spNm;
-            if (spKw !== null && (kw === null || spKw > kw)) kw = spKw;
+            const standing = (!isN(d.rpm) || d.rpm < 400) && (!isN(d.speed) || d.speed < 1);   // parked: the small torque the car keeps sending is no drive
+            const sigTq = isN(d.torque) ? (standing ? 0 : Math.max(0, d.torque)) : null;
+            const sigKw = sigTq !== null && isN(d.rpm) && d.rpm >= 400 ? sigTq * d.rpm / 9549 : null;
+            let tq, kw;
+            if (spNm !== null) tq = spNm; else if (sigTq !== null) tq = sigTq; else tq = elOn ? em.nm : null;
+            if (spKw !== null) kw = spKw; else if (sigKw !== null) kw = sigKw; else kw = elOn ? em.kw : (engKw !== null ? engKw : null);
+            out.tqFrom = spNm !== null ? 'sport display' : sigTq !== null ? 'torque signal' : elOn ? 'battery estimate' : 'none';
+            live.tqFrom = out.tqFrom;
             out.torqueNm = tq; out.hp = kw !== null ? kw * 1.341 : null;
             out.torquePct = tq !== null ? tq / TQ_MAX * 100 : null;
             out.powerPct = kw !== null ? kw / PW_MAX * 100 : null;
@@ -831,7 +836,7 @@ function startHud(ctx) {
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
         const hudOut = { mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
-            evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' · speed cameras: ' + cams.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
+            evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return 'dials from: ' + (live.tqFrom || '-') + ' · ' + sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' · speed cameras: ' + cams.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
         return hudOut;
 }
 

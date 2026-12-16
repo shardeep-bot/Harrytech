@@ -236,7 +236,7 @@ function mBar(cv, d, o, ox, oy) {
 
 /** A round dial: a thin solid ring, 270 degrees from the bottom left round to the bottom right, the number inside, two label rows under it; the held peak is one short bright tick on the ring. */
 const RING_A0 = 225, RING_A1 = 495;
-const HI_NM = 950, HI_BG = '#FFD12E';   // 0.7.34: the torque peak's yellow box from 950 Nm
+const HI_NM = 955, HI_BG = '#FFD12E';   // 0.7.34: the torque peak's yellow box; 0.7.35: from 960 Nm (the sport display's 100 %, steps of 9.6 Nm)
 function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom) {
     s = s || 1;
     const r1 = 38 * s, r0 = r1 - 7 * Math.max(0.85, s), rf = redFrom === undefined ? RED_FROM : redFrom;
@@ -254,8 +254,8 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFro
     cv.text(unit, cx, cy + 33 * s, F15, WHITE, TC);
     if (showMax) {
         const txt = isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', y = cy + r1 + 20;
-        // 0.7.34: a torque peak above 950 Nm gets a yellow box, the figure in black on it
-        if (unit === 'Nm' && isNum(max) && max > HI_NM) {
+        // 0.7.34: a torque peak of 960 Nm (0.7.35, was above 950) gets a yellow box, the figure in black on it
+        if (unit === 'Nm' && isNum(max) && max >= HI_NM) {
             const w = (cv.textWidth ? cv.textWidth(txt, F19, TC) : 80) + 12;
             cv.roundRect(cx - w / 2, y - 17, w, 22, 5, HI_BG);
             cv.text(txt, cx, y, F19, '#000000', TC);
