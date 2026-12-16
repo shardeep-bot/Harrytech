@@ -25,7 +25,13 @@ const { RearSteer } = require('./rear_steer');
 const { createPosition } = require('./position');
 const { createTracker } = require('./avgzone');
 const { createLights } = require('./lights');
-const { createCameras } = require('./cameras');
+const { createCameras, decode: decodeCams, withExtra } = require('./cameras');
+let LUFOP = { count: 0, fetched: '', data: '' };   // 0.7.26: Lufop's fixed cameras in Belgium (CC BY-SA 4.0), added to OpenStreetMap's
+try { LUFOP = require('./cameras_lufop'); } catch (e) { /* none built in */ }
+const LUFOP_URL = 'https://raw.githubusercontent.com/shardeep-bot/Harrytech/main/shared/cameras_lufop.js';
+const camsWith = (osm, extra) => createCameras(withExtra(decodeCams(osm), decodeCams(extra || LUFOP.data)));
+const { createCamLights } = require('./cam_lights');   // 0.7.26: the traffic light's colour from the car's front camera
+const { createGong } = require('./gong');               // 0.7.26: a short BMW gong (speed camera, GO)
 const { createMapRefresh } = require('./map_refresh');   // 0.7.18 / 0.11.18: the car fetches its own lights and cameras
 let CAMS = '';
 try { CAMS = require('./cameras_data'); } catch (e) { CAMS = ''; }
@@ -95,7 +101,13 @@ function startHud(ctx) {
             if (L.logged < 6 && txt !== L.prev) { L.logged++; L.prev = txt; log.info('listen ' + name + ': ' + String(txt).slice(0, 300)); }
         };
         const listenInfo = () => { const ks = Object.keys(listen); return 'LISTEN (blind spot test): ' + (ks.length ? ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].last.slice(0, 30)).join(' | ') : 'nothing yet from blind spot, lane change, side collision or the car ahead'); };
+        // 0.7.26: the colour of the traffic light ahead, from the car's own front camera (KAFAS), and a BMW gong
+        const camL = createCamLights(log, { red: () => settings.get('camRedCode'), green: () => settings.get('camGreenCode') });
+        let gong = null;
+        try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
+        let tcaWas = false, goWas = false;
         const extra = {
+            'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => camL.onRaw(v) },
             // 0.7.5 / 0.11.5: the outside temperature, raw x 0.5 - 40 deg C, 255 = none (as Live Data and Car Vitals read it)
             // 0.7.5 / 0.11.5, a test: blind spot, lane change, side collision and the car ahead - names other apps guess, not seen on
             // this car. Each is only listened to: the Configurator's LISTEN line shows whether any arrives and what it carries
@@ -187,17 +199,17 @@ function startHud(ctx) {
         Object.assign(extra, pos.handlers);
         let zones = createTracker(AVG_ZONES);   // 0.7.24: replaced by the zones the car refreshes itself
         let lights = createLights(LIGHTS);
-        let cams = createCameras(CAMS);
+        let cams = camsWith(CAMS, null);
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'torque', 'temps', 'condition'], extra);
         // 0.7.18 / 0.11.18: over the hotspot (the Store's internet link) the app fetches OpenStreetMap's traffic lights and speed cameras itself,
         // once a week while the car stands still, or from the Diagnostic page's button; the built-in data stays the fallback
         let mapRefresh = null, zoneCount = AVG_ZONES.length;
         try {
             // 0.7.24: the average-speed zones are refreshed too (weekly, and with REFRESH MAP DATA)
-            const builtIn = Object.assign({}, DATA_INFO, { zones: { count: AVG_ZONES.length, refreshed: (DATA_INFO.lights || {}).refreshed } });
-            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true,
+            const builtIn = Object.assign({}, DATA_INFO, { zones: { count: AVG_ZONES.length, refreshed: (DATA_INFO.lights || {}).refreshed }, extra: LUFOP.count ? { count: LUFOP.count, fetched: LUFOP.fetched } : null });
+            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true, extraUrl: LUFOP_URL,   // 0.7.26: the Lufop list too
                 canRun: () => { const sp = car.data().speed; return !car.data().demo && (!isFinite(sp) || sp < 3); },
-                apply: (lt, ct, info, zs) => { lights = createLights(lt); cams = createCameras(ct); if (Array.isArray(zs) && zs.length) { zones = createTracker(zs); zoneCount = zs.length; } } });
+                apply: (lt, ct, info, zs, extra) => { lights = createLights(lt); cams = camsWith(ct, extra); if (Array.isArray(zs) && zs.length) { zones = createTracker(zs); zoneCount = zs.length; } } });
         } catch (e) { log.warn('map refresh off: ' + (e && e.message || e)); }
         car.setRedline(7000);
 
@@ -480,8 +492,22 @@ function startHud(ctx) {
                 const want = { camera: settings.get('showCameras') !== false, limit: settings.get('showLimits') !== false, traffic: settings.get('showTraffic') !== false, hazard: settings.get('showTraffic') !== false };
                 al.forEach((x) => { if (want[x.kind]) out.alerts.push(x); });
                 // 0.7.14 / 0.11.14: a traffic light ahead, from the GPS and OpenStreetMap (no navigation needed); shown in the same alert box
-                if (settings.get('showLights') !== false && !d.demo) { const lt = lights.update(pos.fix(), Date.now()); if (lt) out.alerts.push(lt); }
+                // 0.7.26: the camera's colour for that light (red / amber / green), or the camera's light alone when the map knows none;
+                // GO when a red light turned green while the car stands; a gong for GO and for a new speed camera (settings)
+                camL.speed(d.speed);
+                const camNow = !d.demo && settings.get('showLightColour') !== false ? camL.now() : null;
+                if (settings.get('showLights') !== false && !d.demo) {
+                    const lt = lights.update(pos.fix(), Date.now());
+                    if (lt) { if (camNow) lt.colour = camNow.col; out.alerts.push(lt); }
+                    else if (camNow) out.alerts.push({ kind: 'light', raw: 'trafficLightCamera', m: null, limit: null, colour: camNow.col });
+                }
+                const goNow = !d.demo && settings.get('showGo') !== false && camL.go();
+                if (goNow) out.alerts.unshift({ kind: 'go', raw: 'trafficLightGreen', m: null, limit: null });
+                if (goNow && !goWas && gong && settings.get('chimeGo') !== false) gong.play('GO');
+                goWas = !!goNow;
                 out.tca = settings.get('showTca') !== false && !d.demo ? cams.update(pos.fix(), Date.now()) : null;   // 0.7.16 / 0.11.16: the TCA element
+                if (out.tca && !tcaWas && gong && settings.get('chimeTca') !== false) gong.play('speed camera');
+                tcaWas = !!out.tca;
             } catch (e) { out.alerts = []; }
             // an average-speed zone ahead or under the car (the GPS position against OpenStreetMap's zones)
             out.zone = null;
@@ -751,6 +777,7 @@ function startHud(ctx) {
             add('GPS', () => hudOut.gpsInfo());
             add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
             add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
+            add('LIGHT CAMERA', () => camL.info() + '   ·   ' + (gong ? gong.info() : 'gong off'));   // 0.7.26
             add('ALERTS', alertInfo());
             add('ALERT KINDS', () => (route.kinds && route.kinds.size ? Array.from(route.kinds).join(', ') : 'none yet'));
             const ts = route.seen;

@@ -99,6 +99,24 @@ function leaseLookup(lease) {
 }
 
 /* ---------- download ---------- */
+/** HUD Max 0.7.26: a plain GET (the Lufop camera list the GitHub job keeps in the repository); resolves the text */
+function getText(url, lease) {
+    return new Promise((resolve, reject) => {
+        const u = urlp.parse(url), lib = u.protocol === 'http:' ? http : https;
+        let done = false;
+        const fail = (e) => { if (!done) { done = true; reject(e); } };
+        const req = lib.get({ hostname: u.hostname, port: u.port, path: u.path, lookup: leaseLookup(lease), family: 4,
+            localAddress: lease && lease.ip && net.isIPv4(lease.ip) ? lease.ip : undefined, headers: { 'User-Agent': UA } }, (res) => {
+            const parts = []; let n = 0;
+            res.on('data', (b) => { n += b.length; if (n > MAX_BYTES) { req.abort(); fail(new Error('answer too big')); } else parts.push(b); });
+            res.on('end', () => { if (done) return; if (res.statusCode !== 200) return fail(new Error('HTTP ' + res.statusCode)); done = true; resolve(Buffer.concat(parts).toString('utf8')); });
+            res.on('error', fail);
+        });
+        req.setTimeout(60000, () => { req.abort(); fail(new Error('no answer in 60 s')); });
+        req.on('error', fail);
+    });
+}
+
 function post(server, query, lease) {
     return new Promise((resolve, reject) => {
         const u = urlp.parse(server), body = 'data=' + encodeURIComponent(query);
@@ -217,7 +235,7 @@ function createMapRefresh(opts) {
         const newer = (k) => saved.info && saved.info[k] && dayMs(saved.info[k].refreshed) >= dayMs((st.info[k] || {}).refreshed);
         if (saved.lights && saved.cameras && newer('lights') && newer('cameras')) {
             st.info = saved.info; st.source = 'refreshed in the car';
-            opts.apply(saved.lights, saved.cameras, saved.info, opts.zones && Array.isArray(saved.zones) ? saved.zones : null);
+            opts.apply(saved.lights, saved.cameras, saved.info, opts.zones && Array.isArray(saved.zones) ? saved.zones : null, opts.extraUrl && saved.extra ? saved.extra : null);
             log.info('map data: using the car\'s own copy of ' + saved.info.lights.refreshed);
         }
         if (saved.lastTry) st.lastTry = saved.lastTry;
@@ -257,6 +275,19 @@ function createMapRefresh(opts) {
                 st.state = 'working out the zones';
                 Z = buildZones(zj);
             }
+            // HUD Max 0.7.26: Lufop's Belgian cameras, from the list the GitHub job keeps up to date (the API key stays a GitHub
+            // secret); a failure here keeps the list the car has and does not stop the rest of the refresh
+            let X = null;
+            if (opts.extraUrl) {
+                try {
+                    st.state = 'downloading Lufop cameras';
+                    const txt = await getText(opts.extraUrl, st.lease || readLease(opts.dataDir));
+                    const m = /data:\s*'([^']*)'/.exec(txt), c = /count:\s*(\d+)/.exec(txt), f = /fetched:\s*'([^']*)'/.exec(txt);
+                    const n = c ? parseInt(c[1], 10) : 0, had = (st.info.extra || {}).count || 0;
+                    if (m && n >= 500 && n >= 0.8 * had) X = { data: m[1], count: n, fetched: f ? f[1] : '' };
+                    else log.warn('Lufop cameras: ' + n + ' in the list, kept the old one');
+                } catch (e) { log.warn('Lufop cameras: ' + why(e) + ', kept the old list'); }
+            }
             const old = st.info, small = (n, k) => n < 0.8 * ((old[k] || {}).count || 0);
             if (L.pts.length < 1000 || small(L.pts.length, 'lights')) throw new Error('too few traffic lights (' + L.pts.length + '): kept the old data');
             if (C.pts.length < 200 || small(C.pts.length, 'cameras')) throw new Error('too few speed cameras (' + C.pts.length + '): kept the old data');
@@ -267,14 +298,18 @@ function createMapRefresh(opts) {
                 cameras: { count: C.pts.length, from: C.from, osm: osm(cj), refreshed: today(), where: 'car' },
             };
             if (Z) info.zones = { count: Z.length, osm: osm(zj), refreshed: today(), where: 'car' };
+            if (opts.extraUrl) info.extra = X ? { count: X.count, fetched: X.fetched, refreshed: today(), where: 'car' } : (old.extra || null);
             const lt = encode(L.pts), ct = encode(C.pts);
             const tmp = file + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || undefined, lastTry: st.lastTry }));
+            let keepX = null;
+            if (!X) { try { keepX = JSON.parse(fs.readFileSync(file, 'utf8')).extra || null; } catch (e2) { keepX = null; } }
+            const extraData = X ? X.data : keepX;
+            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || undefined, extra: extraData || undefined, lastTry: st.lastTry }));
             fs.renameSync(tmp, file);
-            opts.apply(lt, ct, info, Z);
+            opts.apply(lt, ct, info, Z, extraData || null);
             st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
             st.result = 'ok'; st.resultAt = Date.now();
-            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (Z ? ', ' + Z.length + ' average-speed zones' : '');
+            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (Z ? ', ' + Z.length + ' average-speed zones' : '');
             log.info('map refresh: ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras (map of ' + info.lights.osm + ')');
         } catch (e) {
             st.lastErr = why(e); st.state = 'FAILED ' + hhmm(Date.now()); st.result = 'failed'; st.resultAt = Date.now();
@@ -312,7 +347,7 @@ function createMapRefresh(opts) {
         },
         line: () => {
             const l = st.info.lights || {}, c = st.info.cameras || {};
-            const zz = opts.zones ? '  ·  average-speed zones ' + ((st.info.zones || {}).count || 0) : '';
+            const zz = (opts.zones ? '  ·  average-speed zones ' + ((st.info.zones || {}).count || 0) : '') + (opts.extraUrl && st.info.extra ? '  ·  Lufop BE cameras ' + st.info.extra.count + ' (list of ' + (st.info.extra.fetched || '?') + ')' : '');
             return 'traffic lights ' + (l.count || 0) + '  ·  speed cameras ' + (c.count || 0) + zz + '  ·  refreshed ' + (l.refreshed || '?') + ' (map of ' + (l.osm || '?') + ')  ·  ' + st.source;
         },
         stop: () => clearInterval(st.timer),

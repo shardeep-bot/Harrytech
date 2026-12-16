@@ -1,0 +1,39 @@
+# Lufop's fixed speed cameras in Belgium (HT HUD Max 0.7.26): kit/tools/make_lufop_cameras.py fetches them with the
+# repository secret LUFOP_KEY (the free plan: some 185 requests, about 20 minutes) and commits shared/cameras_lufop.js.
+# The car's REFRESH MAP DATA (and its weekly refresh) downloads that file, so the key never goes into the app.
+# Once a month, and by hand (Actions, Refresh Lufop cameras, Run workflow).
+name: Refresh Lufop cameras
+
+on:
+  schedule:
+    - cron: '41 2 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-lufop
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Belgium from Lufop
+        env:
+          LUFOP_KEY: ${{ secrets.LUFOP_KEY }}
+        run: |
+          if [ -z "$LUFOP_KEY" ]; then echo "No LUFOP_KEY secret yet (Settings, Secrets and variables, Actions): nothing to do"; exit 0; fi
+          python3 kit/tools/make_lufop_cameras.py
+      - name: Commit when the list changed
+        run: |
+          if git diff --quiet -- shared/cameras_lufop.js; then echo "Lufop list unchanged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          n=$(grep -o 'count: [0-9]*' shared/cameras_lufop.js | grep -o '[0-9]*')
+          git add shared/cameras_lufop.js
+          git commit -m "Lufop cameras refresh $(date -u +%F): $n fixed speed cameras in Belgium"
+          git push

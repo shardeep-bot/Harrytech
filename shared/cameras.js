@@ -80,4 +80,25 @@ function drawTca(cv, t, b, colour, size, font) {
 /** the default places, per look */
 const BOX = { max: { x: 426, y: 121, w: 130, h: 34 }, pro: { x: 196, y: 109, w: 150, h: 34 } };
 
-module.exports = { createCameras, decode, drawTca, BOX };
+/**
+ * HT HUD Max 0.7.26: OpenStreetMap's cameras with the extra ones (Lufop, Belgium) added; an extra camera within 60 m of one
+ * already there is the same camera and is left out. Both as decode() gives them ([lat, lon, limit]); returns one list.
+ */
+function withExtra(base, extra, nearM) {
+    const near = nearM || 60, out = base.slice(), grid = new Map(), C = 0.01;
+    const key = (la, lo) => Math.floor(la / C) + ':' + Math.floor(lo / C);
+    base.forEach((p) => { const k = key(p[0], p[1]); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(p); });
+    let added = 0;
+    (extra || []).forEach((p) => {
+        const kx = 111320 * Math.cos(p[0] * Math.PI / 180), a0 = Math.floor(p[0] / C), b0 = Math.floor(p[1] / C);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+            const l = grid.get((a0 + i) + ':' + (b0 + j));
+            if (l && l.some((q) => Math.hypot((q[0] - p[0]) * 111320, (q[1] - p[1]) * kx) < near)) return;
+        }
+        out.push(p); added++;
+    });
+    out.added = added;
+    return out;
+}
+
+module.exports = { createCameras, decode, drawTca, BOX, withExtra };

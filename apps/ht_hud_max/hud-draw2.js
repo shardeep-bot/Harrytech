@@ -332,7 +332,8 @@ function drawAlerts(cv, d) {
     const near = {};
     list.forEach((x) => { const o = near[x.kind]; if (!o || (x.m !== null && (o.m === null || x.m < o.m))) near[x.kind] = x; });
     const shown = ['camera', 'light', 'limit', 'traffic', 'hazard'].filter((k) => near[k]).map((k) => near[k]);
-    const x = shown[Math.floor(Date.now() / 3000) % shown.length];
+    const x = near.go || shown[Math.floor(Date.now() / 3000) % shown.length];   // 0.7.26: GO comes first
+    if (!x) return;
     const dist = x.m === null ? '' : x.m >= 1000 ? (x.m / 1000).toFixed(1) + ' km' : Math.round(x.m / 10) * 10 + ' m';
     const cx = ALERT_AT.cx, y = ALERT_AT.y;
     if (x.kind === 'limit') {                                        // the limit as a round sign
@@ -341,11 +342,23 @@ function drawAlerts(cv, d) {
         if (dist) cv.text(dist, cx - 22, y + 8, F24, DAY ? WHITE : DIMA, TL);
         return;
     }
-    if (x.kind === 'light') {                                        // 0.7.14 / 0.11.14: a traffic light ahead (OpenStreetMap), an icon and the distance
-        const tw = dist ? cv.textWidth(dist, F24, TL) : 0, w = 26 + tw + 18, x0 = cx - w / 2;
-        cv.roundRect(x0, y - 17, w, 34, 8, AMBER);
+    if (x.kind === 'go') {                                           // 0.7.26: the light turned green while standing (front camera)
+        const w = 92, x0 = cx - w / 2;
+        cv.roundRect(x0, y - 17, w, 34, 8, '#34C759');
         cv.roundRect(x0 + 8, y - 13, 12, 26, 4, '#000000');
-        cv.circle(x0 + 14, y - 7, 3, '#FF3B30'); cv.circle(x0 + 14, y, 3, '#FFB000'); cv.circle(x0 + 14, y + 7, 3, '#34C759');
+        cv.circle(x0 + 14, y - 7, 3, '#3A1010'); cv.circle(x0 + 14, y, 3, '#3A2A08'); cv.circle(x0 + 14, y + 7, 4, '#7CFF9A');
+        cv.text('GO', x0 + 26 + 30, y + 8, F24, '#000000', TC);
+        return;
+    }
+    if (x.kind === 'light') {                                        // 0.7.14: a traffic light ahead (OpenStreetMap); 0.7.26: in the colour the front camera sees
+        const tw = dist ? cv.textWidth(dist, F24, TL) : 0, w = 26 + Math.max(tw, x.colour && !dist ? 0 : tw) + 18, x0 = cx - w / 2;
+        const box = x.colour === 'red' ? '#FF3B30' : x.colour === 'green' ? '#34C759' : AMBER;
+        cv.roundRect(x0, y - 17, w, 34, 8, box);
+        cv.roundRect(x0 + 8, y - 13, 12, 26, 4, '#000000');
+        const lit = (c, on) => (x.colour ? (on ? c : '#2A2A2A') : c);
+        cv.circle(x0 + 14, y - 7, x.colour === 'red' ? 4 : 3, lit('#FF3B30', x.colour === 'red'));
+        cv.circle(x0 + 14, y, x.colour === 'amber' ? 4 : 3, lit('#FFB000', x.colour === 'amber'));
+        cv.circle(x0 + 14, y + 7, x.colour === 'green' ? 4 : 3, lit('#34C759', x.colour === 'green'));
         if (dist) cv.text(dist, x0 + 26 + tw / 2, y + 8, F24, '#000000', TC);
         return;
     }

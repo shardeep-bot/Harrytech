@@ -1,0 +1,92 @@
+'use strict';
+/**
+ * cam_lights.js - the colour of the traffic light ahead, from the car's own front camera (HT HUD Max 0.7.26).
+ *
+ * The camera unit (KAFAS) broadcasts every traffic light it recognises on de.bmw.environmentalmodel.
+ * TrafficLightRecognitionFrontCameraLegacy.RecognitionTrafficLightCamera: { trafficLightID, trafficLightColor,
+ * trafficLightStatus, trafficLightArrow, trafficLightIndicateDirection, qualityRecognitionTrafficLight }, before BMW's
+ * regional gate that keeps its own traffic-light display off in many countries (as alexp50's Green Light Alert reads it).
+ * BMW never published the colour numbers: red 1 and green 3 are expected (settings camRedCode / camGreenCode), 15 is
+ * "none"; any other code is shown as amber. Every code seen is counted for the Diagnostic page, so the car shows its own.
+ *
+ * GO: a red light seen while the car stands (below 3 km/h) arms it; the same light (or, within 20 s, any light) turning
+ * green while still standing gives one GO for 4 s, at most every 8 s. Moving faster than 5 km/h disarms it. Never throws.
+ */
+const FRESH_MS = 1500, GO_MS = 4000, ARM_MS = 20000;
+
+const num = (v) => {
+    if (typeof v === 'number') return v;
+    if (v && typeof v === 'object' && 'value' in v) return num(v.value);
+    const n = parseInt(v, 10);
+    return isFinite(n) ? n : null;
+};
+
+function createCamLights(log, codes) {
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null };
+    const red = () => num(codes && codes.red && codes.red()) || 1;
+    const green = () => num(codes && codes.green && codes.green()) || 3;
+
+    function colourOf(c) {
+        if (c === null || c === 15) return null;
+        return c === red() ? 'red' : c === green() ? 'green' : 'amber';
+    }
+
+    /** one broadcast from the camera */
+    function onRaw(v) {
+        try {
+            if (!v) return;
+            const id = num(v.trafficLightID), c = num(v.trafficLightColor), q = num(v.qualityRecognitionTrafficLight), now = Date.now();
+            st.n++;
+            if (c !== null) {
+                const k = String(c);
+                if (!st.seen[k]) log.info('traffic light camera: first colour code ' + c + ' (light ' + id + ', quality ' + q + ')');
+                st.seen[k] = (st.seen[k] || 0) + 1;
+            }
+            const col = colourOf(c);
+            if (!col) return;
+            const key = String(id), prev = st.lights[key];
+            st.lights[key] = { id, c, col, q, at: now };
+            st.last = st.lights[key];
+            const standing = st.speed === null || st.speed < 3;
+            if (col === 'red' && standing) { st.armedAt = now; st.armedId = key; }
+            const wasRed = prev && prev.col === 'red';
+            if (col === 'green' && standing && (wasRed || (st.armedAt && now - st.armedAt < ARM_MS)) && now - st.goAt > 8000) {
+                st.goAt = now; st.goN++; st.armedAt = 0;
+                log.info('traffic light camera: GO (light ' + key + ' ' + (prev ? prev.c : '?') + ' -> ' + c + ')');
+            }
+        } catch (e) { /* next one */ }
+    }
+
+    /** the car's speed (km/h), for arming and disarming GO */
+    function speed(kmh) {
+        st.speed = isFinite(kmh) ? kmh : null;
+        if (st.speed !== null && st.speed > 5) st.armedAt = 0;
+    }
+
+    /** the light the camera sees now: { col: 'red' | 'amber' | 'green', id, q } or null */
+    function now() {
+        const t = Date.now();
+        let best = null;
+        Object.keys(st.lights).forEach((k) => {
+            const L = st.lights[k];
+            if (t - L.at > FRESH_MS) { if (t - L.at > 60000) delete st.lights[k]; return; }
+            if (!best || L.at >= best.at) best = L;
+        });
+        return best;
+    }
+
+    /** true for GO_MS after a red light turned green while standing */
+    const go = () => Date.now() - st.goAt < GO_MS;
+
+    function info() {
+        const codesSeen = Object.keys(st.seen).map((k) => k + ' x' + st.seen[k]).join(', ');
+        const L = now();
+        return st.n
+            ? 'camera sent ' + st.n + '  ·  colour codes seen: ' + codesSeen + ' (red ' + red() + ', green ' + green() + ')  ·  now: ' + (L ? L.col + ' (code ' + L.c + ', light ' + L.id + ')' : 'none') + '  ·  GO ' + st.goN + 'x'
+            : 'nothing from the front camera yet (stop at a traffic light)';
+    }
+
+    return { onRaw, speed, now, go, info };
+}
+
+module.exports = { createCamLights };
