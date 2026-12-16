@@ -1,6 +1,6 @@
 # Lufop's fixed speed cameras in Belgium (HT HUD Max 0.7.26): kit/tools/make_lufop_cameras.py fetches them with the
-# repository secret LUFOP_KEY (the free plan: some 185 requests, about 20 minutes) and commits shared/cameras_lufop.js.
-# The car's REFRESH MAP DATA (and its weekly refresh) downloads that file, so the key never goes into the app.
+# key in shared/lufop.js (or a repository secret LUFOP_KEY) (the free plan: some 185 requests, about 20 minutes) and commits shared/cameras_lufop.js.
+# The car's weekly refresh downloads that file; REFRESH MAP DATA asks the Lufop API itself (since 0.7.27).
 # Once a month, and by hand (Actions, Refresh Lufop cameras, Run workflow).
 name: Refresh Lufop cameras
 
@@ -26,7 +26,6 @@ jobs:
         env:
           LUFOP_KEY: ${{ secrets.LUFOP_KEY }}
         run: |
-          if [ -z "$LUFOP_KEY" ]; then echo "No LUFOP_KEY secret yet (Settings, Secrets and variables, Actions): nothing to do"; exit 0; fi
           python3 kit/tools/make_lufop_cameras.py
       - name: Commit when the list changed
         run: |

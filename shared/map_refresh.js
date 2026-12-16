@@ -117,6 +117,39 @@ function getText(url, lease) {
     });
 }
 
+/**
+ * HUD Max 0.7.27: Belgium's fixed speed cameras straight from the Lufop API (REFRESH MAP DATA only: about 100 requests,
+ * 6.3 s apart for the free plan's 10 a minute, some 11 minutes). A square that comes back full (200) is split in four.
+ * Fixed speed cameras only ("Radar Fixe BE <limit>"), with their limit; resolves { data, count, fetched } or throws.
+ */
+async function fetchLufop(lz, lease, progress) {
+    const found = {}, queue = (lz.tiles || []).map((t) => t.slice());
+    let calls = 0, fails = 0;
+    while (queue.length && calls < 190) {
+        const t = queue.shift();
+        progress('Lufop cameras ' + (calls + 1) + ' of about ' + (calls + 1 + queue.length));
+        try {
+            const txt = await getText('https://api.lufop.net/api?key=' + lz.key + '&format=json&nbr=200&q=' + t[0] + ',' + t[1] + '&m=' + t[2], lease);
+            const d = JSON.parse(txt || 'null') || [];
+            if (!Array.isArray(d)) throw new Error('not a list');
+            d.forEach((x) => { found[x.ID] = x; });
+            if (d.length >= 200 && t[2] >= 30) [-1, 1].forEach((a) => [-1, 1].forEach((b) => queue.push([+(t[0] + a * 0.0425 * t[2] / 100).toFixed(4), +(t[1] + b * 0.065 * t[2] / 100).toFixed(4), Math.floor(t[2] / 2)])));
+            fails = 0;
+        } catch (e) { if (++fails >= 5) throw new Error('Lufop stopped answering: ' + why(e)); }
+        calls++;
+        if (queue.length) await new Promise((r) => setTimeout(r, 6300));
+    }
+    const pts = [];
+    Object.keys(found).forEach((k) => {
+        const x = found[k], m = /^(?:BE )?Radar Fixe BE (\d{2,3})$/.exec(String(x.name || '').trim());
+        if (x.pays === 'BE' && m && isFinite(+x.lat) && isFinite(+x.lng)) pts.push([+x.lat, +x.lng, parseInt(m[1], 10)]);
+    });
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const keep = [];
+    pts.forEach((p) => { const q = keep[keep.length - 1]; if (!q || Math.abs(q[0] - p[0]) >= 0.00015 || Math.abs(q[1] - p[1]) >= 0.0002) keep.push(p); });
+    return { data: encode(keep), count: keep.length, fetched: today() + ' (in the car)', calls };
+}
+
 function post(server, query, lease) {
     return new Promise((resolve, reject) => {
         const u = urlp.parse(server), body = 'data=' + encodeURIComponent(query);
@@ -278,7 +311,15 @@ function createMapRefresh(opts) {
             // HUD Max 0.7.26: Lufop's Belgian cameras, from the list the GitHub job keeps up to date (the API key stays a GitHub
             // secret); a failure here keeps the list the car has and does not stop the rest of the refresh
             let X = null;
-            if (opts.extraUrl) {
+            if (byHand && opts.lufop && opts.lufop.key) {                  // 0.7.27: by hand, straight from the Lufop API
+                try {
+                    const had = (st.info.extra || {}).count || 0;
+                    const r = await fetchLufop(opts.lufop, st.lease || readLease(opts.dataDir), (t) => { st.state = t; });
+                    if (r.count >= 500 && r.count >= 0.8 * had) { X = r; log.info('Lufop cameras: ' + r.count + ' from the API in ' + r.calls + ' requests'); }
+                    else log.warn('Lufop cameras: only ' + r.count + ' from the API, trying the list in the repository');
+                } catch (e) { log.warn('Lufop API: ' + why(e) + ', trying the list in the repository'); }
+            }
+            if (!X && opts.extraUrl) {
                 try {
                     st.state = 'downloading Lufop cameras';
                     const txt = await getText(opts.extraUrl, st.lease || readLease(opts.dataDir));
@@ -354,4 +395,4 @@ function createMapRefresh(opts) {
     };
 }
 
-module.exports = { createMapRefresh, buildLights, buildCameras, encode, why, askDns, leaseLookup, readLease };
+module.exports = { createMapRefresh, buildLights, buildCameras, encode, why, askDns, leaseLookup, readLease, fetchLufop };

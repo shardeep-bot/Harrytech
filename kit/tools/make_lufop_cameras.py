@@ -11,7 +11,7 @@ one it already has.
 
   LUFOP_KEY=... python3 kit/tools/make_lufop_cameras.py            fetch and write shared/cameras_lufop.js
   python3 kit/tools/make_lufop_cameras.py --from tiles_dir          write it from squares fetched earlier (JSON lists)
-The key is never written anywhere: on GitHub it is the repository secret LUFOP_KEY (.github/workflows/refresh-lufop.yml).
+The key: LUFOP_KEY, else the one in shared/lufop.js (since HT HUD Max 0.7.27, the owner chose to keep it in the app).
 """
 import datetime, json, os, re, subprocess, sys, time
 
@@ -112,6 +112,9 @@ if __name__ == '__main__':
         rows = list(rows.values())
     else:
         key = os.environ.get('LUFOP_KEY', '').strip()
+        if not key:                                  # since HUD Max 0.7.27 the key is in shared/lufop.js (the owner's choice)
+            m = re.search(r"key:\s*'([0-9a-f]+)'", open(os.path.join(ROOT, 'shared', 'lufop.js')).read())
+            key = m.group(1) if m else ''
         if not key:
             sys.exit('LUFOP_KEY is not set')
         rows = fetch(key)

@@ -207,7 +207,8 @@ function startHud(ctx) {
         try {
             // 0.7.24: the average-speed zones are refreshed too (weekly, and with REFRESH MAP DATA)
             const builtIn = Object.assign({}, DATA_INFO, { zones: { count: AVG_ZONES.length, refreshed: (DATA_INFO.lights || {}).refreshed }, extra: LUFOP.count ? { count: LUFOP.count, fetched: LUFOP.fetched } : null });
-            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true, extraUrl: LUFOP_URL,   // 0.7.26: the Lufop list too
+            let lufop = null; try { lufop = require('./lufop'); } catch (e) { lufop = null; }   // 0.7.27: the Lufop key, REFRESH MAP DATA asks the API itself
+            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true, extraUrl: LUFOP_URL, lufop,   // 0.7.26: the Lufop list too
                 canRun: () => { const sp = car.data().speed; return !car.data().demo && (!isFinite(sp) || sp < 3); },
                 apply: (lt, ct, info, zs, extra) => { lights = createLights(lt); cams = camsWith(ct, extra); if (Array.isArray(zs) && zs.length) { zones = createTracker(zs); zoneCount = zs.length; } } });
         } catch (e) { log.warn('map refresh off: ' + (e && e.message || e)); }
