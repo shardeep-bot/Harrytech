@@ -42,7 +42,7 @@ class WheelSlip {
         };
         walk(v, 0);
         const nowMs = Date.now();
-        if (this.seen < 3 || nowMs - (this.loggedAt || 0) > 30000) { this.seen++; this.loggedAt = nowMs; this.log.info('wheel speeds raw: ' + JSON.stringify(v)); }
+        // 0.7.40: the raw wheel speed message is no longer written to the log (the signal works)
         this.rawAt = Date.now(); this.last = got;
         if (WHEELS.some((w) => typeof got[w] !== 'number' || !isFinite(got[w]) || got[w] < 0 || got[w] >= 65000)) { this.raw = null; return; }
         this.raw = got; this.rawAt = Date.now();

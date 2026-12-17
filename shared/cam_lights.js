@@ -22,7 +22,7 @@ const num = (v) => {
 };
 
 function createCamLights(log, codes) {
-    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, lastCode: undefined, hist: [], sample: {}, lastReal: null };
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null };
     const speedNow = () => st.speed;
     const red = () => num(codes && codes.red && codes.red()) || 3;
     const green = () => num(codes && codes.green && codes.green()) || 2;
@@ -50,12 +50,14 @@ function createCamLights(log, codes) {
                 if (!st.seen[k]) log.info('traffic light camera: first colour code ' + c + ' (light ' + id + ', quality ' + q + ')');
                 st.seen[k] = (st.seen[k] || 0) + 1;
             }
-            const col = colourOf(c);
+            const standing = st.speed === null || st.speed < 3;
+            // 0.7.40: on Hardeep's X5 the camera never sent the red code (3) on the drive of 17 Dec: it sent 0 (674x) while he waited at a red
+            // light, 2 for green and 15 for no light. So 0 counts as red while the car stands in D (parked in P, 0 stays 'no light')
+            const col = c === 0 && standing && st.inDrive ? 'red' : colourOf(c);
             if (!col) return;
             const key = String(id), prev = st.lights[key];
             st.lights[key] = { id, c, col, q, at: now };
             st.last = st.lights[key];
-            const standing = st.speed === null || st.speed < 3;
             if (col === 'red' && standing) { st.armedAt = now; st.armedId = key; }
             const wasRed = prev && prev.col === 'red';
             if (col === 'green' && standing && (wasRed || (st.armedAt && now - st.armedAt < ARM_MS)) && now - st.goAt > 8000) {
@@ -65,9 +67,10 @@ function createCamLights(log, codes) {
         } catch (e) { /* next one */ }
     }
 
-    /** the car's speed (km/h), for arming and disarming GO */
-    function speed(kmh) {
+    /** the car's speed (km/h) and whether it stands in D, for arming and disarming GO and for code 0 */
+    function speed(kmh, inDrive) {
         st.speed = isFinite(kmh) ? kmh : null;
+        st.inDrive = inDrive === true;
         if (st.speed !== null && st.speed > 5) st.armedAt = 0;
     }
 

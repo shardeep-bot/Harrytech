@@ -72,7 +72,7 @@ function startHud(ctx) {
         // 0.7.9 / 0.11.9: the last log lines are kept for the Diagnostic page
         const logBuf = [], log0 = ctx.log;
         const keep = (lvl) => (...a) => { try { const hh = Clock.hhmmss(Date.now());
-            logBuf.push(hh + ' ' + (lvl === 'info' ? '' : lvl.toUpperCase() + ' ') + a.map((x) => (x && x.stack ? String(x.message || x) : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); if (logBuf.length > 40) logBuf.shift(); } catch (e) { /* kept */ }
+            logBuf.push(hh + ' ' + (lvl === 'info' ? '' : lvl.toUpperCase() + ' ') + a.map((x) => (x && x.stack ? String(x.message || x) : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); if (logBuf.length > 150) logBuf.shift(); } catch (e) { /* kept */ }
             return log0[lvl] ? log0[lvl].apply(log0, a) : undefined; };
         const log = Object.create(log0); log.info = keep('info'); log.warn = keep('warn'); log.error = keep('error');
         const live = {};                                   // battery (%), eDRIVE needle from the extra watches
@@ -535,7 +535,7 @@ function startHud(ctx) {
                 // 0.7.14 / 0.11.14: a traffic light ahead, from the GPS and OpenStreetMap (no navigation needed); shown in the same alert box
                 // 0.7.26: the camera's colour for that light (red / amber / green), or the camera's light alone when the map knows none;
                 // GO when a red light turned green while the car stands; a gong for GO and for a new speed camera (settings)
-                camL.speed(d.speed);
+                camL.speed(d.speed, d.stage === 'D');
                 const camNow = !d.demo && settings.get('showLightColour') !== false ? camL.now() : null;
                 if (settings.get('showLights') !== false && !d.demo) {
                     const lt = lights.update(pos.fix(), Date.now()), nowT = Date.now();
@@ -832,28 +832,21 @@ function startHud(ctx) {
             const rows = [], add = (h, t, col) => { try { { const tx = typeof t === 'function' ? String(t()) : String(t); if (tx !== '__skip__') rows.push([h, tx, typeof col === 'function' ? col() : col]); } } catch (e) { rows.push([h, 'error: ' + (e && e.message || e)]); } };
             const fd = frameData(), d = car.data();
             add('HUD', status() + '   ·   look ' + (settings.get('look') || '-') + '   ·   ' + (d.demo ? 'demo data' : 'live car data'));
-            add('GEAR / SPEED', 'stage ' + (d.stage || '-') + '  gear ' + (d.gear === undefined ? '-' : d.gear) + '  ' + (isN(d.speed) ? Math.round(d.speed) + ' km/h' : 'speed -') + '   ·   ' + rpmInfo());
             add('DRIVING MODE', 'the car sends: ' + (fd.modeRaw === null ? 'not reported' : JSON.stringify(fd.modeRaw)) + '  ->  ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode]);
-            add('TORQUE / POWER', () => hudOut.evInfo());
             add('PARKING', () => (park ? park.info() : 'link off') + (parkOn ? '   ·   view showing' : '   ·   view off (select reverse)'));
-            add('BLIND SPOT', () => (bs ? bs.info() : 'link off'));
             add('OUTSIDE', isN(live.outside) ? live.outside.toFixed(1) + ' C (' + Math.round((Date.now() - live.outsideAt) / 1000) + ' s old)' : 'nothing received');
-            add('WHEELS', slip ? slip.info() : 'wheel speeds: off');
             if (rear && settings.get('showRearSteer') !== false) add('REAR STEERING', rear.info());
-            add('ROUTE', routeLine());
-            add('CAR TRIP', carEta ? carEta.info() : 'not started yet (30 s after start)');
             add('GPS', () => hudOut.gpsInfo());
             add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
             add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
             add('DOWNLOAD', () => { const pg = mapRefresh && mapRefresh.progress && mapRefresh.progress(); return pg ? pg.steps.map((x) => ({ done: '\u2713 ', failed: 'x ', active: '> ', wait: '- ' })[x.state] + x.label + (x.note ? ' ' + x.note : '')).join('   ·   ') : '__skip__'; });
-            add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + route.left + ' km'
+            add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + (isFinite(route.left) ? route.left : '-') + ' km'
                 + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
             add('CAMERA RAW', () => camL.sample());
             add('GONG', () => (gong ? gong.info() : 'gong off'), () => (gong && /fail|not available/i.test(gong.info()) ? '#FF5A4E' : null));
-            add('ALERTS', alertInfo());
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
             return { rows, log: logBuf.slice() };
@@ -1028,10 +1021,13 @@ mgu.run({
             L.k = Math.max(0.5, Math.min(E.sel === 'nav' ? 1.5 : 2, Math.round(((L.k || 1) + (id === 'zin' ? 0.05 : -0.05)) * 100) / 100));
             fit(E.sel); hud.saveLayout();
         };
-        let down = null;
+        let down = null, logDrag = null;
         const touch = (phase, x, y) => {
-            if (E.diag) {                                      // the Diagnostic page is only read, but for its REFRESH MAP DATA button
+            if (E.diag) {                                      // the Diagnostic page is only read, but for its two buttons and the log's swipe (0.7.40)
                 down = null;
+                if (phase === 1) logDrag = x >= 1100 && y >= 90 ? { y, off0: E.logOff || 0 } : null;
+                else if (phase === 2 && logDrag) { if (!E.logOff) E.logSnap = logBuf.slice(); E.logOff = Math.max(0, logDrag.off0 + Math.round((y - logDrag.y) / 15)); }
+                else if (phase === 3) logDrag = null;
                 const mr = hud.mapRefresh && hud.mapRefresh();
                 if (phase === 1 && mr && x >= REFRESH_BTN.x && x < REFRESH_BTN.x + REFRESH_BTN.w && y >= REFRESH_BTN.y && y < REFRESH_BTN.y + REFRESH_BTN.h) mr.now();
                 const g = hud.gong && hud.gong(), G = GONG_BTN;
@@ -1142,18 +1138,50 @@ mgu.run({
             let D = { rows: [], log: [] };
             try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }
             const fit = (txt, w, size) => { let s0 = String(txt); while (s0.length > 8 && c.textWidth(s0, size, { literal: true }) > w) s0 = s0.slice(0, Math.floor(s0.length * 0.92)); return s0; };
-            let y = 92;
-            D.rows.forEach((r) => {
-                if (y > 404) return;                                     // 0.7.21 / 0.11.21: 15 px rows, so the blind spot memory and the map lines fit
-                c.text(r[0], 40, y, 12, '#FF9F1A', { font: 'bold', literal: true });
-                c.text(fit(r[1], 1380, 12), 190, y, 12, r[2] || '#E6E8EB', { literal: true });
-                y += 15;
+            // 0.7.40: the readings on the left in a larger font, long ones wrapped; the log on the right in its own column (30 % of the width,
+            // from under the buttons to the bottom), swiped up / down to scroll back; the buttons and the progress bar stay where they were
+            const O = { literal: true }, LOG_X = 1110, LOG_W = 460, LOG_Y = 96, LOG_B = 508, LOG_LH = 15, VAL_X = 200, VAL_W = 870;
+            const wrap = (txt, w, size, maxLines) => {
+                const out = []; let s0 = String(txt);
+                while (s0.length && out.length < maxLines) {
+                    if (c.textWidth(s0, size, O) <= w) { out.push(s0); s0 = ''; break; }
+                    let lo = 1, hi = s0.length;
+                    while (lo < hi) { const m = Math.ceil((lo + hi) / 2); if (c.textWidth(s0.slice(0, m), size, O) <= w) lo = m; else hi = m - 1; }
+                    let cut = lo; const sp = s0.lastIndexOf(' ', cut); if (sp > cut * 0.6) cut = sp;
+                    out.push(s0.slice(0, cut).trimEnd()); s0 = s0.slice(cut).trimStart();
+                }
+                if (s0.length && out.length) out[out.length - 1] = fit(out[out.length - 1], w - 14, size) + ' ...';
+                return out;
+            };
+            // the biggest font that still fits the rows (a long map or download line wraps to up to 3 lines)
+            let FS = 13, LH = 18, rowLines = [];
+            for (const sz of [17, 16, 15, 14, 13]) {
+                const lh = Math.round(sz * 1.4), rl = D.rows.map((r) => wrap(r[1], VAL_W, sz, 3));
+                FS = sz; LH = lh; rowLines = rl;
+                if (rl.reduce((n, l) => n + l.length, 0) * lh + D.rows.length * 5 <= LOG_B - 100) break;
+            }
+            let y = 108;
+            D.rows.forEach((r, i) => {
+                const ls = rowLines[i];
+                c.text(r[0], 40, y, FS, '#FF9F1A', { font: 'bold', literal: true });
+                ls.forEach((l, k) => { if (y + k * LH <= LOG_B + 6) c.text(l, VAL_X, y + k * LH, FS, r[2] || '#E6E8EB', O); });
+                y += ls.length * LH + 5;
             });
-            c.fillRect(40, y + 2, 1520, 1, '#2A2E35');
-            c.text('LOG', 40, y + 20, 13, '#FF9F1A', { font: 'bold', literal: true });
-            const room = Math.max(1, Math.floor((512 - (y + 20)) / 15)), lines = D.log.slice(-room);
-            lines.forEach((l, i) => c.text(fit(l, 1380, 12), 190, y + 20 + i * 15, 12, '#B8BDC4', { literal: true }));
-            if (!lines.length) c.text('nothing logged yet', 190, y + 20, 12, t.dim, { literal: true });
+            c.fillRect(LOG_X - 8, 92, 1, 420, '#2A2E35');
+            c.text('LOG', LOG_X, 108, 13, '#FF9F1A', { font: 'bold', literal: true });
+            const src = (E.logOff > 0 && E.logSnap) ? E.logSnap : D.log, vis = [];
+            if (!E.logWrap) E.logWrap = new Map();
+            src.forEach((l) => {
+                let w = E.logWrap.get(l);
+                if (!w) { w = wrap(l, LOG_W - 14, 12, 4); if (E.logWrap.size > 400) E.logWrap.clear(); E.logWrap.set(l, w); }
+                w.forEach((x, k) => vis.push(k ? '   ' + x : x));
+            });
+            const cap = Math.floor((LOG_B - 126) / LOG_LH) + 1, maxOff = Math.max(0, vis.length - cap);
+            E.logOff = Math.max(0, Math.min(E.logOff || 0, maxOff)); if (!E.logOff) E.logSnap = null;
+            const first = Math.max(0, vis.length - cap - E.logOff), shown = vis.slice(first, first + cap);
+            shown.forEach((l, i) => c.text(l, LOG_X, 126 + i * LOG_LH, 12, '#B8BDC4', O));
+            if (!shown.length) c.text('nothing logged yet', LOG_X, 126, 12, t.dim, O);
+            if (maxOff > 0) { const h = LOG_B - 112, bh = Math.max(24, h * cap / vis.length), by = 112 + (h - bh) * first / maxOff; c.roundRect(1583, 112, 3, h, 2, '#2A2E35'); c.roundRect(1583, by, 3, bh, 2, '#8A9099'); }
         };
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
