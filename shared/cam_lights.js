@@ -22,7 +22,8 @@ const num = (v) => {
 };
 
 function createCamLights(log, codes) {
-    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null };
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, lastCode: undefined, hist: [], sample: {}, lastReal: null };
+    const speedNow = () => st.speed;
     const red = () => num(codes && codes.red && codes.red()) || 3;
     const green = () => num(codes && codes.green && codes.green()) || 2;
 
@@ -37,6 +38,13 @@ function createCamLights(log, codes) {
             if (!v) return;
             const id = num(v.trafficLightID), c = num(v.trafficLightColor), q = num(v.qualityRecognitionTrafficLight), now = Date.now();
             st.n++;
+            // 0.7.39: every change of the colour code, with the time and the raw message, for the Diagnostic page
+            if (c !== st.lastCode) {
+                st.lastCode = c;
+                st.hist.push(new Date().toTimeString().slice(0, 8) + ' code ' + c + (q !== null ? ' q' + q : '') + (speedNow() !== null ? ' @' + Math.round(speedNow()) + 'km/h' : ''));
+                if (st.hist.length > 10) st.hist.shift();
+                try { st.sample[String(c)] = JSON.stringify(v).slice(0, 170); if (c !== 15 && c !== 0 && c !== null) st.lastReal = String(c); } catch (e2) { /* next */ }
+            }
             if (c !== null) {
                 const k = String(c);
                 if (!st.seen[k]) log.info('traffic light camera: first colour code ' + c + ' (light ' + id + ', quality ' + q + ')');
@@ -86,7 +94,11 @@ function createCamLights(log, codes) {
             : 'nothing from the front camera yet (stop at a traffic light)';
     }
 
-    return { onRaw, speed, now, go, info };
+    /** the last colour code changes, newest last: for the Diagnostic page */
+    const history = () => (st.hist.length ? st.hist.join('  ·  ') : 'nothing yet');
+    /** the raw message of the last real colour (not none) the camera sent */
+    const sample = () => (st.lastReal ? 'code ' + st.lastReal + ': ' + st.sample[st.lastReal] : 'no colour seen yet');
+    return { onRaw, speed, now, go, info, history, sample };
 }
 
 module.exports = { createCamLights };

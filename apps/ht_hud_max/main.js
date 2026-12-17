@@ -105,7 +105,7 @@ function startHud(ctx) {
         const camL = createCamLights(log, { red: () => settings.get('camRedCode'), green: () => settings.get('camGreenCode') });
         let gong = null;
         try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
-        let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet', standCol = null, standAt = 0, camPrevCol = null, camPrevAt = 0, stopUntil = 0, flashUntil = 0;
+        let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet', standCol = null, standAt = 0, goShownN = 0, camPrevCol = null, camPrevAt = 0, stopUntil = 0, flashUntil = 0;
         try {   // 0.7.31: once, red 1 / green 3 (the first guess, kept by updates) becomes red 3 / green 2, as the X5 showed; a marker file keeps it to once
             const fs = require('fs'), mk = require('path').join((ctx && ctx.dataDir) || '.', 'cam_codes_moved');
             if (!fs.existsSync(mk)) {
@@ -540,7 +540,7 @@ function startHud(ctx) {
                 if (settings.get('showLights') !== false && !d.demo) {
                     const lt = lights.update(pos.fix(), Date.now()), nowT = Date.now();
                     const still = isN(d.speed) && d.speed < 3, spd = isN(d.speed) ? d.speed : 0;
-                    // 0.7.38: the light copies what the front camera sees, at any distance: green, amber, red. The map only adds the metres
+                    // 0.7.38: the light copies what the front camera sees, at any distance: green, amber, red, as a compact light with no metres. Until the camera reads the colour the map's light shows with its metres
                     // (its point is the middle of the junction, 20 to 30 m beyond the stop line). Standing at a light (below 3 km/h) the colour
                     // stays on with no metres; with no map light the camera's light shows alone up to 80 km/h (above that its lane signals
                     // looked like traffic lights on the motorway)
@@ -555,8 +555,8 @@ function startHud(ctx) {
                     if (still && standCol && nowT - standAt < 4000) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: standCol }; litNearAt = nowT; }   // a long red keeps GO armed
                     else {
                         if (!still) standCol = null;
-                        if (lt && lt.m !== null) { la = lt; if (cn) { la.colour = cn; litNearAt = nowT; } else if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }
-                        else if (cn && spd <= 80) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: cn }; litNearAt = nowT; }
+                        if (lt && lt.m !== null && !cn) { la = lt; if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }              // the map's light with its metres until the camera reads the colour
+                        else if (cn && (spd <= 80 || (lt && lt.m !== null))) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: cn }; litNearAt = nowT; }
                     }
                     if (la) {
                         if (nowT < stopUntil && la.colour !== 'green' && !still) la.stop = true;   // no STOP once the car stands
@@ -566,7 +566,11 @@ function startHud(ctx) {
                 }
                 const goNow = !d.demo && settings.get('showGo') !== false && camL.go() && Date.now() - litNearAt < 30000;   // 0.7.30: only at a light the map knows
                 if (goNow) out.alerts.unshift({ kind: 'go', raw: 'trafficLightGreen', m: null, limit: null });
-                if (goNow && !goWas && gong && settings.get('chimeGo') !== false) gong.play('GO');
+                if (goNow && !goWas) {                                       // 0.7.39: every GO is logged with what the gong player answered
+                    goShownN++;
+                    if (gong && settings.get('chimeGo') !== false) Promise.resolve(gong.play('GO')).then((ok) => log.info('GO ' + goShownN + ': gong ' + (ok ? 'played' : 'NOT played (' + gong.info() + ')')));
+                    else log.info('GO ' + goShownN + ': ' + (gong ? 'gong switched off in the settings' : 'no gong player'));
+                }
                 goWas = !!goNow;
                 out.tca = settings.get('showTca') !== false && !d.demo ? cams.update(pos.fix(), Date.now()) : null;   // 0.7.16 / 0.11.16: the TCA element
                 if (out.tca && !tcaWas) {                                   // 0.7.31: counted and logged, so the Diagnostic page shows whether the gong was asked
@@ -845,7 +849,10 @@ function startHud(ctx) {
             add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + route.left + ' km'
                 + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
-            add('LIGHT CAMERA', () => camL.info() + '   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast + (gong && /fail/i.test(gong.info()) ? '   ·   GONG: ' + gong.info() : ''), () => (gong && /fail/i.test(gong.info()) ? '#FF5A4E' : null));
+            add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
+            add('CAMERA CODES', () => camL.history());
+            add('CAMERA RAW', () => camL.sample());
+            add('GONG', () => (gong ? gong.info() : 'gong off'), () => (gong && /fail|not available/i.test(gong.info()) ? '#FF5A4E' : null));
             add('ALERTS', alertInfo());
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
