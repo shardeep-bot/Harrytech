@@ -237,8 +237,10 @@ function drawAlerts(cv, d) {
         cv.text('GO', x0 + 26 + 30, y + 7, 20, '#000000', { align: 'center', font: 'bold', literal: true });
         return;
     }
-    if (x.kind === 'light') {                                        // 0.7.14: a traffic light ahead (OpenStreetMap); 0.7.26: in the colour the front camera sees
-        const tw = dist ? cv.textWidth(dist, 20, O) : 0, w = 26 + Math.max(tw, x.colour && !dist ? 0 : tw) + 18, x0 = cx - w / 2;
+    if (x.kind === 'light') {
+        if (x.flash && Math.floor(Date.now() / 250) % 2) return;       // 0.7.38: a red turning green blinks, 0.25 s on / 0.25 s off
+        const dd = x.stop ? 'STOP' : dist;                             // 0.7.38: green turning amber / red on the way: STOP instead of the metres                                        // 0.7.14: a traffic light ahead (OpenStreetMap); 0.7.26: in the colour the front camera sees
+        const tw = dd ? cv.textWidth(dd, 20, O) : 0, w = 26 + Math.max(tw, x.colour && !dd ? 0 : tw) + 18, x0 = cx - w / 2;
         const box = x.colour === 'red' ? '#FF3B30' : x.colour === 'green' ? '#34C759' : AMBER;
         cv.roundRect(x0, y - 17, w, 34, 8, box);
         cv.roundRect(x0 + 8, y - 13, 12, 26, 4, '#000000');
@@ -246,7 +248,7 @@ function drawAlerts(cv, d) {
         cv.circle(x0 + 14, y - 7, x.colour === 'red' ? 4 : 3, lit('#FF3B30', x.colour === 'red'));
         cv.circle(x0 + 14, y, x.colour === 'amber' ? 4 : 3, lit('#FFB000', x.colour === 'amber'));
         cv.circle(x0 + 14, y + 7, x.colour === 'green' ? 4 : 3, lit('#34C759', x.colour === 'green'));
-        if (dist) cv.text(dist, x0 + 26 + tw / 2, y + 7, 20, '#000000', { align: 'center', font: 'bold', literal: true });
+        if (dd) cv.text(dd, x0 + 26 + tw / 2, y + 7, 20, '#000000', { align: 'center', font: 'bold', literal: true });
         return;
     }
     const word = x.kind === 'camera' ? 'CAM' : x.kind === 'traffic' ? 'JAM' : 'CAUTION', col = x.kind === 'traffic' ? RED : AMBER;

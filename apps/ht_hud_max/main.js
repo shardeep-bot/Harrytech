@@ -105,7 +105,7 @@ function startHud(ctx) {
         const camL = createCamLights(log, { red: () => settings.get('camRedCode'), green: () => settings.get('camGreenCode') });
         let gong = null;
         try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
-        let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet';
+        let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet', standCol = null, standAt = 0, camPrevCol = null, camPrevAt = 0, stopUntil = 0, flashUntil = 0;
         try {   // 0.7.31: once, red 1 / green 3 (the first guess, kept by updates) becomes red 3 / green 2, as the X5 showed; a marker file keeps it to once
             const fs = require('fs'), mk = require('path').join((ctx && ctx.dataDir) || '.', 'cam_codes_moved');
             if (!fs.existsSync(mk)) {
@@ -538,11 +538,31 @@ function startHud(ctx) {
                 camL.speed(d.speed);
                 const camNow = !d.demo && settings.get('showLightColour') !== false ? camL.now() : null;
                 if (settings.get('showLights') !== false && !d.demo) {
-                    const lt = lights.update(pos.fix(), Date.now());
-                    // 0.7.30: the camera's colour only for a light the map has within 150 m; the camera's light alone (no metres) is gone,
-                    // as it also showed motorway lane signals (green arrows) as traffic lights
-                    if (lt) { if (camNow && lt.m !== null && lt.m <= LIGHT_COLOUR_M) { lt.colour = camNow.col; litNearAt = Date.now(); } out.alerts.push(lt); }
-                    if (lt && lt.m !== null && lt.m <= LIGHT_COLOUR_M) litNearAt = Date.now();
+                    const lt = lights.update(pos.fix(), Date.now()), nowT = Date.now();
+                    const still = isN(d.speed) && d.speed < 3, spd = isN(d.speed) ? d.speed : 0;
+                    // 0.7.38: the light copies what the front camera sees, at any distance: green, amber, red. The map only adds the metres
+                    // (its point is the middle of the junction, 20 to 30 m beyond the stop line). Standing at a light (below 3 km/h) the colour
+                    // stays on with no metres; with no map light the camera's light shows alone up to 80 km/h (above that its lane signals
+                    // looked like traffic lights on the motorway)
+                    const cn = camNow ? camNow.col : null;
+                    if (cn && cn !== camPrevCol) {
+                        if (camPrevCol === 'green' && (cn === 'amber' || cn === 'red') && spd > 8) stopUntil = nowT + 6000;     // STOP: no gong
+                        if ((camPrevCol === 'red' || camPrevCol === 'amber') && cn === 'green') flashUntil = nowT + 4000;     // the switch to green blinks
+                    }
+                    if (cn) { camPrevCol = cn; camPrevAt = nowT; } else if (nowT - camPrevAt > 15000) camPrevCol = null;
+                    if (still && cn) { standCol = cn; standAt = nowT; }
+                    let la = null;
+                    if (still && standCol && nowT - standAt < 4000) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: standCol }; litNearAt = nowT; }   // a long red keeps GO armed
+                    else {
+                        if (!still) standCol = null;
+                        if (lt && lt.m !== null) { la = lt; if (cn) { la.colour = cn; litNearAt = nowT; } else if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }
+                        else if (cn && spd <= 80) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: cn }; litNearAt = nowT; }
+                    }
+                    if (la) {
+                        if (nowT < stopUntil && la.colour !== 'green' && !still) la.stop = true;   // no STOP once the car stands
+                        if (nowT < flashUntil && la.colour === 'green') la.flash = true;
+                        out.alerts.push(la);
+                    }
                 }
                 const goNow = !d.demo && settings.get('showGo') !== false && camL.go() && Date.now() - litNearAt < 30000;   // 0.7.30: only at a light the map knows
                 if (goNow) out.alerts.unshift({ kind: 'go', raw: 'trafficLightGreen', m: null, limit: null });
@@ -805,7 +825,7 @@ function startHud(ctx) {
         };
         /** 0.7.9 / 0.11.9: everything for the Diagnostic page, as [heading, text] rows, then the last log lines */
         const diagLines = () => {
-            const rows = [], add = (h, t, col) => { try { rows.push([h, typeof t === 'function' ? String(t()) : String(t), typeof col === 'function' ? col() : col]); } catch (e) { rows.push([h, 'error: ' + (e && e.message || e)]); } };
+            const rows = [], add = (h, t, col) => { try { { const tx = typeof t === 'function' ? String(t()) : String(t); if (tx !== '__skip__') rows.push([h, tx, typeof col === 'function' ? col() : col]); } } catch (e) { rows.push([h, 'error: ' + (e && e.message || e)]); } };
             const fd = frameData(), d = car.data();
             add('HUD', status() + '   ·   look ' + (settings.get('look') || '-') + '   ·   ' + (d.demo ? 'demo data' : 'live car data'));
             add('GEAR / SPEED', 'stage ' + (d.stage || '-') + '  gear ' + (d.gear === undefined ? '-' : d.gear) + '  ' + (isN(d.speed) ? Math.round(d.speed) + ' km/h' : 'speed -') + '   ·   ' + rpmInfo());
@@ -821,6 +841,7 @@ function startHud(ctx) {
             add('GPS', () => hudOut.gpsInfo());
             add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
             add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
+            add('DOWNLOAD', () => { const pg = mapRefresh && mapRefresh.progress && mapRefresh.progress(); return pg ? pg.steps.map((x) => ({ done: '\u2713 ', failed: 'x ', active: '> ', wait: '- ' })[x.state] + x.label + (x.note ? ' ' + x.note : '')).join('   ·   ') : '__skip__'; });
             add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + route.left + ' km'
                 + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
@@ -1088,7 +1109,16 @@ mgu.run({
         ui.onClick('BTN_DIAG', () => { E.diag = !E.diag; diagLabel(); });
         const paintDiag = (c, t) => {
             c.text('DIAGNOSTIC', 40, 64, 22, t.text, { font: 'bold', literal: true });
-            c.text('every reading the HUD uses, and the last log lines  ·  tap Configurator to go back', 210, 62, 13, t.dim, { literal: true });
+            {   // 0.7.38: while the map refresh runs, the subtitle becomes a progress bar: step, what is downloading, from where, how much, and a bar
+                const mr0 = hud.mapRefresh && hud.mapRefresh(), pg = mr0 && mr0.progress ? mr0.progress() : null;
+                if (pg) {
+                    let h = pg.head; while (h.length > 12 && c.textWidth(h, 13, { literal: true }) > 1020) h = h.slice(0, Math.floor(h.length * 0.94));
+                    c.text(h, 210, 60, 13, '#FFD12E', { font: 'bold', literal: true });
+                    c.roundRect(210, 68, 900, 10, 5, '#2A2A30');
+                    c.roundRect(210, 68, Math.max(10, Math.round(900 * pg.pct / 100)), 10, 5, '#FFD12E');
+                    c.text(pg.pct + '%', 1120, 78, 13, '#FFD12E', { font: 'bold', literal: true });
+                } else c.text('every reading the HUD uses, and the last log lines  ·  tap Configurator to go back', 210, 62, 13, t.dim, { literal: true });
+            }
             {   // the REFRESH MAP DATA button: the car fetches the traffic lights and speed cameras now, over the hotspot
                 const mr = hud.mapRefresh && hud.mapRefresh(), b = REFRESH_BTN, busy = !!(mr && mr.busy());
                 const res = mr ? mr.result() : null, fresh = mr && Date.now() - mr.resultAt() < 15000;   // the outcome shows on the button for 15 s

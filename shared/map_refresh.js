@@ -101,7 +101,7 @@ function leaseLookup(lease) {
 
 /* ---------- download ---------- */
 /** HUD Max 0.7.26: a plain GET (the Lufop camera list the GitHub job keeps in the repository); resolves the text */
-function getText(url, lease) {
+function getText(url, lease, onBytes) {
     return new Promise((resolve, reject) => {
         const u = urlp.parse(url), lib = u.protocol === 'http:' ? http : https;
         let done = false;
@@ -109,7 +109,7 @@ function getText(url, lease) {
         const req = lib.get({ hostname: u.hostname, port: u.port, path: u.path, lookup: leaseLookup(lease), family: 4,
             localAddress: lease && lease.ip && net.isIPv4(lease.ip) ? lease.ip : undefined, headers: { 'User-Agent': UA } }, (res) => {
             const parts = []; let n = 0;
-            res.on('data', (b) => { n += b.length; if (n > MAX_BYTES) { req.abort(); fail(new Error('answer too big')); } else parts.push(b); });
+            res.on('data', (b) => { n += b.length; if (onBytes) onBytes(n); if (n > MAX_BYTES) { req.abort(); fail(new Error('answer too big')); } else parts.push(b); });
             res.on('end', () => { if (done) return; if (res.statusCode !== 200) return fail(new Error('HTTP ' + res.statusCode)); done = true; resolve(Buffer.concat(parts).toString('utf8')); });
             res.on('error', fail);
         });
@@ -151,7 +151,7 @@ async function fetchLufop(lz, lease, progress) {
     return { data: encode(keep), count: keep.length, fetched: today() + ' (in the car)', calls };
 }
 
-function post(server, query, lease) {
+function post(server, query, lease, onBytes) {
     return new Promise((resolve, reject) => {
         const u = urlp.parse(server), body = 'data=' + encodeURIComponent(query);
         const lib = u.protocol === 'http:' ? http : https;
@@ -164,7 +164,7 @@ function post(server, query, lease) {
                 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
         }, (res) => {
             const parts = []; let n = 0;
-            res.on('data', (b) => { n += b.length; if (n > MAX_BYTES) { req.abort(); fail(new Error('answer too big')); } else parts.push(b); });
+            res.on('data', (b) => { n += b.length; if (onBytes) onBytes(n); if (n > MAX_BYTES) { req.abort(); fail(new Error('answer too big')); } else parts.push(b); });
             res.on('end', () => {
                 if (done) return;
                 let buf = Buffer.concat(parts);
@@ -261,7 +261,7 @@ const dayMs = (d) => { const t = Date.parse(String(d || '') + 'T12:00:00Z'); ret
  */
 function createMapRefresh(opts) {
     const log = opts.log || console, file = path.join(opts.dataDir || '.', FILE);
-    const st = { info: JSON.parse(JSON.stringify(opts.builtIn || {})), source: 'built into the app', state: 'waiting', result: null, resultAt: 0, lastTry: 0, lastErr: '', busy: false, started: Date.now(), timer: null };
+    const st = { info: JSON.parse(JSON.stringify(opts.builtIn || {})), source: 'built into the app', state: 'waiting', result: null, resultAt: 0, lastTry: 0, lastErr: '', busy: false, started: Date.now(), timer: null, prog: null, zones: null };
 
     // data saved by an earlier refresh in the car, when it is newer than what the app was built with
     try {
@@ -273,49 +273,83 @@ function createMapRefresh(opts) {
             log.info('map data: using the car\'s own copy of ' + saved.info.lights.refreshed);
         }
         if (saved.lastTry) st.lastTry = saved.lastTry;
+        if (Array.isArray(saved.zones)) st.zones = saved.zones;
     } catch (e) { /* none saved yet */ }
 
-    async function fetchOne(query, label) {
+    /** 0.7.38: what the refresh is doing, for the Diagnostic page's progress bar: steps, bytes of the current download, a wait between tries */
+    const P = {
+        begin: (list) => { st.prog = { steps: list.map((l) => ({ label: l, state: 'wait' })), i: 0, bytes: 0, frac: 0, t0: Date.now(), stepAt: Date.now(), host: '', note: '', waitUntil: 0 }; },
+        start: (i, host) => { const q = st.prog; if (!q) return; q.i = i; q.steps[i].state = 'active'; q.bytes = 0; q.frac = 0; q.stepAt = Date.now(); q.host = host || ''; q.note = ''; q.waitUntil = 0; },
+        done: (i, note) => { const q = st.prog; if (!q) return; q.steps[i].state = 'done'; q.steps[i].note = note || ''; q.bytes = 0; q.frac = 0; q.note = ''; q.waitUntil = 0; },
+        fail: (i, note) => { const q = st.prog; if (!q) return; q.steps[i].state = 'failed'; q.steps[i].note = note || ''; q.waitUntil = 0; },
+        bytes: (n) => { if (st.prog) st.prog.bytes = n; },
+    };
+
+    /** one download, step i: tries each server, and when they all say "busy" (502, 503, 504, 429, a web page) waits and goes round again, up to 4 rounds */
+    async function fetchOne(query, label, i) {
         let last = null;
         const lease = readLease(opts.dataDir);
         if (!lease) throw Object.assign(new Error('no internet from the Store (no uplink lease: hotspot on, Store Online? after an update, restart the head unit once)'), { code: 'NOLEASE' });
         st.lease = lease;
-        const servers = opts.servers || SERVERS;
-        for (let i = 0; i < servers.length; i++) {
-            const host = urlp.parse(servers[i]).host + (servers[i].indexOf('http:') === 0 ? ' (http)' : '');
-            st.state = 'downloading ' + label + ' from ' + host;
-            try { const j = await post(servers[i], query, lease); return j; } catch (e) {
-                last = why(e);
-                log.warn('map refresh: ' + label + ' from ' + host + ' failed: ' + last);
-                // no internet at all: the other servers will not do better
-                if (/no internet|blocked by the car/.test(last)) break;
+        const servers = opts.servers || SERVERS, ROUNDS = opts.rounds || 4, WAIT = opts.waitMs === undefined ? 15000 : opts.waitMs;
+        for (let r = 0; r < ROUNDS; r++) {
+            let hard = false;
+            for (let k = 0; k < servers.length; k++) {
+                const host = urlp.parse(servers[k]).host + (servers[k].indexOf('http:') === 0 ? ' (http)' : '');
+                st.state = 'downloading ' + label + ' from ' + host;
+                P.start(i, host); if (st.prog && r) st.prog.note = 'round ' + (r + 1) + ' of ' + ROUNDS;
+                try { return await post(servers[k], query, lease, P.bytes); } catch (e) {
+                    last = why(e);
+                    log.warn('map refresh: ' + label + ' from ' + host + ' failed: ' + last);
+                    if (/no internet|blocked by the car|uplink/.test(last)) { hard = true; break; }   // no internet at all: the other servers will not do better
+                }
             }
+            if (hard || r === ROUNDS - 1) break;
+            const w = WAIT * (r + 1);
+            st.state = 'servers busy, trying ' + label + ' again in ' + Math.round(w / 1000) + ' s';
+            if (st.prog) { st.prog.waitUntil = Date.now() + w; st.prog.note = 'servers busy: ' + String(last || '').slice(0, 40); }
+            await new Promise((res) => setTimeout(res, w));
         }
         throw new Error(last || 'no server answered');
     }
 
     async function run(byHand) {
         if (st.busy) return;
-        st.busy = true; st.lastTry = Date.now(); st.resultAt = 0;
+        st.busy = true; st.lastTry = Date.now(); st.resultAt = 0; st.brussels = 0;
+        const lufopApi = !!(byHand && opts.lufop && opts.lufop.key);
+        const labels = ['traffic lights (NL, BE)', 'speed cameras (NL, BE, DE)'];
+        let iZ = -1, iB = -1, iX = -1;
+        if (opts.zones) { iZ = labels.length; labels.push('average-speed zones (NL, BE)'); }
+        if (opts.zones && opts.brussels) { iB = labels.length; labels.push('Brussels sections'); }
+        if (lufopApi || opts.extraUrl) { iX = labels.length; labels.push(lufopApi ? 'Lufop cameras (BE), about 11 min' : 'Lufop camera list (BE)'); }
+        P.begin(labels);
         try {
-            const lj = await fetchOne(LIGHTS_Q, 'traffic lights');
+            const lj = await fetchOne(LIGHTS_Q, 'traffic lights', 0);
             st.state = 'working out the junctions';
             const L = buildLights(lj);
-            const cj = await fetchOne(CAMS_Q, 'speed cameras');
+            P.done(0, L.pts.length + '');
+            const cj = await fetchOne(CAMS_Q, 'speed cameras', 1);
             const C = buildCameras(cj);
-            let Z = null, zj = null;
+            P.done(1, C.pts.length + '');
+            let Z = null, zj = null, zoneWhy = '';
             if (opts.zones) {                                             // HUD Max 0.7.24: the average-speed zones, built as kit/tools/make_avg_zones.py does
-                zj = await fetchOne(ZONES_Q, 'average-speed zones');
-                st.state = 'working out the zones';
-                Z = buildZones(zj);
+                // 0.7.38: the zones are optional: when the servers stay busy the lights and cameras are still saved and the old zones kept
+                try {
+                    zj = await fetchOne(ZONES_Q, 'average-speed zones', iZ);
+                    st.state = 'working out the zones';
+                    Z = buildZones(zj);
+                    P.done(iZ, Z.length + '');
+                } catch (e) { zj = null; Z = null; zoneWhy = why(e); P.fail(iZ, 'kept the old zones'); log.warn('map refresh: zones failed (' + zoneWhy + '), kept the old ones'); }
+            }
+            if (Z) {
                 // HUD Max 0.7.37: the Brussels-Capital Region's official sections (none of them in OpenStreetMap); a failure keeps OSM's only
                 if (opts.brussels) {
                     try {
-                        st.state = 'downloading Brussels sections';
-                        const bz = brussels.toZones(JSON.parse(await getText(brussels.WFS, st.lease || readLease(opts.dataDir))));
-                        Z = Z.concat(bz); st.brussels = bz.length;
+                        st.state = 'downloading Brussels sections'; P.start(iB, 'data.mobility.brussels');
+                        const bz = brussels.toZones(JSON.parse(await getText(brussels.WFS, st.lease || readLease(opts.dataDir), P.bytes)));
+                        Z = Z.concat(bz); st.brussels = bz.length; P.done(iB, bz.length + '');
                         log.info('Brussels sections: ' + bz.length);
-                    } catch (e) { st.brussels = 0; log.warn('Brussels sections: ' + why(e) + ', OpenStreetMap zones only'); }
+                    } catch (e) { st.brussels = 0; P.fail(iB, 'OpenStreetMap zones only'); log.warn('Brussels sections: ' + why(e) + ', OpenStreetMap zones only'); }
                 }
             }
             // HUD Max 0.7.26: Lufop's Belgian cameras, from the list the GitHub job keeps up to date (the API key stays a GitHub
@@ -324,21 +358,23 @@ function createMapRefresh(opts) {
             if (byHand && opts.lufop && opts.lufop.key) {                  // 0.7.27: by hand, straight from the Lufop API
                 try {
                     const had = (st.info.extra || {}).count || 0;
-                    const r = await fetchLufop(opts.lufop, st.lease || readLease(opts.dataDir), (t) => { st.state = t; });
+                    P.start(iX, 'api.lufop.net');
+                    const r = await fetchLufop(opts.lufop, st.lease || readLease(opts.dataDir), (t) => { st.state = t; const m = /(\d+) of about (\d+)/.exec(t); if (m && st.prog) { st.prog.frac = +m[1] / Math.max(1, +m[2]); st.prog.note = t; } });
                     if (r.count >= 500 && r.count >= 0.8 * had) { X = r; log.info('Lufop cameras: ' + r.count + ' from the API in ' + r.calls + ' requests'); }
                     else log.warn('Lufop cameras: only ' + r.count + ' from the API, trying the list in the repository');
                 } catch (e) { log.warn('Lufop API: ' + why(e) + ', trying the list in the repository'); }
             }
             if (!X && opts.extraUrl) {
                 try {
-                    st.state = 'downloading Lufop cameras';
-                    const txt = await getText(opts.extraUrl, st.lease || readLease(opts.dataDir));
+                    st.state = 'downloading Lufop cameras'; P.start(iX, 'github.com (Harrytech)');
+                    const txt = await getText(opts.extraUrl, st.lease || readLease(opts.dataDir), P.bytes);
                     const m = /data:\s*'([^']*)'/.exec(txt), c = /count:\s*(\d+)/.exec(txt), f = /fetched:\s*'([^']*)'/.exec(txt);
                     const n = c ? parseInt(c[1], 10) : 0, had = (st.info.extra || {}).count || 0;
                     if (m && n >= 500 && n >= 0.8 * had) X = { data: m[1], count: n, fetched: f ? f[1] : '' };
                     else log.warn('Lufop cameras: ' + n + ' in the list, kept the old one');
                 } catch (e) { log.warn('Lufop cameras: ' + why(e) + ', kept the old list'); }
             }
+            if (iX >= 0) { if (X) P.done(iX, X.count + ''); else P.fail(iX, 'kept the old list'); }
             const old = st.info, small = (n, k) => n < 0.8 * ((old[k] || {}).count || 0);
             if (L.pts.length < 1000 || small(L.pts.length, 'lights')) throw new Error('too few traffic lights (' + L.pts.length + '): kept the old data');
             if (C.pts.length < 200 || small(C.pts.length, 'cameras')) throw new Error('too few speed cameras (' + C.pts.length + '): kept the old data');
@@ -349,18 +385,20 @@ function createMapRefresh(opts) {
                 cameras: { count: C.pts.length, from: C.from, osm: osm(cj), refreshed: today(), where: 'car' },
             };
             if (Z) info.zones = { count: Z.length, brussels: st.brussels || 0, osm: osm(zj), refreshed: today(), where: 'car' };
+            else if (old.zones) info.zones = old.zones;                    // 0.7.38: zones not downloaded this time: the old ones stay
             if (opts.extraUrl) info.extra = X ? { count: X.count, fetched: X.fetched, refreshed: today(), where: 'car' } : (old.extra || null);
             const lt = encode(L.pts), ct = encode(C.pts);
             const tmp = file + '.tmp';
             let keepX = null;
             if (!X) { try { keepX = JSON.parse(fs.readFileSync(file, 'utf8')).extra || null; } catch (e2) { keepX = null; } }
             const extraData = X ? X.data : keepX;
-            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || undefined, extra: extraData || undefined, lastTry: st.lastTry }));
+            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || st.zones || undefined, extra: extraData || undefined, lastTry: st.lastTry }));
             fs.renameSync(tmp, file);
+            if (Z) st.zones = Z;
             opts.apply(lt, ct, info, Z, extraData || null);
             st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
             st.result = 'ok'; st.resultAt = Date.now();
-            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (Z ? ', ' + Z.length + ' average-speed zones' + (st.brussels ? ' (' + st.brussels + ' Brussels)' : '') : '');
+            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (Z ? ', ' + Z.length + ' average-speed zones' + (st.brussels ? ' (' + st.brussels + ' Brussels)' : '') : opts.zones ? ', zones NOT updated (servers busy), old zones kept' : '');
             log.info('map refresh: ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras (map of ' + info.lights.osm + ')');
         } catch (e) {
             st.lastErr = why(e); st.state = 'FAILED ' + hhmm(Date.now()); st.result = 'failed'; st.resultAt = Date.now();
@@ -386,6 +424,18 @@ function createMapRefresh(opts) {
     return {
         now: () => { if (!st.busy) run(true); },
         busy: () => st.busy,
+        /** 0.7.38: for the progress bar: { pct 0-100, head: 'step 2 of 5: speed cameras ...', steps: [{label, state, note}], bytes } or null when idle */
+        progress: () => {
+            const q = st.prog; if (!q || !st.busy) return null;
+            const n = q.steps.length, done = q.steps.filter((x) => x.state === 'done' || x.state === 'failed').length;
+            const cur = q.steps[q.i], active = cur && cur.state === 'active';
+            let part = 0;
+            if (active) part = q.frac || (q.bytes ? Math.min(0.9, 0.9 * (1 - Math.exp(-q.bytes / 1.5e6))) : 0);   // downloads with no known size: climbs towards 90 % as bytes arrive
+            const mb = q.bytes >= 1e6 ? (q.bytes / 1e6).toFixed(1) + ' MB' : Math.round(q.bytes / 1024) + ' KB';
+            const wait = q.waitUntil > Date.now() ? ' · retry in ' + Math.ceil((q.waitUntil - Date.now()) / 1000) + ' s' : '';
+            const head = 'step ' + Math.min(n, q.i + 1) + ' of ' + n + ': ' + (cur ? cur.label : '') + (q.host ? ' from ' + q.host : '') + (q.bytes ? ' · ' + mb : '') + wait + (q.note ? ' · ' + q.note : '') + ' · ' + Math.round((Date.now() - q.t0) / 1000) + ' s';
+            return { pct: Math.min(99, Math.round(100 * (done + part) / n)), head, steps: q.steps.map((x) => ({ label: x.label, state: x.state, note: x.note || '' })), bytes: q.bytes };
+        },
         /** 'busy', 'ok', 'failed' or null (not tried since the app started): the Diagnostic page colours by it */
         result: () => (st.busy ? 'busy' : st.result),
         resultAt: () => st.resultAt,
