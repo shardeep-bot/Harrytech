@@ -1148,7 +1148,7 @@ mgu.run({
                     let lo = 1, hi = s0.length;
                     while (lo < hi) { const m = Math.ceil((lo + hi) / 2); if (c.textWidth(s0.slice(0, m), size, O) <= w) lo = m; else hi = m - 1; }
                     let cut = lo; const sp = s0.lastIndexOf(' ', cut); if (sp > cut * 0.6) cut = sp;
-                    out.push(s0.slice(0, cut).trimEnd()); s0 = s0.slice(cut).trimStart();
+                    out.push(s0.slice(0, cut).replace(/\s+$/, '')); s0 = s0.slice(cut).replace(/^\s+/, '');   // no trimEnd / trimStart: the head unit's script engine may not have them
                 }
                 if (s0.length && out.length) out[out.length - 1] = fit(out[out.length - 1], w - 14, size) + ' ...';
                 return out;
@@ -1186,7 +1186,17 @@ mgu.run({
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);
             if (!E.labelled) { E.labelled = true; diagLabel(); }
-            if (E.diag) { paintDiag(c, t); await ui.image('MAIN_GFX', c); return; }
+            if (E.diag) {
+                // 0.7.43: a fault while painting this page is shown on the page (and logged) and never leaves the old picture standing
+                try { paintDiag(c, t); } catch (e) {
+                    const msg = String(e && e.message || e);
+                    c.clear(t.bg); c.text('DIAGNOSTIC', 40, 64, 22, t.text, { font: 'bold', literal: true });
+                    c.text('the page could not be painted:', 40, 120, 18, '#FF5A4E', { font: 'bold', literal: true });
+                    c.text(msg.slice(0, 110), 40, 150, 16, '#E6E8EB', { literal: true });
+                    if (E.diagErr !== msg) { E.diagErr = msg; log.warn('Diagnostic page: ' + msg); }
+                }
+                await ui.image('MAIN_GFX', c); return;
+            }
             c.text('CONFIGURATOR', 40, 64, 22, t.text, { font: 'bold', literal: true });
             c.text(status(), 210, 62, 13, t.dim, { literal: true });   // the driving mode, the alerts and the readings: on the Diagnostic page
             const o = drawOpts(), pv = Draw.affine(c, PV.k, PV.x, PV.y);
