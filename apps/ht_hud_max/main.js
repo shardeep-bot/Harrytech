@@ -583,7 +583,18 @@ function startHud(ctx) {
             } catch (e) { out.alerts = []; }
             // an average-speed zone ahead or under the car (the GPS position against OpenStreetMap's zones)
             out.zone = null;
-            try { if (settings.get('showAvgZone') !== false && !d.demo) out.zone = zones.update(pos.fix(), Date.now()); } catch (e) { out.zone = null; }
+            try {
+                if (settings.get('showAvgZone') !== false && !d.demo) {
+                    out.zone = zones.update(pos.fix(), Date.now());
+                    // 0.7.44: the average is updated every 5 s so it stands still between (km left, state and limit stay live)
+                    const zn = out.zone, now = Date.now();
+                    if (zn && zn.state === 'in') {
+                        const H = (live.zoneHold = live.zoneHold || {});
+                        if (H.n !== zn.name || H.state !== zn.state || now - H.at >= 5000 || now < H.at) { H.n = zn.name; H.state = zn.state; H.at = now; H.avg = zn.avg; }
+                        out.zone = Object.assign({}, zn, { avg: H.avg });
+                    } else live.zoneHold = null;
+                }
+            } catch (e) { out.zone = null; }
             const engineOn = isN(d.rpm) && d.rpm >= 400, elecOn = isN(out.evDrive) && out.evDrive > 3;
             // what drives the car: with the engine off the car runs electric, also standing still (the HUD only shows while the car is on);
             // before 0.6.3 a car standing in electric mode showed nothing (neither motor was pulling)

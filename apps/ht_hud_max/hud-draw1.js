@@ -192,19 +192,16 @@ function drawAvgZone(cv, d, cx, y) {
     const x0 = cx - 50, colOf = (v) => (!isNum(v) || !(z.limit > 0) ? WHITE : v <= z.limit ? WHITE : v <= z.limit + 3 ? AMBER : RED);
     if (z.state === 'ahead') {
         const dist = z.m >= 1000 ? (z.m / 1000).toFixed(1) + ' km' : Math.round(z.m / 10) * 10 + ' m';
-        cv.text('AVG ZONE', x0, y - 3, SMALL, DAY ? WHITE : DIMA, L);
-        cv.text(dist, x0, y + 17, SMALL, WHITE, L);
+        cv.text('AVG ZONE AHEAD', x0, y - 3, SMALL, WHITE, L);   // 0.7.44: white, not dim
+        cv.text(dist, x0, y + 20, BIG, WHITE, L);
         return;
     }
     const w = cv.text(num(z.avg), x0, y + 9, BIG, colOf(z.avg), L);
     cv.text('avg', x0 + (isNum(w) && w > 0 ? w : cv.textWidth(num(z.avg), BIG, L)) + 5, y + 9, SMALL, DAY ? WHITE : DIMA, L);
     const rx = cx + 34;
     if (z.state === 'done') { cv.text('zone end', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }
-    if (z.maxRest === undefined) { cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }   // no limit: km left only
-    const over = z.maxRest === null || (isNum(z.maxRest) && z.maxRest < 40);
-    const fast = !over && isNum(z.kmh) && z.kmh > z.maxRest + 1;                 // driving faster than the rest allows: amber
-    cv.text(over ? 'OVER' : 'max ' + num(z.maxRest), rx, y - 3, SMALL, over ? RED : fast ? AMBER : WHITE, L);
-    cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 17, SMALL, DAY ? WHITE : DIMA, L);
+    // 0.7.44: no max for the rest any more: the km left only
+    cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L);
 }
 
 /**
