@@ -648,7 +648,7 @@ function startHud(ctx) {
         let drawOpts = () => ({
             redline: num('redline', 6500), theme: settings.get('theme') || 'classic', look: lookNow(),
             dialScale: (Number(settings.get('dialSize')) || 100) / 100, layout,
-            show: { eta: on('showEta'), avgZone: on('showAvgZone'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmTemps: on('showWarmTemps'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
+            show: { eta: on('showEta'), avgZone: on('showAvgZone'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmGbx: on('showWarmGbx'), warmOil: on('showWarmOil'), warmClt: on('showWarmClt'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
                 
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
@@ -839,7 +839,7 @@ function startHud(ctx) {
             add('GPS', () => hudOut.gpsInfo());
             add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
             add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
-            add('DOWNLOAD', () => { const pg = mapRefresh && mapRefresh.progress && mapRefresh.progress(); return pg ? pg.steps.map((x) => ({ done: '\u2713 ', failed: 'x ', active: '> ', wait: '- ' })[x.state] + x.label + (x.note ? ' ' + x.note : '')).join('   ·   ') : '__skip__'; });
+            add('DOWNLOAD', () => { const pg = mapRefresh && mapRefresh.progress && mapRefresh.progress(); return pg ? pg.steps.map((x) => ({ done: '\u2713 ', failed: 'x ', active: '> ', wait: '- ' })[x.state] + x.label + (x.note ? ' ' + x.note : '') + (x.size ? ' (' + x.size + ')' : '')).join('   ·   ') : '__skip__'; });
             add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + (isFinite(route.left) ? route.left : '-') + ' km'
                 + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
@@ -891,7 +891,7 @@ mgu.run({
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
         /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
         const PART_SETTING = Object.assign({ tca: ['showTca'], bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
-            gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmTemps: ['showWarmTemps'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
+            gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmGbx: ['showWarmGbx'], warmOil: ['showWarmOil'], warmClt: ['showWarmClt'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
         const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
         const setPart = (id, on) => {
             if (id === 'nav') { settings.set('navDirections', on ? 'route' : 'off'); return; }

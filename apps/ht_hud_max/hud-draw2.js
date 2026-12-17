@@ -415,8 +415,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmTemps', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca'];
+const PART_NAMES = { warmGbx: 'Gearbox temp (warming)', warmOil: 'Oil temp (warming)', warmClt: 'Coolant temp (warming)', tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmGbx', 'warmOil', 'warmClt', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca'];
 // Max 3: four more parts, all off until switched on (Settings or the Layout editor)
 const STATS = ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range', 'coolant', 'oil'];     // small value + label parts, in the right zone's slots
 const PART_ORDER_3 = PART_ORDER.concat(['torqueLine', 'powerLine', 'torqueText', 'powerText', 'rpmL', 'mBar'], STATS);
@@ -444,7 +444,9 @@ function baseBox(id, o) {
         case 'gear': return c({ x: CX_G - 54, y: dcy - 38, w: 108, h: 76 });
         case 'mstripes': return c({ x: CX_G - 31, y: dcy + 40, w: 62, h: 8 });
         case 'source': return c({ x: CX_G - 20, y: dcy + 52, w: 40, h: 16 });
-        case 'warmTemps': return c({ x: 238, y: 244, w: 300, h: 24, ax: 238 });   // 0.7.2: along the bottom, inside the visible picture
+        case 'warmGbx': return c({ x: 332, y: 214, w: 140, h: 22, ax: 332 });   // 0.7.41: the three warm-up temperatures, one under the other
+        case 'warmOil': return c({ x: 332, y: 236, w: 140, h: 22, ax: 332 });
+        case 'warmClt': return c({ x: 332, y: 258, w: 140, h: 22, ax: 332 });
         case 'rear': return c({ x: CX_G - 52, y: dcy + 78, w: 104, h: 16 });
         case 'mBar': return c({ x: 50, y: 58, w: 250, h: 40 });
         case 'rpmL': return c({ x: 50, y: 56, w: 290, h: 66, ax: 50, ay: 56 });
@@ -600,23 +602,20 @@ function drawHud(cv, d, o) {
     });
     // while not warm: the temperature furthest from warm (OIL, CLT coolant, GBX gearbox; blue while cold, amber while warming) at the left edge,
     // and under it when it will be ready ("in 12 min", worked out from how fast it rises), "engine off" when only the engine warms it
-    P('warmTemps', (cv) => {
-        // 0.7.2: every part not warm yet in one row along the bottom, inside the visible picture (the left edge, where it was, is outside
-        // what the HUD shows): name and temperature (blue cold, amber warming), then when it will be ready; drawn on black so nothing shows through
-        if (show.warmTemps !== false && d.warm && d.warm !== 'WARM' && d.warmLate && d.warmLate.length) {
-            const SHORT = { OIL: 'OIL', COOLANT: 'CLT', GEARBOX: 'GBX' }, mins = (x) => (x.ready && x.ready.min ? x.ready.min : x.ready && (x.ready.off || x.ready.stalled) ? 999 : 0);
-            const b = baseBox('warmTemps', o), y = b.y + 18;
-            let x = b.x;
-            d.warmLate.slice().sort((p, q) => mins(q) - mins(p)).slice(0, 3).forEach((it) => {
-                const r = it.ready, a = (SHORT[it.name] || it.name) + ' ' + Math.round(it.v) + '\u00B0', t = r ? (r.off ? 'off' : r.stalled ? '--' : r.min + 'm') : '';
-                const aw = cv.textWidth(a, F15, TL), tw = t ? cv.textWidth(t, F15, TL) : 0;
-                cv.fillRect(x - 2, b.y + 2, aw + tw + 10, 21, '#000000');
-                cv.text(a, x, y, F15, it.cold ? BLUE : AMBER, TL);
-                if (t) cv.text(t, x + aw + 4, y, F15, WHITE, TL);
-                x += aw + tw + 16;
-            });
-        }
-    });
+    // 0.7.41: the warm-up temperatures are three parts of their own (gearbox oil, engine oil, coolant), each shown while it is not warm yet:
+    // name and temperature (blue cold, amber warming), then when it will be ready ("12m", "off" with the engine off, "--" when it stalled).
+    // Each one is placed, resized and switched on its own in the Configurator; the defaults stack them one under the other
+    const WARM_PARTS = { warmGbx: ['GEARBOX', 'GBX'], warmOil: ['OIL', 'OIL'], warmClt: ['COOLANT', 'CLT'] };
+    Object.keys(WARM_PARTS).forEach((id) => P(id, (cv) => {
+        if (show[id] === false || !d.warm || d.warm === 'WARM' || !d.warmLate) return;
+        const it = d.warmLate.find((x) => x.name === WARM_PARTS[id][0]);
+        if (!it) return;
+        const b = baseBox(id, o), y = b.y + 16, r = it.ready, a = WARM_PARTS[id][1] + ' ' + Math.round(it.v) + '\u00B0', t = r ? (r.off ? 'off' : r.stalled ? '--' : r.min + 'm') : '';
+        const aw = cv.textWidth(a, F15, TL), tw = t ? cv.textWidth(t, F15, TL) : 0;
+        cv.fillRect(b.x - 2, b.y + 1, aw + tw + 10, 20, '#000000');              // drawn on black so nothing shows through
+        cv.text(a, b.x, y, F15, it.cold ? BLUE : AMBER, TL);
+        if (t) cv.text(t, b.x + aw + 4, y, F15, WHITE, TL);
+    }));
     P('rear', (cv) => { if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '°', CX_G, dcy + 91, F15, WHITE, TC); });
     // Max 3's extra parts: each only when switched on
     if (o.look === 'max3') {

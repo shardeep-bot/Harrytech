@@ -123,14 +123,15 @@ function getText(url, lease, onBytes) {
  * 6.3 s apart for the free plan's 10 a minute, some 11 minutes). A square that comes back full (200) is split in four.
  * Fixed speed cameras only ("Radar Fixe BE <limit>"), with their limit; resolves { data, count, fetched } or throws.
  */
-async function fetchLufop(lz, lease, progress) {
+async function fetchLufop(lz, lease, progress, onBytes) {
     const found = {}, queue = (lz.tiles || []).map((t) => t.slice());
-    let calls = 0, fails = 0;
+    let calls = 0, fails = 0, sum = 0;   // 0.7.41: sum = the bytes of the answers so far, for the data counter
     while (queue.length && calls < 190) {
         const t = queue.shift();
         progress('Lufop cameras ' + (calls + 1) + ' of about ' + (calls + 1 + queue.length));
         try {
-            const txt = await getText('https://api.lufop.net/api?key=' + lz.key + '&format=json&nbr=200&q=' + t[0] + ',' + t[1] + '&m=' + t[2], lease);
+            const txt = await getText('https://api.lufop.net/api?key=' + lz.key + '&format=json&nbr=200&q=' + t[0] + ',' + t[1] + '&m=' + t[2], lease, (n) => { if (onBytes) onBytes(sum + n); });
+            sum += Buffer.byteLength(txt || ''); if (onBytes) onBytes(sum);
             const d = JSON.parse(txt || 'null') || [];
             if (!Array.isArray(d)) throw new Error('not a list');
             d.forEach((x) => { found[x.ID] = x; });
@@ -252,6 +253,7 @@ function encode(pts) {
     return pts.map((p) => { const a = Math.round(p[0] * 1e5), b = Math.round(p[1] * 1e5), s = b36(a - pa) + ',' + b36(b - po) + (p.length > 2 && p[2] ? ',' + b36(p[2]) : ''); pa = a; po = b; return s; }).join(';');
 }
 
+const fmtB = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : Math.round(n || 0) + ' B');
 const today = () => new Date().toISOString().slice(0, 10);
 const dayMs = (d) => { const t = Date.parse(String(d || '') + 'T12:00:00Z'); return isFinite(t) ? t : 0; };
 
@@ -261,7 +263,7 @@ const dayMs = (d) => { const t = Date.parse(String(d || '') + 'T12:00:00Z'); ret
  */
 function createMapRefresh(opts) {
     const log = opts.log || console, file = path.join(opts.dataDir || '.', FILE);
-    const st = { info: JSON.parse(JSON.stringify(opts.builtIn || {})), source: 'built into the app', state: 'waiting', result: null, resultAt: 0, lastTry: 0, lastErr: '', busy: false, started: Date.now(), timer: null, prog: null, zones: null };
+    const st = { info: JSON.parse(JSON.stringify(opts.builtIn || {})), source: 'built into the app', state: 'waiting', result: null, resultAt: 0, lastTry: 0, lastErr: '', busy: false, started: Date.now(), timer: null, prog: null, zones: null, usage: { total: 0, refreshes: 0, last: 0, lastAt: '' } };
 
     // data saved by an earlier refresh in the car, when it is newer than what the app was built with
     try {
@@ -274,14 +276,15 @@ function createMapRefresh(opts) {
         }
         if (saved.lastTry) st.lastTry = saved.lastTry;
         if (Array.isArray(saved.zones)) st.zones = saved.zones;
+        if (saved.usage && isFinite(saved.usage.total)) st.usage = saved.usage;
     } catch (e) { /* none saved yet */ }
 
     /** 0.7.38: what the refresh is doing, for the Diagnostic page's progress bar: steps, bytes of the current download, a wait between tries */
     const P = {
-        begin: (list) => { st.prog = { steps: list.map((l) => ({ label: l, state: 'wait' })), i: 0, bytes: 0, frac: 0, t0: Date.now(), stepAt: Date.now(), host: '', note: '', waitUntil: 0 }; },
-        start: (i, host) => { const q = st.prog; if (!q) return; q.i = i; q.steps[i].state = 'active'; q.bytes = 0; q.frac = 0; q.stepAt = Date.now(); q.host = host || ''; q.note = ''; q.waitUntil = 0; },
-        done: (i, note) => { const q = st.prog; if (!q) return; q.steps[i].state = 'done'; q.steps[i].note = note || ''; q.bytes = 0; q.frac = 0; q.note = ''; q.waitUntil = 0; },
-        fail: (i, note) => { const q = st.prog; if (!q) return; q.steps[i].state = 'failed'; q.steps[i].note = note || ''; q.waitUntil = 0; },
+        begin: (list) => { st.prog = { steps: list.map((l) => ({ label: l, state: 'wait', bytes: 0 })), total: 0, i: 0, bytes: 0, frac: 0, t0: Date.now(), stepAt: Date.now(), host: '', note: '', waitUntil: 0 }; },
+        start: (i, host) => { const q = st.prog; if (!q) return; if (q.bytes) { q.total += q.bytes; q.steps[q.i].bytes += q.bytes; } q.i = i; q.steps[i].state = 'active'; q.bytes = 0; q.frac = 0; q.stepAt = Date.now(); q.host = host || ''; q.note = ''; q.waitUntil = 0; },
+        done: (i, note) => { const q = st.prog; if (!q) return; q.total += q.bytes; q.steps[i].bytes += q.bytes; q.steps[i].state = 'done'; q.steps[i].note = note || ''; q.bytes = 0; q.frac = 0; q.note = ''; q.waitUntil = 0; },
+        fail: (i, note) => { const q = st.prog; if (!q) return; q.total += q.bytes; q.steps[i].bytes += q.bytes; q.bytes = 0; q.steps[i].state = 'failed'; q.steps[i].note = note || ''; q.waitUntil = 0; },
         bytes: (n) => { if (st.prog) st.prog.bytes = n; },
     };
 
@@ -311,6 +314,13 @@ function createMapRefresh(opts) {
             await new Promise((res) => setTimeout(res, w));
         }
         throw new Error(last || 'no server answered');
+    }
+
+    /** 0.7.41: what this refresh downloaded (also what failed halfway) goes into the running total kept in the car's own map file */
+    function usageAdd() {
+        const q = st.prog; if (!q) return;
+        const got = q.total + q.bytes; q.total = got; q.bytes = 0;
+        if (got > 0) { st.usage = { total: (st.usage.total || 0) + got, refreshes: (st.usage.refreshes || 0) + 1, last: got, lastAt: today() }; }
     }
 
     async function run(byHand) {
@@ -359,7 +369,7 @@ function createMapRefresh(opts) {
                 try {
                     const had = (st.info.extra || {}).count || 0;
                     P.start(iX, 'api.lufop.net');
-                    const r = await fetchLufop(opts.lufop, st.lease || readLease(opts.dataDir), (t) => { st.state = t; const m = /(\d+) of about (\d+)/.exec(t); if (m && st.prog) { st.prog.frac = +m[1] / Math.max(1, +m[2]); st.prog.note = t; } });
+                    const r = await fetchLufop(opts.lufop, st.lease || readLease(opts.dataDir), (t) => { st.state = t; const m = /(\d+) of about (\d+)/.exec(t); if (m && st.prog) { st.prog.frac = +m[1] / Math.max(1, +m[2]); st.prog.note = t; } }, P.bytes);
                     if (r.count >= 500 && r.count >= 0.8 * had) { X = r; log.info('Lufop cameras: ' + r.count + ' from the API in ' + r.calls + ' requests'); }
                     else log.warn('Lufop cameras: only ' + r.count + ' from the API, trying the list in the repository');
                 } catch (e) { log.warn('Lufop API: ' + why(e) + ', trying the list in the repository'); }
@@ -387,23 +397,25 @@ function createMapRefresh(opts) {
             if (Z) info.zones = { count: Z.length, brussels: st.brussels || 0, osm: osm(zj), refreshed: today(), where: 'car' };
             else if (old.zones) info.zones = old.zones;                    // 0.7.38: zones not downloaded this time: the old ones stay
             if (opts.extraUrl) info.extra = X ? { count: X.count, fetched: X.fetched, refreshed: today(), where: 'car' } : (old.extra || null);
+            usageAdd();
             const lt = encode(L.pts), ct = encode(C.pts);
             const tmp = file + '.tmp';
             let keepX = null;
             if (!X) { try { keepX = JSON.parse(fs.readFileSync(file, 'utf8')).extra || null; } catch (e2) { keepX = null; } }
             const extraData = X ? X.data : keepX;
-            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || st.zones || undefined, extra: extraData || undefined, lastTry: st.lastTry }));
+            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || st.zones || undefined, usage: st.usage, extra: extraData || undefined, lastTry: st.lastTry }));
             fs.renameSync(tmp, file);
             if (Z) st.zones = Z;
             opts.apply(lt, ct, info, Z, extraData || null);
             st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
             st.result = 'ok'; st.resultAt = Date.now();
-            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (Z ? ', ' + Z.length + ' average-speed zones' + (st.brussels ? ' (' + st.brussels + ' Brussels)' : '') : opts.zones ? ', zones NOT updated (servers busy), old zones kept' : '');
+            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (st.usage.last ? ', ' + fmtB(st.usage.last) + ' downloaded' : '') + (Z ? ', ' + Z.length + ' average-speed zones' + (st.brussels ? ' (' + st.brussels + ' Brussels)' : '') : opts.zones ? ', zones NOT updated (servers busy), old zones kept' : '');
             log.info('map refresh: ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras (map of ' + info.lights.osm + ')');
         } catch (e) {
+            usageAdd();
             st.lastErr = why(e); st.state = 'FAILED ' + hhmm(Date.now()); st.result = 'failed'; st.resultAt = Date.now();
             log.warn('map refresh failed: ' + st.lastErr);
-            try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); s.lastTry = st.lastTry; fs.writeFileSync(file, JSON.stringify(s)); } catch (e2) { /* nothing saved yet */ }
+            try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); s.lastTry = st.lastTry; s.usage = st.usage; fs.writeFileSync(file, JSON.stringify(s)); } catch (e2) { /* nothing saved yet */ }
         } finally { st.busy = false; }
     }
 
@@ -431,10 +443,10 @@ function createMapRefresh(opts) {
             const cur = q.steps[q.i], active = cur && cur.state === 'active';
             let part = 0;
             if (active) part = q.frac || (q.bytes ? Math.min(0.9, 0.9 * (1 - Math.exp(-q.bytes / 1.5e6))) : 0);   // downloads with no known size: climbs towards 90 % as bytes arrive
-            const mb = q.bytes >= 1e6 ? (q.bytes / 1e6).toFixed(1) + ' MB' : Math.round(q.bytes / 1024) + ' KB';
+            const sofar = q.total + q.bytes;                                  // 0.7.41: everything received in this refresh, in the unit that fits
             const wait = q.waitUntil > Date.now() ? ' · retry in ' + Math.ceil((q.waitUntil - Date.now()) / 1000) + ' s' : '';
-            const head = 'step ' + Math.min(n, q.i + 1) + ' of ' + n + ': ' + (cur ? cur.label : '') + (q.host ? ' from ' + q.host : '') + (q.bytes ? ' · ' + mb : '') + wait + (q.note ? ' · ' + q.note : '') + ' · ' + Math.round((Date.now() - q.t0) / 1000) + ' s';
-            return { pct: Math.min(99, Math.round(100 * (done + part) / n)), head, steps: q.steps.map((x) => ({ label: x.label, state: x.state, note: x.note || '' })), bytes: q.bytes };
+            const head = 'step ' + Math.min(n, q.i + 1) + ' of ' + n + ': ' + (cur ? cur.label : '') + (q.host ? ' from ' + q.host : '') + (q.bytes ? ' · ' + fmtB(q.bytes) : '') + wait + ' · total ' + fmtB(sofar) + (q.note ? ' · ' + q.note : '') + ' · ' + Math.round((Date.now() - q.t0) / 1000) + ' s';
+            return { pct: Math.min(99, Math.round(100 * (done + part) / n)), head, steps: q.steps.map((x) => ({ label: x.label, state: x.state, note: x.note || '', size: x.bytes + (x.state === 'active' ? q.bytes : 0) ? fmtB(x.bytes + (x.state === 'active' ? q.bytes : 0)) : '' })), bytes: q.bytes, total: sofar };
         },
         /** 'busy', 'ok', 'failed' or null (not tried since the app started): the Diagnostic page colours by it */
         result: () => (st.busy ? 'busy' : st.result),
@@ -444,7 +456,8 @@ function createMapRefresh(opts) {
         status: () => {
             const next = st.busy ? '' : ageMs() < WEEK ? '  ·  next: ' + new Date(oldest() + WEEK).toISOString().slice(0, 10) : '  ·  next: when the car stands still';
             const lz = readLease(opts.dataDir), up = lz ? '  ·  uplink ' + (lz.ip || '?') + ', DNS ' + (lz.dns || []).join(' ') + (lz.dnsSource ? ' from ' + lz.dnsSource : '') : '  ·  no uplink lease';
-            return (st.busy ? st.state + ' ...' : st.state === 'waiting' ? 'not tried yet' : st.state) + (st.lastErr && !st.busy ? ': ' + st.lastErr : '') + next + up;
+            const use = st.usage.total ? '  ·  data used: last ' + fmtB(st.usage.last) + ' (' + st.usage.lastAt + '), all refreshes ' + fmtB(st.usage.total) + ' in ' + st.usage.refreshes : '';
+            return (st.busy ? st.state + ' ...' : st.state === 'waiting' ? 'not tried yet' : st.state) + (st.lastErr && !st.busy ? ': ' + st.lastErr : '') + use + next + up;
         },
         line: () => {
             const l = st.info.lights || {}, c = st.info.cameras || {};
