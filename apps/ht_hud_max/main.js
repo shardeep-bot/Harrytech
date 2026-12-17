@@ -216,7 +216,7 @@ function startHud(ctx) {
             // 0.7.24: the average-speed zones are refreshed too (weekly, and with REFRESH MAP DATA)
             const builtIn = Object.assign({}, DATA_INFO, { zones: { count: AVG_ZONES.length, refreshed: (DATA_INFO.lights || {}).refreshed }, extra: LUFOP.count ? { count: LUFOP.count, fetched: LUFOP.fetched } : null });
             let lufop = null; try { lufop = require('./lufop'); } catch (e) { lufop = null; }   // 0.7.27: the Lufop key, REFRESH MAP DATA asks the API itself
-            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true, extraUrl: LUFOP_URL, lufop,   // 0.7.26: the Lufop list too
+            mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true, brussels: true, extraUrl: LUFOP_URL, lufop,   // 0.7.26: the Lufop list too
                 canRun: () => { const sp = car.data().speed; return !car.data().demo && (!isFinite(sp) || sp < 3); },
                 apply: (lt, ct, info, zs, extra) => { lights = createLights(lt); cams = camsWith(ct, extra); if (Array.isArray(zs) && zs.length) { zones = createTracker(zs); zoneCount = zs.length; } } });
         } catch (e) { log.warn('map refresh off: ' + (e && e.message || e)); }
@@ -812,11 +812,7 @@ function startHud(ctx) {
             add('DRIVING MODE', 'the car sends: ' + (fd.modeRaw === null ? 'not reported' : JSON.stringify(fd.modeRaw)) + '  ->  ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode]);
             add('TORQUE / POWER', () => hudOut.evInfo());
             add('PARKING', () => (park ? park.info() : 'link off') + (parkOn ? '   ·   view showing' : '   ·   view off (select reverse)'));
-            add('PARKING UNIT', () => (park ? 'last reply: ' + park.lastWhy() : 'link off'));
-            if (park) park.scanInfo().forEach((l, i) => add(i ? '' : 'PARKING SEARCH', l));
             add('BLIND SPOT', () => (bs ? bs.info() : 'link off'));
-            if (bs) { add('BS THIS DRIVE', () => bs.memory('left'), () => (/warning/.test(bs.memory('left')) ? '#FFB000' : null)); add('', () => bs.memory('right'), () => (/warning/.test(bs.memory('right')) ? '#FFB000' : null)); add('', () => bs.hudLine() + '  ·  a blinking warning shows as a red arc, 0.25 s on / 0.25 s off; while a warning is on the mirrors are read first (the power reading pauses)'); }
-            { const ks = Object.keys(listen); if (!ks.length) add('BLIND SPOT TEST', 'nothing yet from blind spot, lane change, side collision or the car ahead'); else add('LISTEN', ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].full.slice(0, 80)).join('   ·   ')); }
             add('OUTSIDE', isN(live.outside) ? live.outside.toFixed(1) + ' C (' + Math.round((Date.now() - live.outsideAt) / 1000) + ' s old)' : 'nothing received');
             add('WHEELS', slip ? slip.info() : 'wheel speeds: off');
             if (rear && settings.get('showRearSteer') !== false) add('REAR STEERING', rear.info());
@@ -825,11 +821,11 @@ function startHud(ctx) {
             add('GPS', () => hudOut.gpsInfo());
             add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
             add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
-            add('ROUTE', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + route.left + ' km'
+            add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + route.left + ' km'
                 + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
-            add('LIGHT CAMERA', () => camL.info() + '   ·   ' + (gong ? gong.info() : 'gong off') + '   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);   // 0.7.26
+            // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
+            add('LIGHT CAMERA', () => camL.info() + '   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast + (gong && /fail/i.test(gong.info()) ? '   ·   GONG: ' + gong.info() : ''), () => (gong && /fail/i.test(gong.info()) ? '#FF5A4E' : null));
             add('ALERTS', alertInfo());
-            add('ALERT KINDS', () => (route.kinds && route.kinds.size ? Array.from(route.kinds).join(', ') : 'none yet'));
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
             return { rows, log: logBuf.slice() };

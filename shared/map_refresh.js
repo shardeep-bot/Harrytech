@@ -20,12 +20,13 @@ const zlib = require('zlib');
 const urlp = require('url');
 const { hhmm } = require('./localtime');
 const { buildZones } = require('./avgzones_build');
+const brussels = require('./brussels_zones');   // HUD Max 0.7.37
 const dgram = require('dgram');
 const net = require('net');
 
 const LIGHTS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;node(area.a)[highway=traffic_signals];out skel;';
 const ZONES_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;rel(area.a)[type=enforcement][enforcement=average_speed];out body geom;';   // 0.7.24 (HUD Max): the average-speed zones too
-const CAMS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;(node(area.a)[highway=speed_camera];node(area.a)["enforcement"];);out body;';
+const CAMS_Q = '[out:json][timeout:300];area["ISO3166-1"~"^(NL|BE|DE)$"][admin_level=2]->.a;(node(area.a)[highway=speed_camera];node(area.a)["enforcement"];);out body;';   // 0.7.37: Germany's cameras too (lights and zones stay NL + BE)
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter', 'http://overpass-api.de/api/interpreter'];   // last: plain http, in case the car's certificates are too old
 const UA = 'Harrytech-HUD/1.0 (BMW head unit; +https://github.com/shardeep-bot/Harrytech)';
@@ -230,7 +231,7 @@ function buildCameras(j) {
         if (e.type !== 'node' || !isFinite(e.lat)) return;
         const t = e.tags || {};
         if (!(t.highway === 'speed_camera' || 'enforcement' in t)) return;
-        if (!(e.lat > 49 && e.lat < 54.5 && e.lon > 2 && e.lon < 7.5)) return;
+        if (!(e.lat > 49 && e.lat < 54.5 && e.lon > 2 && e.lon < 10)) return;
         pts.push([e.lat, e.lon, limitOf(t)]);
     });
     pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -307,6 +308,15 @@ function createMapRefresh(opts) {
                 zj = await fetchOne(ZONES_Q, 'average-speed zones');
                 st.state = 'working out the zones';
                 Z = buildZones(zj);
+                // HUD Max 0.7.37: the Brussels-Capital Region's official sections (none of them in OpenStreetMap); a failure keeps OSM's only
+                if (opts.brussels) {
+                    try {
+                        st.state = 'downloading Brussels sections';
+                        const bz = brussels.toZones(JSON.parse(await getText(brussels.WFS, st.lease || readLease(opts.dataDir))));
+                        Z = Z.concat(bz); st.brussels = bz.length;
+                        log.info('Brussels sections: ' + bz.length);
+                    } catch (e) { st.brussels = 0; log.warn('Brussels sections: ' + why(e) + ', OpenStreetMap zones only'); }
+                }
             }
             // HUD Max 0.7.26: Lufop's Belgian cameras, from the list the GitHub job keeps up to date (the API key stays a GitHub
             // secret); a failure here keeps the list the car has and does not stop the rest of the refresh
@@ -338,7 +348,7 @@ function createMapRefresh(opts) {
                 lights: { count: L.pts.length, from: L.from, osm: osm(lj), refreshed: today(), where: 'car' },
                 cameras: { count: C.pts.length, from: C.from, osm: osm(cj), refreshed: today(), where: 'car' },
             };
-            if (Z) info.zones = { count: Z.length, osm: osm(zj), refreshed: today(), where: 'car' };
+            if (Z) info.zones = { count: Z.length, brussels: st.brussels || 0, osm: osm(zj), refreshed: today(), where: 'car' };
             if (opts.extraUrl) info.extra = X ? { count: X.count, fetched: X.fetched, refreshed: today(), where: 'car' } : (old.extra || null);
             const lt = encode(L.pts), ct = encode(C.pts);
             const tmp = file + '.tmp';
@@ -350,7 +360,7 @@ function createMapRefresh(opts) {
             opts.apply(lt, ct, info, Z, extraData || null);
             st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
             st.result = 'ok'; st.resultAt = Date.now();
-            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (Z ? ', ' + Z.length + ' average-speed zones' : '');
+            st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (Z ? ', ' + Z.length + ' average-speed zones' + (st.brussels ? ' (' + st.brussels + ' Brussels)' : '') : '');
             log.info('map refresh: ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras (map of ' + info.lights.osm + ')');
         } catch (e) {
             st.lastErr = why(e); st.state = 'FAILED ' + hhmm(Date.now()); st.result = 'failed'; st.resultAt = Date.now();
@@ -388,7 +398,7 @@ function createMapRefresh(opts) {
         },
         line: () => {
             const l = st.info.lights || {}, c = st.info.cameras || {};
-            const zz = (opts.zones ? '  ·  average-speed zones ' + ((st.info.zones || {}).count || 0) : '') + (opts.extraUrl && st.info.extra ? '  ·  Lufop BE cameras ' + st.info.extra.count + ' (list of ' + (st.info.extra.fetched || '?') + ')' : '');
+            const zz = (opts.zones ? '  ·  average-speed zones ' + ((st.info.zones || {}).count || 0) + ((st.info.zones || {}).brussels ? ' (' + st.info.zones.brussels + ' Brussels)' : '') : '') + (opts.extraUrl && st.info.extra ? '  ·  Lufop BE cameras ' + st.info.extra.count + ' (list of ' + (st.info.extra.fetched || '?') + ')' : '');
             return 'traffic lights ' + (l.count || 0) + '  ·  speed cameras ' + (c.count || 0) + zz + '  ·  refreshed ' + (l.refreshed || '?') + ' (map of ' + (l.osm || '?') + ')  ·  ' + st.source;
         },
         stop: () => clearInterval(st.timer),
