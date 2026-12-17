@@ -437,10 +437,10 @@ function drawHud(cv, d, o) {
         const it = d.warmLate.find((x) => x.name === WARM_PARTS[id][0]);
         if (!it) return;
         const b = baseBox(id, o), y = b.y + 16, r = it.ready, a = WARM_PARTS[id][1] + ' ' + Math.round(it.v) + '\u00B0', t = r ? (r.off ? 'off' : r.stalled ? '--' : r.min + 'm') : '';
-        const aw = cv.textWidth(a, F15, TL), tw = t ? cv.textWidth(t, F15, TL) : 0;
+        const aw = cv.textWidth(a, 15, { align: 'left', font: 'bold', literal: true }), tw = t ? cv.textWidth(t, 15, { align: 'left', font: 'bold', literal: true }) : 0;
         cv.fillRect(b.x - 2, b.y + 1, aw + tw + 10, 20, '#000000');              // drawn on black so nothing shows through
-        cv.text(a, b.x, y, F15, it.cold ? BLUE : AMBER, TL);
-        if (t) cv.text(t, b.x + aw + 4, y, F15, WHITE, TL);
+        cv.text(a, b.x, y, 15, it.cold ? BLUE : AMBER, { align: 'left', font: 'bold', literal: true });
+        if (t) cv.text(t, b.x + aw + 4, y, 15, WHITE, { align: 'left', font: 'bold', literal: true });
     }));
     P('rear', (cv) => { if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170 + XO, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true }); });
     // the three M stripes, between the gear and what drives the car
