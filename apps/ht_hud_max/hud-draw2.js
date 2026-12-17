@@ -236,7 +236,7 @@ function mBar(cv, d, o, ox, oy) {
 
 /** A round dial: a thin solid ring, 270 degrees from the bottom left round to the bottom right, the number inside, two label rows under it; the held peak is one short bright tick on the ring. */
 const RING_A0 = 225, RING_A1 = 495;
-const HI_NM = 955, HI_BG = '#FFD12E';   // 0.7.34: the torque peak's yellow box; 0.7.35: from 960 Nm (the sport display's 100 %, steps of 9.6 Nm)
+const HI_NM = 900, HI_BG = '#FFD12E';   // 0.7.34: the torque peak's yellow box; 0.7.35: from 960 Nm; 0.7.36: from 900 Nm, the owner's wish
 function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom) {
     s = s || 1;
     const r1 = 38 * s, r0 = r1 - 7 * Math.max(0.85, s), rf = redFrom === undefined ? RED_FROM : redFrom;
@@ -307,27 +307,29 @@ function drawSlip(cv, s) {
  * d.zone from shared/avgzone.js.
  */
 function drawAvgZone(cv, d, cx, y) {
+    // 0.7.36: one horizontal pill (the owner's reference picture laid on its side): MAX for the rest on the left, the limit sign at the
+    // pill's start, the average so far and the km left, each a number over a small label
     const z = d.zone;
     if (!z) return;
-    const BIG = F24, SMALL = F15, L = TL, C = TC, num = (v) => (isNum(v) ? String(Math.round(v)) : '--');
-    cv.circle(cx - 78, y, 21, RED); cv.circle(cx - 78, y, 16, '#FFFFFF');
-    cv.text(z.limit > 0 ? String(z.limit) : '?', cx - 78, y + 7, z.limit > 99 ? SMALL : BIG, '#000000', C);   // ?: the zone's limit is not mapped
-    const x0 = cx - 50, colOf = (v) => (!isNum(v) || !(z.limit > 0) ? WHITE : v <= z.limit ? WHITE : v <= z.limit + 3 ? AMBER : RED);
-    if (z.state === 'ahead') {
-        const dist = z.m >= 1000 ? (z.m / 1000).toFixed(1) + ' km' : Math.round(z.m / 10) * 10 + ' m';
-        cv.text('AVG ZONE', x0, y - 3, SMALL, DAY ? WHITE : DIMA, L);
-        cv.text(dist, x0, y + 17, SMALL, WHITE, L);
-        return;
-    }
-    const w = cv.text(num(z.avg), x0, y + 9, BIG, colOf(z.avg), L);
-    cv.text('avg', x0 + (isNum(w) && w > 0 ? w : cv.textWidth(num(z.avg), BIG, L)) + 5, y + 9, SMALL, DAY ? WHITE : DIMA, L);
-    const rx = cx + 34;
-    if (z.state === 'done') { cv.text('zone end', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }
-    if (z.maxRest === undefined) { cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 9, SMALL, DAY ? WHITE : DIMA, L); return; }   // no limit: km left only
+    const NUM = F24, LAB = F13, num = (v) => (isNum(v) ? String(Math.round(v)) : '--'), lab = DAY ? WHITE : DIMA;
+    const colOf = (v) => (!isNum(v) || !(z.limit > 0) ? WHITE : v <= z.limit ? WHITE : v <= z.limit + 3 ? AMBER : RED);
+    const sx = cx - 112, R = 22, px = sx, pw = 196, ph = 46;
+    cv.roundRect(px, y - ph / 2, pw, ph, ph / 2, DAY ? '#3A3A3C' : '#2C2C2E');                 // the pill, starting under the sign
+    cv.circle(sx, y, R, RED); cv.circle(sx, y, R - 5, '#FFFFFF');
+    cv.text(z.limit > 0 ? String(z.limit) : '?', sx, y + 7, z.limit > 99 ? F19 : NUM, '#000000', TC);   // ?: the zone's limit is not mapped
+    const cell = (x, v, label, col) => { cv.text(v, x, y + 5, NUM, col, TC); cv.text(label, x, y + 19, LAB, lab, TC); };
+    const c1 = sx + 62, c2 = sx + 140;
+    if (z.state === 'ahead') { cell(c1 + 20, z.m >= 1000 ? (z.m / 1000).toFixed(1) + ' km' : Math.round(z.m / 10) * 10 + ' m', 'average zone ahead', WHITE); return; }
+    cell(c1, num(z.avg), z.state === 'done' ? 'final' : 'Average', colOf(z.avg));
+    if (z.state === 'done') { cell(c2, 'END', 'zone', lab); return; }
+    cell(c2, isNum(z.kmLeft) ? (z.kmLeft >= 10 ? Math.round(z.kmLeft) : z.kmLeft.toFixed(1)) : '--', 'km left', WHITE);
+    if (z.maxRest === undefined) return;                                                        // no limit mapped: no MAX
+    // MAX on the left: the highest speed for the rest that still ends on the limit; amber when driving faster, OVER in red when it can't
     const over = z.maxRest === null || (isNum(z.maxRest) && z.maxRest < 40);
-    const fast = !over && isNum(z.kmh) && z.kmh > z.maxRest + 1;                 // driving faster than the rest allows: amber
-    cv.text(over ? 'OVER' : 'max ' + num(z.maxRest), rx, y - 3, SMALL, over ? RED : fast ? AMBER : WHITE, L);
-    cv.text(isNum(z.kmLeft) ? z.kmLeft.toFixed(1) + ' km' : '', rx, y + 17, SMALL, DAY ? WHITE : DIMA, L);
+    const fast = !over && isNum(z.kmh) && z.kmh > z.maxRest + 1;
+    const mx = sx - R - 10;
+    cv.text(over ? 'OVER' : num(z.maxRest), mx, y + 5, NUM, over ? RED : fast ? AMBER : WHITE, TR);
+    cv.text('MAX', mx, y + 19, LAB, lab, TR);
 }
 
 /**
