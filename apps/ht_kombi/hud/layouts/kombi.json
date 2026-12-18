@@ -1,0 +1,165 @@
+{
+ "schemaVersion": 2,
+ "name": "Kombi",
+ "packWaste": 3,
+ "theme": "minimal",
+ "_about": "HT Kombi: BMW's own cluster stays (no fill); only these widgets are drawn on top, in the free middle area. Widget reference: shared/hud.js header.",
+ "widgets": [
+  {
+   "id": "tq_l",
+   "type": "text",
+   "z": 5,
+   "x": 700,
+   "y": 150,
+   "w": 200,
+   "h": 30,
+   "text": "TORQUE",
+   "font": "r_label",
+   "color": "fg",
+   "align": "left"
+  },
+  {
+   "id": "tq_v",
+   "type": "text",
+   "z": 5,
+   "x": 960,
+   "y": 140,
+   "w": 260,
+   "h": 36,
+   "text": "{{torque}} Nm",
+   "font": "n_unit",
+   "color": "fg",
+   "align": "right"
+  },
+  {
+   "id": "tq_m",
+   "type": "meter",
+   "class": "content",
+   "z": 2,
+   "x": 700,
+   "y": 186,
+   "w": 520,
+   "h": 14,
+   "signal": "torquePct",
+   "min": 0,
+   "max": 100,
+   "segments": 50,
+   "gap": 0,
+   "colors": [
+    "accent",
+    "accent",
+    "hot"
+   ],
+   "at": [
+    0.85,
+    1
+   ],
+   "peak": 5000,
+   "trackColor": "dim"
+  },
+  {
+   "id": "pw_l",
+   "type": "text",
+   "z": 5,
+   "x": 700,
+   "y": 228,
+   "w": 200,
+   "h": 30,
+   "text": "POWER",
+   "font": "r_label",
+   "color": "fg",
+   "align": "left"
+  },
+  {
+   "id": "pw_v",
+   "type": "text",
+   "z": 5,
+   "x": 960,
+   "y": 218,
+   "w": 260,
+   "h": 36,
+   "text": "{{power}} hp",
+   "font": "n_unit",
+   "color": "fg",
+   "align": "right"
+  },
+  {
+   "id": "pw_m",
+   "type": "meter",
+   "class": "content",
+   "z": 2,
+   "x": 700,
+   "y": 264,
+   "w": 520,
+   "h": 14,
+   "signal": "powerPct",
+   "min": 0,
+   "max": 100,
+   "segments": 50,
+   "gap": 0,
+   "colors": [
+    "fg",
+    "fg",
+    "hot"
+   ],
+   "at": [
+    0.85,
+    1
+   ],
+   "peak": 5000,
+   "trackColor": "dim"
+  },
+  {
+   "id": "oil",
+   "type": "text",
+   "z": 5,
+   "x": 700,
+   "y": 326,
+   "w": 240,
+   "h": 30,
+   "text": "OIL {{oil}}\u00b0",
+   "font": "r_label",
+   "color": "fg",
+   "align": "left"
+  },
+  {
+   "id": "clt",
+   "type": "text",
+   "z": 5,
+   "x": 700,
+   "y": 362,
+   "w": 240,
+   "h": 30,
+   "text": "COOLANT {{coolant}}\u00b0",
+   "font": "r_label",
+   "color": "fg",
+   "align": "left"
+  },
+  {
+   "id": "hv",
+   "type": "text",
+   "z": 5,
+   "x": 1000,
+   "y": 326,
+   "w": 220,
+   "h": 30,
+   "text": "HV {{hvSoc}}%",
+   "font": "r_label",
+   "color": "fg",
+   "align": "right"
+  },
+  {
+   "id": "v12",
+   "type": "text",
+   "z": 5,
+   "x": 1000,
+   "y": 362,
+   "w": 220,
+   "h": 30,
+   "text": "{{v12Line}}",
+   "font": "r_label",
+   "color": "fg",
+   "align": "right"
+  }
+ ]
+}
