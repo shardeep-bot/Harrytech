@@ -12,7 +12,7 @@
  * GO: a red light seen while the car stands (below 3 km/h) arms it; the same light (or, within 20 s, any light) turning
  * green while still standing gives one GO for 4 s, at most every 8 s. Moving faster than 5 km/h disarms it. Never throws.
  */
-const FRESH_MS = 1500, GO_MS = 4000, ARM_MS = 20000;
+const FRESH_MS = 2500, GO_MS = 4000, ARM_MS = 20000;
 
 const num = (v) => {
     if (typeof v === 'number') return v;
@@ -24,12 +24,19 @@ const num = (v) => {
 function createCamLights(log, codes) {
     const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null };
     const speedNow = () => st.speed;
-    const red = () => num(codes && codes.red && codes.red()) || 3;
+    // 0.7.45: red is code 0 (the car sent 0 while approaching and waiting at red lights), amber is 3 (to test), green 2
+    const red = () => { const v = num(codes && codes.red && codes.red()); return v === null ? 0 : v; };
+    const amber = () => { const v = num(codes && codes.amber && codes.amber()); return v === null ? 3 : v; };
     const green = () => num(codes && codes.green && codes.green()) || 2;
 
-    function colourOf(c) {
-        if (c === null || c === 15 || c === 0) return null;   // 0.7.31: 0 is 'nothing recognised' too (the car sent it 54x with no light)
-        return c === red() ? 'red' : c === green() ? 'green' : 'amber';
+    // 0.7.45: code 0 also comes with no light, but then with quality 15 like 'none' (15); a real light has quality below 15 (the car sent 0 with q10 at 19 and 24 km/h).
+    // So 0 counts as red at any speed while the car is in D with a quality below 15; in P it stays 'no light'
+    function colourOf(c, q) {
+        if (c === null || c === 15) return null;
+        if (c === green()) return 'green';
+        if (c === amber()) return 'amber';
+        if (c === red()) return c === 0 ? (st.inDrive && (q === null || q < 15) ? 'red' : null) : 'red';
+        return c === 0 ? null : 'amber';
     }
 
     /** one broadcast from the camera */
@@ -51,9 +58,7 @@ function createCamLights(log, codes) {
                 st.seen[k] = (st.seen[k] || 0) + 1;
             }
             const standing = st.speed === null || st.speed < 3;
-            // 0.7.40: on Hardeep's X5 the camera never sent the red code (3) on the drive of 17 Dec: it sent 0 (674x) while he waited at a red
-            // light, 2 for green and 15 for no light. So 0 counts as red while the car stands in D (parked in P, 0 stays 'no light')
-            const col = c === 0 && standing && st.inDrive ? 'red' : colourOf(c);
+            const col = colourOf(c, q);
             if (!col) return;
             const key = String(id), prev = st.lights[key];
             st.lights[key] = { id, c, col, q, at: now };
@@ -93,7 +98,7 @@ function createCamLights(log, codes) {
         const codesSeen = Object.keys(st.seen).map((k) => k + ' x' + st.seen[k]).join(', ');
         const L = now();
         return st.n
-            ? 'camera sent ' + st.n + '  ·  colour codes seen: ' + codesSeen + ' (red ' + red() + ', green ' + green() + ')  ·  now: ' + (L ? L.col + ' (code ' + L.c + ', light ' + L.id + ')' : 'none') + '  ·  GO ' + st.goN + 'x'
+            ? 'camera sent ' + st.n + '  ·  colour codes seen: ' + codesSeen + ' (red ' + red() + ', amber ' + amber() + ', green ' + green() + ')  ·  now: ' + (L ? L.col + ' (code ' + L.c + ', light ' + L.id + ')' : 'none') + '  ·  GO ' + st.goN + 'x'
             : 'nothing from the front camera yet (stop at a traffic light)';
     }
 

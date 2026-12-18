@@ -102,7 +102,7 @@ function startHud(ctx) {
         };
         const listenInfo = () => { const ks = Object.keys(listen); return 'LISTEN (blind spot test): ' + (ks.length ? ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].last.slice(0, 30)).join(' | ') : 'nothing yet from blind spot, lane change, side collision or the car ahead'); };
         // 0.7.26: the colour of the traffic light ahead, from the car's own front camera (KAFAS), and a BMW gong
-        const camL = createCamLights(log, { red: () => settings.get('camRedCode'), green: () => settings.get('camGreenCode') });
+        const camL = createCamLights(log, { red: () => settings.get('camRedCode'), amber: () => settings.get('camAmberCode'), green: () => settings.get('camGreenCode') });
         let gong = null;
         try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
         let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet', standCol = null, standAt = 0, goShownN = 0, camPrevCol = null, camPrevAt = 0, stopUntil = 0, flashUntil = 0;
@@ -111,6 +111,13 @@ function startHud(ctx) {
             if (!fs.existsSync(mk)) {
                 if (String(settings.get('camRedCode')) === '1' && String(settings.get('camGreenCode')) === '3') { settings.set('camRedCode', '3'); settings.set('camGreenCode', '2'); log.info('front camera codes moved to red 3, green 2'); }
                 fs.writeFileSync(mk, new Date().toISOString());
+            }
+        } catch (e) { /* the settings stay as they are */ }
+        try {   // 0.7.45: once, red 3 (the old guess) becomes red 0 and amber 3; a marker file keeps it to once
+            const fs2 = require('fs'), mk2 = require('path').join((ctx && ctx.dataDir) || '.', 'cam_codes_v2');
+            if (!fs2.existsSync(mk2)) {
+                if (String(settings.get('camRedCode')) === '3') { settings.set('camRedCode', '0'); settings.set('camAmberCode', '3'); log.info('front camera codes moved to red 0, amber 3, green 2'); }
+                fs2.writeFileSync(mk2, new Date().toISOString());
             }
         } catch (e) { /* the settings stay as they are */ }
         const LIGHT_COLOUR_M = 150;   // 0.7.30: the front camera's colour shows for a map light this near
