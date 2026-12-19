@@ -965,7 +965,7 @@ function startHud(ctx) {
             return { rows, log: logBuf.slice() };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        const hudOut = { diagTouch, amberState: () => ({ btn: AMBER_BTN, at: amberTapAt, taps: amberTaps }), mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
+        const hudOut = { camView: () => camL.view(), diagTouch, amberState: () => ({ btn: AMBER_BTN, at: amberTapAt, taps: amberTaps }), mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
             evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return 'dials from: ' + (live.tqFrom || '-') + ' · ' + sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' · speed cameras: ' + cams.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
         return hudOut;
 }
@@ -1268,7 +1268,7 @@ mgu.run({
             const fit = (txt, w, size) => { let s0 = String(txt); while (s0.length > 8 && c.textWidth(s0, size, { literal: true }) > w) s0 = s0.slice(0, Math.floor(s0.length * 0.92)); return s0; };
             // 0.7.40: the readings on the left in a larger font, long ones wrapped; the log on the right in its own column (30 % of the width,
             // from under the buttons to the bottom), swiped up / down to scroll back; the buttons and the progress bar stay where they were
-            const O = { literal: true }, LOG_X = 1110, LOG_W = 460, LOG_Y = 96, LOG_B = 508, LOG_LH = 15, VAL_X = 200, VAL_W = 870;
+            const O = { literal: true }, LOG_X = 1110, LOG_W = 290, LOG_Y = 96, LOG_B = 508, LOG_LH = 15, VAL_X = 200, VAL_W = 870;
             const wrap = (txt, w, size, maxLines) => {
                 const out = []; let s0 = String(txt);
                 while (s0.length && out.length < maxLines) {
@@ -1297,6 +1297,33 @@ mgu.run({
             });
             c.fillRect(LOG_X - 8, 92, 1, 420, '#2A2E35');
             c.text('LOG', LOG_X, 108, 13, '#FF9F1A', { font: 'bold', literal: true });
+            {   // 0.7.64: a big test traffic light beside the log: lights up as the front camera reports it (red / amber / green), a blue lamp for any unknown code, and its light, distance, code
+                let V = { col: null, id: null, x: null, code: null, q: null, unknown: false, msgs: 0 };
+                try { if (hud.camView) V = hud.camView(); } catch (e) { /* next */ }
+                const TX = 1496, TY = 98, TW = 68, TH = 214, cx = TX + TW / 2;
+                c.roundRect(TX, TY, TW, TH, 14, '#3A3F47'); c.roundRect(TX + 2, TY + 2, TW - 4, TH - 4, 12, '#12151A');
+                const lamp = (cy, on, dim, lit, glow) => { if (on) { c.circle(cx, cy, 34, glow); c.circle(cx, cy, 27, lit); c.circle(cx - 8, cy - 9, 7, '#FFFFFF55'); } else c.circle(cx, cy, 27, dim); };
+                lamp(TY + 40, V.col === 'red', '#3A1512', '#FF3B30', '#FF3B3040');
+                lamp(TY + 107, V.col === 'amber', '#3A2E10', '#FFB020', '#FFB02040');
+                lamp(TY + 174, V.col === 'green', '#10301C', '#3DFF93', '#3DFF9340');
+                if (V.unknown) { c.circle(cx, TY + TH + 24, 16, '#5AC8FA'); c.text('?', cx, TY + TH + 31, 22, '#0B1118', { font: 'bold', align: 'center', literal: true }); }
+                else c.circle(cx, TY + TH + 24, 16, '#1A2733');
+                const ty = TY + TH + 62;
+                c.text(V.col ? V.col.toUpperCase() : 'NO LIGHT', cx, ty, 15, V.col === 'red' ? '#FF5A4E' : V.col === 'amber' ? '#FFB020' : V.col === 'green' ? '#3DFF93' : t.dim, { font: 'bold', align: 'center', literal: true });
+                if (V.id !== null) c.text('light ' + V.id + (V.x !== null ? '  ' + Math.round(V.x) + ' m' : ''), cx, ty + 18, 12, '#B8BDC4', { align: 'center', literal: true });
+                if (V.code !== null) c.text('code ' + V.code + (V.q !== null ? ' q' + V.q : ''), cx, ty + 34, 12, t.dim, { align: 'center', literal: true });
+                c.text(V.msgs + ' msgs', cx, ty + 50, 12, t.dim, { align: 'center', literal: true });
+                // every unknown code stays listed (newest first), left of the light: code, how often, when last, light and quality
+                if (V.unk && V.unk.length) {
+                    const ux = 1448;
+                    c.text('UNKNOWN', ux, TY + 12, 12, '#5AC8FA', { font: 'bold', align: 'center', literal: true });
+                    V.unk.slice(0, 6).forEach((u, i) => {
+                        const yy = TY + 36 + i * 36;
+                        c.text('code ' + u.c + ' x' + u.n, ux, yy, 13, '#E8F4FF', { font: 'bold', align: 'center', literal: true });
+                        c.text(u.at.slice(0, 5) + (u.id !== null ? ' L' + u.id : '') + (u.q !== null ? ' q' + u.q : ''), ux, yy + 14, 10, t.dim, { align: 'center', literal: true });
+                    });
+                }
+            }
             const src = (E.logOff > 0 && E.logSnap) ? E.logSnap : D.log, vis = [];
             if (!E.logWrap) E.logWrap = new Map();
             src.forEach((l) => {

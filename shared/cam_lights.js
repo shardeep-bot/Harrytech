@@ -23,7 +23,7 @@ const num = (v) => {
 };
 
 function createCamLights(log, codes) {
-    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], odd: [], oddSig: '', ring: [], marks: [], flick: {}, sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null, greenAt: 0, greenL: null, turn: 'none' };
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], odd: [], oddSig: '', ring: [], marks: [], flick: {}, unk: {}, sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null, greenAt: 0, greenL: null, turn: 'none' };
     const speedNow = () => st.speed;
     // 0.7.45: red is code 0 (the car sent 0 while approaching and waiting at red lights), amber is 3 (to test), green 2
     const red = () => { const v = num(codes && codes.red && codes.red()); return v === null ? 0 : v; };
@@ -116,6 +116,11 @@ function createCamLights(log, codes) {
                 if (st.hist.length > 24) st.hist.shift();
                 try { st.sample[String(c)] = JSON.stringify(v).slice(0, 170); if (c !== 15 && c !== 0 && c !== null) st.lastReal = String(c); } catch (e2) { /* next */ }
             }
+            if (c !== null && c !== 0 && c !== 2 && c !== 15) {
+                st.unknownAt = now;
+                const U = st.unk[String(c)] = st.unk[String(c)] || { c, n: 0, at: 0, id: null, q: null, first: hhmmss(now) };   // 0.7.64: every unknown code is kept (count, last time), for the big light's list
+                U.n++; U.at = now; U.id = id; U.q = q;
+            }   // 0.7.64: for the big test light on the Diagnostic page
             if (c !== null) {
                 const k = String(c);
                 if (!st.seen[k]) log.info('traffic light camera: first colour code ' + c + ' (light ' + id + ', quality ' + q + ')');
@@ -205,7 +210,7 @@ function createCamLights(log, codes) {
     }
 
     /** true for GO_MS after a red light turned green while standing */
-    const TURN_GREEN_MS = 6000, RED_QUIET_MS = 1200;
+    const TURN_GREEN_MS = 6000, RED_QUIET_MS = 300   // 0.7.64: 0.3 s (was 1.2 s): GO / green after the red is quiet;
     function checkGo() {
         const p = st.goPend; if (!p) return;
         const t = Date.now();
@@ -243,6 +248,13 @@ function createCamLights(log, codes) {
         } catch (e) { /* next */ }
     }
     const marksText = () => (st.marks.length ? st.marks.join('   ·····   ') : 'press MARK AMBER on this page when you see an amber light: it keeps the last 8 s of camera messages');
+    /** 0.7.64: what the Diagnostic page's big traffic light shows: the shown colour, its light and distance, the last code, and whether an unknown code came in the last 3 s */
+    function view() {
+        try {
+            const n = now(), L = n ? st.lights[String(n.id)] : null;
+            return { col: n ? n.col : null, id: n ? n.id : null, x: L && L.x !== null ? L.x : null, code: st.lastCode === undefined ? null : st.lastCode, q: n ? n.q : null, unknown: Date.now() - (st.unknownAt || 0) < 3000, msgs: st.n, unk: Object.keys(st.unk).map((k) => st.unk[k]).sort((a1, b1) => b1.at - a1.at).slice(0, 8).map((u) => ({ c: u.c, n: u.n, at: hhmmss(u.at), id: u.id, q: u.q })) };
+        } catch (e) { return { unk: [], col: null, id: null, x: null, code: null, q: null, unknown: false, msgs: 0 }; }
+    }
     const oddCodes = () => (st.odd.length ? st.odd.join('  ·  ') : 'none yet (no code other than 0, 2, 15 and no status or arrow set)');
     const history = () => (st.hist.length ? st.hist.join('  ·  ') : 'nothing yet');
     /** the raw message of the last real colour (not none) the camera sent */
@@ -252,7 +264,7 @@ function createCamLights(log, codes) {
         const z = st.sample['0'] ? '   ·   code 0: ' + st.sample['0'] : '';
         return a + z;
     };
-    return { onRaw, speed, turn, now, go, info, history, oddCodes, mark, marksText, sample, map, approaches };
+    return { onRaw, speed, turn, now, go, info, history, oddCodes, view, mark, marksText, sample, map, approaches };
 }
 
 module.exports = { createCamLights };
