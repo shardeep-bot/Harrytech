@@ -1201,9 +1201,9 @@ mgu.run({
                 pv.text(z.name, z.x + z.w / 2, z.y + z.h / 2 + 4, 11, withAlpha('#FFFFFF', 0.9), { align: 'center', font: 'bold', literal: true });
             });
             if (E.grid) {   // 0.7.57: a very faint grid in the HUD's own pixels: a line every 20, a little stronger every 100, and the centre lines, to line parts up
-                for (let gx = 20; gx < IW; gx += 20) pv.line(gx, 0, gx, IH, gx % 100 === 0 ? 0.9 : 0.5, withAlpha('#FFFFFF', gx % 100 === 0 ? 0.2 : 0.09));
-                for (let gy = 20; gy < IH; gy += 20) pv.line(0, gy, IW, gy, gy % 100 === 0 ? 0.9 : 0.5, withAlpha('#FFFFFF', gy % 100 === 0 ? 0.2 : 0.09));
-                pv.line(IW / 2, 0, IW / 2, IH, 0.9, withAlpha('#4DB9FF', 0.28)); pv.line(0, IH / 2, IW, IH / 2, 0.9, withAlpha('#4DB9FF', 0.28));
+                for (let gx = 20; gx < IW; gx += 20) pv.line(gx, 0, gx, IH, gx % 100 === 0 ? 1.2 : 0.8, withAlpha('#FFFFFF', gx % 100 === 0 ? 0.45 : 0.22));
+                for (let gy = 20; gy < IH; gy += 20) pv.line(0, gy, IW, gy, gy % 100 === 0 ? 1.2 : 0.8, withAlpha('#FFFFFF', gy % 100 === 0 ? 0.45 : 0.22));
+                pv.line(IW / 2, 0, IW / 2, IH, 1.2, withAlpha('#4DB9FF', 0.55)); pv.line(0, IH / 2, IW, IH / 2, 1.2, withAlpha('#4DB9FF', 0.55));
             }
             Draw.partBoxes(o).forEach((b) => {
                 const off = !partOn(b.id);

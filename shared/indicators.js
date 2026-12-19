@@ -57,21 +57,24 @@ function createIndicators() {
     };
 }
 
-const GREEN = [61, 255, 147];
+const GREEN = [120, 255, 70];   // the lime green of a real cluster's indicator lamps
 /** default places: a pair under the gear, above the car's own speed overlay */
 const BOX = { left: { x: 166, y: 198, w: 40, h: 28 }, right: { x: 222, y: 198, w: 40, h: 28 } };
 
-/** one arrow in box b (picture pixels): a solid arrow pointing outwards, with a soft glow; on = lit (the preview shows it lit); dim = the outline of the unlit one */
+/** one arrow in box b (picture pixels): the classic solid indicator arrow, a broad head on a short thick tail, corners rounded, with a soft glow when lit;
+ * unlit it stays as the same shape in a very dim green, so the pair is always findable (the look of a real cluster's two lamps) */
 function drawArrow(cv, side, b, plain, on) {
-    const left = side === 'left', x0 = b.x, x1 = b.x + b.w, cy = b.y + b.h / 2, h = b.h / 2, head = b.w * 0.5, neck = h * 0.45;
-    const tip = left ? x0 : x1, back = left ? x0 + head : x1 - head, tail = left ? x1 : x0;
-    const pts = [[tip, cy], [back, cy - h], [back, cy - neck], [tail, cy - neck], [tail, cy + neck], [back, cy + neck], [back, cy + h]];
-    const col = plain ? [255, 255, 255] : GREEN;
+    const dir = side === 'left' ? 1 : -1, r = 1.3;                      // r: the rounding, the outline is stroked this thick around a shape inset by r
+    const tip = side === 'left' ? b.x + r : b.x + b.w - r, tail = side === 'left' ? b.x + b.w - r : b.x + r, cy = b.y + b.h / 2;
+    const hh = b.h / 2 - r, sh = hh * 0.46, hx = tip + dir * (b.w - 2 * r) * 0.52;
+    const pts = [[tip, cy], [hx, cy - hh], [hx, cy - sh], [tail, cy - sh], [tail, cy + sh], [hx, cy + sh], [hx, cy + hh]];
+    const col = plain ? [255, 255, 255] : GREEN, ring = pts.concat([pts[0]]);
     if (on) {
-        cv.fill(pts.map((p) => [p[0] + (left ? -1 : 1), p[1]]), [col[0], col[1], col[2], 70]);
-        cv.fill(pts, [col[0], col[1], col[2], 255]);
+        cv.stroke(ring, 2 * r + 7, [col[0], col[1], col[2], 45]);        // glow
+        cv.stroke(ring, 2 * r + 3, [col[0], col[1], col[2], 70]);
+        cv.fill(pts, [col[0], col[1], col[2], 255]); cv.stroke(ring, 2 * r, [col[0], col[1], col[2], 255]);
     } else {
-        for (let i = 0; i < pts.length; i++) { const q = pts[(i + 1) % pts.length]; cv.line(pts[i][0], pts[i][1], q[0], q[1], 1.2, [col[0], col[1], col[2], 90]); }
+        cv.fill(pts, [col[0], col[1], col[2], 38]); cv.stroke(ring, 2 * r, [col[0], col[1], col[2], 38]);
     }
 }
 
