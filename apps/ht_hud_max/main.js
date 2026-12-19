@@ -634,10 +634,7 @@ function startHud(ctx) {
                     // point is still 20 to 30 m ahead, and it showed "20 m" again after crossing); forgotten 30 s after the camera last saw it
                     if (cn && lt && lt.i !== undefined && lt.m !== null) { camSeenIdx = lt.i; camSeenAt = nowT; } else if (camSeenIdx !== null && nowT - camSeenAt > 30000) camSeenIdx = null;
                     if (cn && cn !== camPrevCol) {
-                        if (camPrevCol === 'green' && (cn === 'amber' || cn === 'red') && spd > 20 && lt && lt.m !== null && lt.m <= STOP_M) {     // 0.7.54: STOP only above 20 km/h (was 8), with a double gong; 0.7.60: and only when the map's next light is within 150 m (a light 600 m ahead turning red must not say stop; the user asked for about 50 m)
-                            stopUntil = nowT + 6000;
-                            if (gong && settings.get('chimeStop') !== false) Promise.resolve(gong.play('STOP', { double: true })).then((ok) => log.info('STOP: double gong ' + (ok ? 'played' : 'NOT played (' + gong.info() + ')')));
-                        }
+                        // 0.7.62: the STOP warning (sign and double gong) is removed completely (asked for: it was not reliable)
                         if ((camPrevCol === 'red' || camPrevCol === 'amber') && cn === 'green') flashUntil = nowT + 4000;     // the switch to green blinks
                     }
                     if (cn) { camPrevCol = cn; camPrevAt = nowT; } else if (nowT - camPrevAt > 15000) camPrevCol = null;
@@ -947,6 +944,7 @@ function startHud(ctx) {
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
+            add('LAST TAP', () => (typeof lastDiagTap === 'string' ? lastDiagTap : '') + '  ·  MARK AMBER taps ' + amberTaps);   // 0.7.62: shows whether the tap reached the app
             add('AMBER MARKS', () => camL.marksText());   // 0.7.61: the MARK AMBER button's snapshots
             add('CAMERA ODD', () => camL.oddCodes());   // 0.7.61: every code but 0 / 2 / 15 (or with status / arrow set): where an amber would show up
             add('CAMERA RAW', () => camL.sample());
@@ -1141,7 +1139,8 @@ mgu.run({
                 if (phase === 1 && mr && x >= REFRESH_BTN.x && x < REFRESH_BTN.x + REFRESH_BTN.w && y >= REFRESH_BTN.y && y < REFRESH_BTN.y + REFRESH_BTN.h) mr.now();
                 const g = hud.gong && hud.gong(), G = GONG_BTN;
                 if (phase === 1 && g && x >= G.x && x < G.x + G.w && y >= G.y && y < G.y + G.h) { gongTapAt = Date.now(); g.play('TEST GONG button'); }
-                if (phase === 1 && x >= AMBER_BTN.x && x < AMBER_BTN.x + AMBER_BTN.w && y >= AMBER_BTN.y && y < AMBER_BTN.y + AMBER_BTN.h) { amberTapAt = Date.now(); camL.mark(); }
+                if (phase === 1 || phase === 3) lastDiagTap = Clock.hhmmss(Date.now()) + ' phase ' + phase + ' at ' + Math.round(x) + ',' + Math.round(y);
+                if ((phase === 1 || phase === 3) && x >= AMBER_BTN.x && x < AMBER_BTN.x + AMBER_BTN.w && y >= AMBER_BTN.y && y < AMBER_BTN.y + AMBER_BTN.h && Date.now() - amberTapAt > 800) { amberTapAt = Date.now(); amberTaps++; camL.mark(); }
                 return;
             }
             if (phase === 1) {
@@ -1223,7 +1222,8 @@ mgu.run({
         const REFRESH_BTN = { x: 1330, y: 44, w: 230, h: 38 };
         const GONG_BTN = { x: 1150, y: 44, w: 160, h: 38 };                    // 0.7.31: TEST GONG, beside it
         const AMBER_BTN = { x: 900, y: 44, w: 230, h: 38 };                    // 0.7.61: MARK AMBER, tapped when an amber light is seen
-        let amberTapAt = 0;
+        let amberTapAt = 0, amberTaps = 0, lastDiagTap = 'none yet';   // 0.7.62: taps counted, the last tap on this page shown in the LAST TAP row
+
         let gongTapAt = 0;                 // 0.7.18 / 0.11.18, on the Diagnostic page
         const diagLabel = () => ui.text('BTN_DIAG', E.diag ? 'Configurator' : 'Diagnostic');
         ui.onClick('BTN_DIAG', () => { E.diag = !E.diag; diagLabel(); });
@@ -1255,7 +1255,7 @@ mgu.run({
             {   // 0.7.61: MARK AMBER keeps the last 8 s of camera messages (AMBER MARKS row) so an amber on the road can be matched to its code
                 const b = AMBER_BTN, hot = Date.now() - amberTapAt < 2000, edge = hot ? '#3DFF93' : '#FFB020';
                 c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, hot ? '#1A3A2A' : '#1E1E22');
-                c.text(hot ? 'MARKED  \u2713' : 'MARK AMBER', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
+                c.text(hot ? 'MARKED ' + amberTaps + '  \u2713' : 'MARK AMBER', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
             }
             let D = { rows: [], log: [] };
             try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }
