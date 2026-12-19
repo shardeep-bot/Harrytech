@@ -169,7 +169,6 @@ function startHud(ctx) {
             ind.seen[txt]++;
         };
         const extra = {
-            'de.bmw.infotainment.vehicle.CDS2': { statusIndicate: onIndicate },
             'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => camL.onRaw(v) },
             // 0.7.5 / 0.11.5: the outside temperature, raw x 0.5 - 40 deg C, 255 = none (as Live Data and Car Vitals read it)
             // 0.7.5 / 0.11.5, a test: blind spot, lane change, side collision and the car ahead - names other apps guess, not seen on
@@ -602,7 +601,10 @@ function startHud(ctx) {
                     // looked like traffic lights on the motorway)
                     const cn = camNow ? camNow.col : null;
                     if (cn && cn !== camPrevCol) {
-                        if (camPrevCol === 'green' && (cn === 'amber' || cn === 'red') && spd > 8) stopUntil = nowT + 6000;     // STOP: no gong
+                        if (camPrevCol === 'green' && (cn === 'amber' || cn === 'red') && spd > 20) {     // 0.7.54: STOP only above 20 km/h (was 8), with a double gong
+                            stopUntil = nowT + 6000;
+                            if (gong && settings.get('chimeStop') !== false) Promise.resolve(gong.play('STOP', { double: true })).then((ok) => log.info('STOP: double gong ' + (ok ? 'played' : 'NOT played (' + gong.info() + ')')));
+                        }
                         if ((camPrevCol === 'red' || camPrevCol === 'amber') && cn === 'green') flashUntil = nowT + 4000;     // the switch to green blinks
                     }
                     if (cn) { camPrevCol = cn; camPrevAt = nowT; } else if (nowT - camPrevAt > 15000) camPrevCol = null;
@@ -913,8 +915,6 @@ function startHud(ctx) {
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
             add('CAMERA RAW', () => camL.sample());
-            add('INDICATORS', () => (() => { const sb = (car.subs || []).filter((s) => s && s.iface === 'de.bmw.infotainment.vehicle.CDS2')[0]; ind.prov = !car.subs ? 'not started' : !sb ? 'not subscribed' : sb.error ? 'error: ' + sb.error : sb.available ? 'the car answers' : 'the car does not answer'; return 'signal CDS2: ' + ind.prov + '  \u00b7  '; })() + (ind.n ? ind.n + ' messages  \u00b7  now ' + ind.last + '  \u00b7  seen: ' + ind.order.map((k) => k.slice(0, 50) + ' x' + ind.seen[k]).join('  \u00b7  ') : 'nothing from the car yet (switch an indicator on)'));   // 0.7.51
-            add('SIGNAL SEARCH', () => signalSearch());   // 0.7.48
             for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
             add('GONG', () => (gong ? gong.info() : 'gong off'), () => (gong && /fail|not available/i.test(gong.info()) ? '#FF5A4E' : null));
             const ts = route.seen;

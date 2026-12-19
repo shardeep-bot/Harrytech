@@ -22,10 +22,15 @@ function createGong(signals, log) {
     }
     open();
     /** one gong; resolves true when the player took it */
-    async function play(reason) {
+    async function play(reason, opts) {
         const now = Date.now();
         if (now - st.last < 3000) return false;
         st.last = now;
+        // 0.7.54: opts.double plays a second gong 0.45 s after the first (STOP)
+        if (opts && opts.double) setTimeout(() => { once(reason).catch(() => {}); }, 450);
+        return once(reason);
+    }
+    async function once(reason) {
         try {
             if (!st.p || !st.ok) { st.why = 'gong player not available'; return false; }
             st.handle = (st.handle + 1) & 255;

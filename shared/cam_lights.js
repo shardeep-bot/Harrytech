@@ -153,7 +153,12 @@ function createCamLights(log, codes) {
     /** the last colour code changes, newest last: for the Diagnostic page */
     const history = () => (st.hist.length ? st.hist.join('  ·  ') : 'nothing yet');
     /** the raw message of the last real colour (not none) the camera sent */
-    const sample = () => (st.lastReal ? 'code ' + st.lastReal + ': ' + st.sample[st.lastReal] : 'no colour seen yet');
+    const sample = () => {
+        // 0.7.54: the raw message of the last code 0 as well (0 is red, but also came for a flashing amber light): its status / arrow / direction fields may tell them apart
+        const a = st.lastReal ? 'code ' + st.lastReal + ': ' + st.sample[st.lastReal] : 'no colour seen yet';
+        const z = st.sample['0'] ? '   ·   code 0: ' + st.sample['0'] : '';
+        return a + z;
+    };
     return { onRaw, speed, now, go, info, history, sample, map, approaches };
 }
 
