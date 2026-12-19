@@ -618,6 +618,7 @@ function startHud(ctx) {
                 // 0.7.26: the camera's colour for that light (red / amber / green), or the camera's light alone when the map knows none;
                 // GO when a red light turned green while the car stands; a gong for GO and for a new speed camera (settings)
                 camL.speed(d.speed, d.stage === 'D');
+                try { camL.turn(indNow.direction(Date.now())); } catch (e) { /* the red / green choice stays as it was */ }   // 0.7.58: the indicator picks the arrow light at a combi signal
                 const camNow = !d.demo && settings.get('showLightColour') !== false ? camL.now() : null;
                 if (settings.get('showLights') !== false && !d.demo) {
                     const lt = lights.update(pos.fix(), Date.now()), nowT = Date.now();

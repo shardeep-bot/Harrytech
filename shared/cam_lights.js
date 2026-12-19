@@ -22,7 +22,7 @@ const num = (v) => {
 };
 
 function createCamLights(log, codes) {
-    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null };
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null, greenAt: 0, greenL: null, turn: 'none' };
     const speedNow = () => st.speed;
     // 0.7.45: red is code 0 (the car sent 0 while approaching and waiting at red lights), amber is 3 (to test), green 2
     const red = () => { const v = num(codes && codes.red && codes.red()); return v === null ? 0 : v; };
@@ -53,13 +53,17 @@ function createCamLights(log, codes) {
     // 0.7.46: the approach log. Whenever the map knows a light within 150 m, every camera message is filed under how far the light is
     // (150 / 100 / 50 / 20 m, then 'stop' once the car stands) as code, quality and the light's position, so one photo of the Diagnostic page
     // shows what the camera sends while driving up to a real red. The last 4 approaches are kept.
+    /** the indicator is flashing left or right (hazards and off do not count) */
+    const turning = () => st.turn === 'left' || st.turn === 'right';
+    /** 0.7.58: the turn signal's direction ('left' | 'right' | 'both' | 'none'): with a side set, the green arrow at a combi signal is the one for you */
+    function turn(dir) { st.turn = dir === 'left' || dir === 'right' || dir === 'both' ? dir : 'none'; }
     function bucket(m) { return st.speed !== null && st.speed < 3 ? 'stop' : m > 100 ? '150' : m > 50 ? '100' : m > 20 ? '50' : '20'; }
     function record(c, q, v) {
         try {
             const A = st.cur; if (!A || st.mapM === null) return;
             const b = bucket(st.mapM), X = num(v.trafficLightPositionX), Y = num(v.trafficLightPositionY);
             const Ar = num(v.trafficLightArrow), Di = num(v.trafficLightIndicateDirection);
-            const tok = c + 'q' + (q === null ? '-' : q) + (X !== null && (X || Y) ? 'x' + Math.round(X) + 'y' + Math.round(Y) : '') + (Ar ? 'a' + Ar : '') + (Di ? 'd' + Di : '');
+            const tok = c + 'q' + (q === null ? '-' : q) + (X !== null && (X || Y) ? 'x' + Math.round(X) + 'y' + Math.round(Y) : '') + (Ar ? 'a' + Ar : '') + (Di ? 'd' + Di : '') + (turning() ? 'i' + st.turn[0].toUpperCase() : '');
             const L = A.b[b] = A.b[b] || [];
             if (L.indexOf(tok) < 0 && L.length < 3) L.push(tok);
         } catch (e) { /* next */ }
@@ -109,6 +113,7 @@ function createCamLights(log, codes) {
             st.lights[key] = { id, c, col, q, at: now };
             st.last = st.lights[key];
             if (col === 'red') { st.redAt = now; st.redL = st.lights[key]; }
+            if (col === 'green') { st.greenAt = now; st.greenL = st.lights[key]; }
             if (col === 'red' && standing) { st.armedAt = now; st.armedId = key; }
             const wasRed = prev && prev.col === 'red';
             if (col === 'green' && standing && (wasRed || (st.armedAt && now - st.armedAt < ARM_MS)) && now - st.goAt > 8000) {
@@ -134,7 +139,12 @@ function createCamLights(log, codes) {
             if (t - L.at > FRESH_MS) { if (t - L.at > 60000) delete st.lights[k]; return; }
             if (!best || L.at >= best.at) best = L;
         });
-        // 0.7.47: at a combi signal the camera reports the red and the green arrow together; while the car moves and the red keeps coming, red wins
+        // 0.7.58: with your indicator on (left or right) at a combi signal, the green arrow is the one for you: while it keeps coming, green wins over the red
+        if (turning()) {
+            if (best && best.col === 'red' && st.greenL && t - st.greenAt < FRESH_MS) return st.greenL;
+            return best;
+        }
+        // 0.7.47: at a combi signal the camera reports the red and the green arrow together; while the car moves and the red keeps coming, red wins (no indicator)
         if (best && best.col === 'green' && st.redL && t - st.redAt < 700 && st.speed !== null && st.speed >= 3) return st.redL;
         return best;
     }
@@ -146,7 +156,7 @@ function createCamLights(log, codes) {
         const codesSeen = Object.keys(st.seen).map((k) => k + ' x' + st.seen[k]).join(', ');
         const L = now();
         return st.n
-            ? 'camera sent ' + st.n + '  ·  colour codes seen: ' + codesSeen + ' (red ' + red() + ', amber ' + amber() + ', green ' + green() + ')  ·  now: ' + (L ? L.col + ' (code ' + L.c + ', light ' + L.id + ')' : 'none') + '  ·  GO ' + st.goN + 'x'
+            ? 'camera sent ' + st.n + '  ·  colour codes seen: ' + codesSeen + ' (red ' + red() + ', amber ' + amber() + ', green ' + green() + ')  ·  now: ' + (L ? L.col + ' (code ' + L.c + ', light ' + L.id + ')' : 'none') + '  ·  indicator: ' + (turning() ? st.turn + ' (green arrow preferred)' : st.turn === 'both' ? 'hazards' : 'off') + '  ·  GO ' + st.goN + 'x'
             : 'nothing from the front camera yet (stop at a traffic light)';
     }
 
@@ -159,7 +169,7 @@ function createCamLights(log, codes) {
         const z = st.sample['0'] ? '   ·   code 0: ' + st.sample['0'] : '';
         return a + z;
     };
-    return { onRaw, speed, now, go, info, history, sample, map, approaches };
+    return { onRaw, speed, turn, now, go, info, history, sample, map, approaches };
 }
 
 module.exports = { createCamLights };
