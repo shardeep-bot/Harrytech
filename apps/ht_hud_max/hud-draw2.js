@@ -237,7 +237,7 @@ function mBar(cv, d, o, ox, oy) {
 /** A round dial: a thin solid ring, 270 degrees from the bottom left round to the bottom right, the number inside, two label rows under it; the held peak is one short bright tick on the ring. */
 const RING_A0 = 225, RING_A1 = 495;
 const HI_NM = 860, HI_BG = '#FFD12E';   // 0.7.68: from 860 Nm (the owner's wish); 0.7.34: the torque peak's yellow box; 0.7.35: from 960 Nm; 0.7.36: from 900 Nm, the owner's wish
-function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom) {
+function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom, maxRpm) {
     s = s || 1;
     const r1 = 38 * s, r0 = r1 - 7 * Math.max(0.85, s), rf = redFrom === undefined ? RED_FROM : redFrom;
     const live = isNum(pct) ? Math.max(0, Math.min(1, pct / 100)) : 0, pk = isNum(held) ? Math.max(0, Math.min(1, held / 100)) : live;
@@ -260,6 +260,11 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFro
             cv.roundRect(cx - w / 2, y - 17, w, 22, 5, HI_BG);
             cv.text(txt, cx, y, F19, '#000000', TC);
         } else cv.text(txt, cx, y, F19, hold(pk, live) ? HOLD : WHITE, TC);
+        // 1.0.1: the torque dial also gives the revs the drive's peak came at, under the MAX figure ("3100 rpm", no "@")
+        if (unit === 'Nm' && isNum(max) && max > 0 && isNum(maxRpm)) {
+            const rn = String(Math.round(maxRpm)), y2 = y + 22;   // the same size as the unit (Nm)
+            cv.text(rn, cx, y2, F15, WHITE, TC);
+        }
     }
 }
 const hold = (pk, live) => pk > live + 0.01;
@@ -583,7 +588,7 @@ function drawHud(cv, d, o) {
     // the revs as a line, then the torque ring, the big gear and the power ring under it; the right side is kept for the rich navigation
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
-    P('torque', (cv) => { if (show.torque !== false) dial(cv, CX_T, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'Nm', 'TORQUE', d.driveNm, show.max !== false, ds); });
+    P('torque', (cv) => { if (show.torque !== false) dial(cv, CX_T, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'Nm', 'TORQUE', d.driveNm, show.max !== false, ds, undefined, d.driveNmRpm); });
     P('power', (cv) => { if (show.power !== false) dial(cv, CX_P, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
     // between the two rings: the gear (the hero), the M stripes, then only dots for what drives the car (red = the engine, green = the electric
     // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
@@ -631,7 +636,7 @@ function drawHud(cv, d, o) {
             cv.text(n, x0, b.y + 44, F34, WHITE, TL); cv.text(unit, x0 + nw + 4, b.y + 44, F15, DAY ? WHITE : withAlpha(WHITE, 0.75), TL);
             cv.fillRect(cx - 34, b.y + 51, 68, 2, CELL);
             cv.text('MAX ' + (has ? Math.round(max) : '--'), cx, b.y + 74, F24, AMBER, TC);
-            const rn = has && isNum(maxRpm) ? '@ ' + Math.round(maxRpm) : '@ --', rw = cv.textWidth(rn, F24, TL), uw2 = cv.textWidth('rpm', F15, TL), rx = cx - (rw + 4 + uw2) / 2, dim = DAY ? WHITE : withAlpha(WHITE, 0.85);   // the revs of the peak: number at the big size
+            const rn = has && isNum(maxRpm) ? String(Math.round(maxRpm)) : '--', rw = cv.textWidth(rn, F24, TL), uw2 = cv.textWidth('rpm', F15, TL), rx = cx - (rw + 4 + uw2) / 2, dim = DAY ? WHITE : withAlpha(WHITE, 0.85);   // the revs of the peak: number at the big size
             cv.text(rn, rx, b.y + 99, F24, WHITE, TL); cv.text('rpm', rx + rw + 4, b.y + 99, F15, dim, TL);
         });
         txt('torqueText', d.torqueNm, 'NM', d.driveNm, d.driveNmRpm, 'TORQUE');

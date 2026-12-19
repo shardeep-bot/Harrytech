@@ -123,7 +123,7 @@ function lineBar(cv, y, pct, held, value, unit, title, max, showMax) {
 }
 
 /** A round dial of thin ticks, 270 degrees from the bottom left round to the bottom right; the held peak is one amber tick. */
-function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom) {
+function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom, maxRpm) {
     s = s || 1;
     const N = 30, r0 = 37 * s, r1 = 46 * s, live = isNum(pct) ? pct / 100 : 0, pk = isNum(held) ? held / 100 : live;
     const hold = pk > live + 0.01, holdTick = Math.min(N - 1, Math.floor(pk * N));
@@ -139,6 +139,7 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFro
     cv.text(unit, cx, cy + 32 * s, 15, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
     cv.text(title, cx, cy + 53 * s, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 70 * s, 14, WHITE, { align: 'center', font: 'bold', literal: true });
+    if (showMax && unit === 'NM' && isNum(max) && max > 0 && isNum(maxRpm)) cv.text(String(Math.round(maxRpm)), cx, cy + 86 * s, 14, WHITE, { align: 'center', font: 'bold', literal: true });   // 1.0.1: the revs of the torque peak
 }
 
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
@@ -409,7 +410,7 @@ function drawHud(cv, d, o) {
     // the revs as a line on top, then the gear and the two dials (torque, power) under it; the right side is kept for the rich navigation
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
-    P('torque', (cv) => { if (show.torque !== false) dial(cv, 75 + XO, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds); });
+    P('torque', (cv) => { if (show.torque !== false) dial(cv, 75 + XO, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds, undefined, d.driveNmRpm); });
     P('power', (cv) => { if (show.power !== false) dial(cv, 265 + XO, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
     // between the two dials: the gear, the M stripes, then only dots for what drives the car (red = the engine, green = the electric
     // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
