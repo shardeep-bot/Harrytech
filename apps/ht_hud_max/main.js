@@ -113,22 +113,26 @@ function startHud(ctx) {
                 if (!p) out = 'the unit\'s signal list is not readable from the app (' + paths[0] + ')';
                 else {
                     const txt = fs3.readFileSync(p, 'utf8'), size = Math.round(txt.length / 1024), root = JSON.parse(txt), hits = [], seen = {};
-                    const re = /turn|blink|indicat|flash|direction|hazard|winker/i;
+                    // 0.7.49: the 0.7.48 search found the type de.bmw.bodytypes.BodyTypes.ActiveFunctionIndicateDirection (right / left / warning / tip blinking), so
+                    // now the places that USE it are listed: any key or value mentioning it, shown as interface.field (names from Harman's own types are skipped)
+                    const re = /IndicateDirection|RICHTUNGSBLINKEN|TIPPBLINKEN|turnsignal|blinker|indicatorstate/i;
                     let nodes = 0;
+                    const add = (np, extra) => {
+                        const label = np.slice(-4).join('.') + (extra ? ' = ' + String(extra).slice(0, 60) : '');
+                        if (!seen[label] && !/harman/i.test(label) && hits.length < 40) { seen[label] = 1; hits.push(label); }
+                    };
                     const walk = (o, path, depth) => {
-                        if (!o || typeof o !== 'object' || depth > 7 || hits.length >= 40 || nodes > 400000) return;
+                        if (!o || typeof o !== 'object' || depth > 9 || hits.length >= 40 || nodes > 600000) return;
                         nodes++;
                         Object.keys(o).forEach((k) => {
-                            const np = path.concat(k);
-                            if (re.test(k) && hits.length < 40) {
-                                const label = np.slice(-3).join('.');
-                                if (!seen[label]) { seen[label] = 1; hits.push(label); }
-                            }
-                            walk(o[k], np, depth + 1);
+                            const np = path.concat(k), v = o[k];
+                            if (typeof v === 'string' ? re.test(v) : false) add(np, v);
+                            else if (re.test(k) && !/\.items$|^items$/.test(np.slice(-2).join('.')) && !/^AS_|^TIPP|BLINKEN_/.test(k)) add(np, null);
+                            walk(v, np, depth + 1);
                         });
                     };
                     walk(root, [], 0);
-                    out = size + ' kB read  ·  ' + hits.length + ' names with turn / blink / indicator / flash / direction: ' + (hits.length ? hits.slice(0, 6).join('  ·  ') : 'none');
+                    out = size + ' kB read  \u00b7  ' + hits.length + ' places: ' + (hits.length ? hits.slice(0, 5).join('  \u00b7  ') : 'none');
                     hits.forEach((h) => log.info('signal search: ' + h));
                 }
             } catch (e) { out = 'search failed: ' + (e && e.message ? e.message : e); }
