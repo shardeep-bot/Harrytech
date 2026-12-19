@@ -34,10 +34,23 @@ function createLights(data) {
     pts.forEach((p, i) => { const k = key(p[0], p[1]); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); });
     let last = null, lastAt = 0;
 
+    let lock = null;
+    /** 0.7.67: the light being approached stays (metres counting down) until the car has passed it or drives away from it; then the next one is looked for */
+    function locked(fix, now) {
+        const p = pts[lock.i], ky = 111320, kx = 111320 * Math.cos(fix.lat * Math.PI / 180), dy = (p[0] - fix.lat) * ky, dx = (p[1] - fix.lon) * kx, dist = Math.hypot(dx, dy);
+        let along = dist;
+        if (isFinite(fix.heading)) { const h = fix.heading * Math.PI / 180; along = dx * Math.sin(h) + dy * Math.cos(h); }
+        if (dist < lock.min) lock.min = dist;
+        if ((along < -8 && dist < 45) || dist > lock.min + 30 || dist > RANGE + 100) { lock = null; return false; }
+        last = { kind: 'light', raw: 'trafficLight', m: Math.round(dist), limit: null, i: lock.i }; lastAt = now;
+        return true;
+    }
     function update(fix, now) {
         try {
-            if (!fix || !isFinite(fix.lat) || !isFinite(fix.lon) || !isFinite(fix.heading)) return null;
-            if (isFinite(fix.kmh) && fix.kmh < 3) return last && now - lastAt < 3000 ? last : null;   // standing: keep what was shown
+            if (!fix || !isFinite(fix.lat) || !isFinite(fix.lon)) return null;
+            if (isFinite(fix.kmh) && fix.kmh < 3) return last && lock && now - lastAt < 120000 ? last : (last && now - lastAt < 3000 ? last : null);   // standing: keep what was shown
+            if (lock && locked(fix, now)) return last;
+            if (!isFinite(fix.heading)) return null;
             const ky = 111320, kx = 111320 * Math.cos(fix.lat * Math.PI / 180), h = fix.heading * Math.PI / 180;
             const fx = Math.sin(h), fy = Math.cos(h);
             const c0 = Math.floor(fix.lat / CELL), c1 = Math.floor(fix.lon / CELL);
@@ -54,6 +67,7 @@ function createLights(data) {
                 }
             }
             last = best ? { kind: 'light', raw: 'trafficLight', m: Math.round(best.m), limit: null, i: best.i } : null;
+            if (best) lock = { i: best.i, min: best.m };
             lastAt = now;
             return last;
         } catch (e) { return null; }

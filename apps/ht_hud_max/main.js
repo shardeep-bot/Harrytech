@@ -951,21 +951,14 @@ function startHud(ctx) {
             add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + (isFinite(route.left) ? route.left : '-') + ' km'
                 + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
-            add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
-            add('CAMERA CODES', () => camL.history());
-            add('LAST TAP', () => lastDiagTap + '  ·  MARK AMBER taps ' + amberTaps);   // 0.7.62: shows whether the tap reached the app
-            add('AMBER MARKS', () => camL.marksText());   // 0.7.61: the MARK AMBER button's snapshots
-            add('CAMERA ODD', () => camL.oddCodes());   // 0.7.61: every code but 0 / 2 / 15 (or with status / arrow set): where an amber would show up
-            add('CAMERA RAW', () => camL.sample());
-            for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
-            for (let li = 0; li < 2; li++) add('INDICATOR ' + (li + 1), () => (li ? 'flash-start signal: ' : 'direction: ') + lightInfo(LIGHT_SIGS[li]));   // 0.7.56
+            add('SPEED CAMERAS', () => 'shown ' + tcaN + 'x, last ' + tcaLast);   // 0.7.67: the traffic light camera rows are gone from this page
             add('GONG', () => (gong && /fail|not available/i.test(gong.info()) ? gong.info() : '__skip__'), () => '#FF5A4E');   // 0.7.55: only shown when it failed, to make room
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
             return { rows, log: logBuf.slice() };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        const hudOut = { camView: () => camL.view(), diagTouch, amberState: () => ({ btn: AMBER_BTN, at: amberTapAt, taps: amberTaps }), mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
+        const hudOut = { mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
             evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return 'dials from: ' + (live.tqFrom || '-') + ' · ' + sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' · speed cameras: ' + cams.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
         return hudOut;
 }
@@ -1148,7 +1141,6 @@ mgu.run({
                 if (phase === 1 && mr && x >= REFRESH_BTN.x && x < REFRESH_BTN.x + REFRESH_BTN.w && y >= REFRESH_BTN.y && y < REFRESH_BTN.y + REFRESH_BTN.h) mr.now();
                 const g = hud.gong && hud.gong(), G = GONG_BTN;
                 if (phase === 1 && g && x >= G.x && x < G.x + G.w && y >= G.y && y < G.y + G.h) { gongTapAt = Date.now(); g.play('TEST GONG button'); }
-                if (hud.diagTouch) hud.diagTouch(phase, x, y);   // 0.7.63: MARK AMBER and the LAST TAP row live in startHud's scope (the tap threw a ReferenceError for camL here)
                 return;
             }
             if (phase === 1) {
@@ -1258,17 +1250,12 @@ mgu.run({
                 c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, hot ? '#1A3A2A' : '#1E1E22');
                 c.text(hot ? 'GONG SENT' : 'TEST GONG', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
             }
-            {   // 0.7.61: MARK AMBER keeps the last 8 s of camera messages (AMBER MARKS row) so an amber on the road can be matched to its code
-                const AS = hud.amberState ? hud.amberState() : { btn: { x: 900, y: 44, w: 230, h: 38 }, at: 0, taps: 0 }, b = AS.btn, hot = Date.now() - AS.at < 2000, edge = hot ? '#3DFF93' : '#FFB020';
-                c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, hot ? '#1A3A2A' : '#1E1E22');
-                c.text(hot ? 'MARKED ' + AS.taps + '  \u2713' : 'MARK AMBER', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
-            }
             let D = { rows: [], log: [] };
             try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }
             const fit = (txt, w, size) => { let s0 = String(txt); while (s0.length > 8 && c.textWidth(s0, size, { literal: true }) > w) s0 = s0.slice(0, Math.floor(s0.length * 0.92)); return s0; };
             // 0.7.40: the readings on the left in a larger font, long ones wrapped; the log on the right in its own column (30 % of the width,
             // from under the buttons to the bottom), swiped up / down to scroll back; the buttons and the progress bar stay where they were
-            const O = { literal: true }, LOG_X = 1110, LOG_W = 480, LOG_T = 392, LOG_Y = 96, LOG_B = 508, LOG_LH = 15, VAL_X = 200, VAL_W = 870;
+            const O = { literal: true }, LOG_X = 1110, LOG_W = 480, LOG_T = 94, LOG_Y = 96, LOG_B = 508, LOG_LH = 15, VAL_X = 200, VAL_W = 870;
             const wrap = (txt, w, size, maxLines) => {
                 const out = []; let s0 = String(txt);
                 while (s0.length && out.length < maxLines) {
@@ -1296,33 +1283,7 @@ mgu.run({
                 y += ls.length * LH + 5;
             });
             c.fillRect(LOG_X - 8, 92, 1, 420, '#2A2E35');
-            c.fillRect(LOG_X - 8, LOG_T - 6, 490, 1, '#2A2E35');
-            c.text('LOG', LOG_X, LOG_T + 14, 13, '#FF9F1A', { font: 'bold', literal: true });
-            {   // 0.7.65: a big test traffic light over the right side (log is the bottom 30%): lights up as the front camera reports it, a blue lamp for any unknown code, and its light, distance, code
-                let V = { col: null, id: null, x: null, code: null, q: null, unknown: false, msgs: 0 };
-                try { if (hud.camView) V = hud.camView(); } catch (e) { /* next */ }
-                const TX = 1118, TY = 98, TW = 366, TH = 150;
-                c.roundRect(TX, TY, TW, TH, 18, '#3A3F47'); c.roundRect(TX + 3, TY + 3, TW - 6, TH - 6, 16, '#12151A');
-                const lamp = (cx, on, dim, lit, glow) => { const cy = TY + TH / 2; if (on) { c.circle(cx, cy, 62, glow); c.circle(cx, cy, 52, lit); c.circle(cx - 15, cy - 17, 12, '#FFFFFF55'); } else c.circle(cx, cy, 52, dim); };
-                lamp(TX + 62, V.col === 'red', '#3A1512', '#FF3B30', '#FF3B3040');
-                lamp(TX + 183, V.col === 'amber', '#3A2E10', '#FFB020', '#FFB02040');
-                lamp(TX + 304, V.col === 'green', '#10301C', '#3DFF93', '#3DFF9340');
-                const qx = 1540;
-                if (V.unknown) { c.circle(qx, TY + 40, 32, '#5AC8FA'); c.text('?', qx, TY + 52, 40, '#0B1118', { font: 'bold', align: 'center', literal: true }); }
-                else c.circle(qx, TY + 40, 32, '#1A2733');
-                c.text(V.col ? V.col.toUpperCase() : 'NO LIGHT', qx, TY + 118, 20, V.col === 'red' ? '#FF5A4E' : V.col === 'amber' ? '#FFB020' : V.col === 'green' ? '#3DFF93' : t.dim, { font: 'bold', align: 'center', literal: true });
-                // left under the light: which light, distance, code, message count
-                const iy = TY + TH + 28;
-                c.text(V.id !== null ? 'light ' + V.id + (V.x !== null ? '   ' + Math.round(V.x) + ' m' : '') : 'no light tracked', 1124, iy, 17, '#E8F4FF', { font: 'bold', literal: true });
-                c.text((V.code !== null ? 'code ' + V.code + (V.q !== null ? '  q' + V.q : '') + '   ' : '') + V.msgs + ' msgs', 1124, iy + 24, 14, t.dim, { literal: true });
-                // every unknown code stays listed (newest first), two columns: code, how often, when last, light and quality
-                c.text('UNKNOWN CODES', 1330, iy, 13, '#5AC8FA', { font: 'bold', literal: true });
-                (V.unk || []).slice(0, 6).forEach((u, i) => {
-                    const ux = 1330 + (i % 2) * 130, yy = iy + 22 + Math.floor(i / 2) * 28;
-                    c.text('code ' + u.c + ' x' + u.n, ux, yy, 14, '#E8F4FF', { font: 'bold', literal: true });
-                    c.text(u.at.slice(0, 5) + (u.id !== null ? ' L' + u.id : '') + (u.q !== null ? ' q' + u.q : ''), ux, yy + 12, 10, t.dim, { literal: true });
-                });
-            }
+                        c.text('LOG', LOG_X, LOG_T + 14, 13, '#FF9F1A', { font: 'bold', literal: true });
             const src = (E.logOff > 0 && E.logSnap) ? E.logSnap : D.log, vis = [];
             if (!E.logWrap) E.logWrap = new Map();
             src.forEach((l) => {

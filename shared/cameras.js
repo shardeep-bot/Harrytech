@@ -32,11 +32,23 @@ function createCameras(data) {
     const pts = Array.isArray(data) ? data : decode(data);
     const grid = new Map();
     pts.forEach((p, i) => { const k = Math.floor(p[0] / CELL) + ':' + Math.floor(p[1] / CELL); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); });
-    let last = null, lastAt = 0;
+    let last = null, lastAt = 0, lock = null;
+    /** 0.7.67: once a camera is shown it stays (its metres count down) until the car has passed it or drives away from it; a bend or a lost heading no longer drops it */
+    function locked(fix, now) {
+        const p = pts[lock.i], ky = 111320, kx = 111320 * Math.cos(fix.lat * Math.PI / 180), dy = (p[0] - fix.lat) * ky, dx = (p[1] - fix.lon) * kx, dist = Math.hypot(dx, dy);
+        let along = dist;
+        if (isFinite(fix.heading)) { const h = fix.heading * Math.PI / 180; along = dx * Math.sin(h) + dy * Math.cos(h); }
+        if (dist < lock.min) lock.min = dist;
+        if ((along < -10 && dist < 60) || dist > lock.min + 40 || dist > RANGE + 150) { lock = null; return false; }
+        last = { m: Math.max(10, Math.round(dist / 10) * 10), limit: p[2] }; lastAt = now;
+        return true;
+    }
     function update(fix, now) {
         try {
-            if (!fix || !isFinite(fix.lat) || !isFinite(fix.lon) || !isFinite(fix.heading)) return null;
-            if (isFinite(fix.kmh) && fix.kmh < 3) return last && now - lastAt < 3000 ? last : null;
+            if (!fix || !isFinite(fix.lat) || !isFinite(fix.lon)) return null;
+            if (isFinite(fix.kmh) && fix.kmh < 3) return last && (lock || now - lastAt < 3000) && now - lastAt < 120000 ? last : null;   // standing: a shown camera stays
+            if (lock && locked(fix, now)) return last;
+            if (!isFinite(fix.heading)) return null;
             const ky = 111320, kx = 111320 * Math.cos(fix.lat * Math.PI / 180), h = fix.heading * Math.PI / 180, fx = Math.sin(h), fy = Math.cos(h);
             const c0 = Math.floor(fix.lat / CELL), c1 = Math.floor(fix.lon / CELL);
             let best = null;
@@ -48,10 +60,11 @@ function createCameras(data) {
                     const along = dx * fx + dy * fy, side = Math.abs(dx * fy - dy * fx);
                     if (along < MIN_M || along > RANGE || side > BAND_M) continue;
                     if (Math.atan2(side, along) * 180 / Math.PI > MAX_ANGLE) continue;
-                    if (!best || along < best.along) best = { along, p };
+                    if (!best || along < best.along) best = { along, p, i: list[j] };
                 }
             }
             last = best ? { m: Math.max(10, Math.round(best.along / 10) * 10), limit: best.p[2] } : null;
+            if (best) lock = { i: best.i, min: best.along };
             lastAt = now;
             return last;
         } catch (e) { return null; }
