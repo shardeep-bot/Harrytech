@@ -46,3 +46,6 @@ kit/tools/.font-cache/
 /kit/renderd/core
 /apps/zf8hp/data/
 egs-snapshot*.json
+
+# the IPTV service reads Mozilla's public CA list (not a key)
+!native/ht-iptv/cacert.pem
