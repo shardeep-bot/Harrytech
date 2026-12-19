@@ -947,6 +947,8 @@ function startHud(ctx) {
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
+            add('AMBER MARKS', () => camL.marksText());   // 0.7.61: the MARK AMBER button's snapshots
+            add('CAMERA ODD', () => camL.oddCodes());   // 0.7.61: every code but 0 / 2 / 15 (or with status / arrow set): where an amber would show up
             add('CAMERA RAW', () => camL.sample());
             for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
             for (let li = 0; li < 2; li++) add('INDICATOR ' + (li + 1), () => (li ? 'flash-start signal: ' : 'direction: ') + lightInfo(LIGHT_SIGS[li]));   // 0.7.56
@@ -1139,6 +1141,7 @@ mgu.run({
                 if (phase === 1 && mr && x >= REFRESH_BTN.x && x < REFRESH_BTN.x + REFRESH_BTN.w && y >= REFRESH_BTN.y && y < REFRESH_BTN.y + REFRESH_BTN.h) mr.now();
                 const g = hud.gong && hud.gong(), G = GONG_BTN;
                 if (phase === 1 && g && x >= G.x && x < G.x + G.w && y >= G.y && y < G.y + G.h) { gongTapAt = Date.now(); g.play('TEST GONG button'); }
+                if (phase === 1 && x >= AMBER_BTN.x && x < AMBER_BTN.x + AMBER_BTN.w && y >= AMBER_BTN.y && y < AMBER_BTN.y + AMBER_BTN.h) { amberTapAt = Date.now(); camL.mark(); }
                 return;
             }
             if (phase === 1) {
@@ -1219,6 +1222,8 @@ mgu.run({
         /** 0.7.9 / 0.11.9: the Diagnostic page (button beside Settings): every reading as a heading and its text, then the newest log lines */
         const REFRESH_BTN = { x: 1330, y: 44, w: 230, h: 38 };
         const GONG_BTN = { x: 1150, y: 44, w: 160, h: 38 };                    // 0.7.31: TEST GONG, beside it
+        const AMBER_BTN = { x: 900, y: 44, w: 230, h: 38 };                    // 0.7.61: MARK AMBER, tapped when an amber light is seen
+        let amberTapAt = 0;
         let gongTapAt = 0;                 // 0.7.18 / 0.11.18, on the Diagnostic page
         const diagLabel = () => ui.text('BTN_DIAG', E.diag ? 'Configurator' : 'Diagnostic');
         ui.onClick('BTN_DIAG', () => { E.diag = !E.diag; diagLabel(); });
@@ -1246,6 +1251,11 @@ mgu.run({
                 const edge = g ? (hot ? '#3DFF93' : '#5AC8FA') : t.dim;
                 c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, hot ? '#1A3A2A' : '#1E1E22');
                 c.text(hot ? 'GONG SENT' : 'TEST GONG', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
+            }
+            {   // 0.7.61: MARK AMBER keeps the last 8 s of camera messages (AMBER MARKS row) so an amber on the road can be matched to its code
+                const b = AMBER_BTN, hot = Date.now() - amberTapAt < 2000, edge = hot ? '#3DFF93' : '#FFB020';
+                c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, hot ? '#1A3A2A' : '#1E1E22');
+                c.text(hot ? 'MARKED  \u2713' : 'MARK AMBER', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
             }
             let D = { rows: [], log: [] };
             try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }

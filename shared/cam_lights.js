@@ -22,7 +22,7 @@ const num = (v) => {
 };
 
 function createCamLights(log, codes) {
-    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null, greenAt: 0, greenL: null, turn: 'none' };
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], odd: [], oddSig: '', ring: [], marks: [], sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null, greenAt: 0, greenL: null, turn: 'none' };
     const speedNow = () => st.speed;
     // 0.7.45: red is code 0 (the car sent 0 while approaching and waiting at red lights), amber is 3 (to test), green 2
     const red = () => { const v = num(codes && codes.red && codes.red()); return v === null ? 0 : v; };
@@ -93,12 +93,26 @@ function createCamLights(log, codes) {
             if (!v) return;
             const id = num(v.trafficLightID), c = num(v.trafficLightColor), q = num(v.qualityRecognitionTrafficLight), now = Date.now();
             st.n++;
+            st.ring.push({ t: now, c, id, x: num(v.trafficLightPositionX), y: num(v.trafficLightPositionY), q, s: num(v.trafficLightStatus) }); if (st.ring.length > 80) st.ring.shift();
             record(c, q, v);
             // 0.7.39: every change of the colour code, with the time and the raw message, for the Diagnostic page
+            // 0.7.61: a separate list for anything that is not red 0 / green 2 / none 15, or has a status or arrow set: the amber (maybe not code 3) would show up here and
+            // does not scroll off between the many 0 / 15 changes. Newest last, 14 kept, same light + same values in a row are logged once.
+            try {
+                const stt = num(v.trafficLightStatus), arw = num(v.trafficLightArrow), dr = num(v.trafficLightIndicateDirection);
+                if (c !== null && (c !== 0 && c !== 2 && c !== 15 || stt || arw || dr)) {
+                    const sig = id + '|' + c + '|' + stt + '|' + arw + '|' + dr;
+                    if (sig !== st.oddSig) {
+                        st.oddSig = sig;
+                        st.odd.push(new Date().toTimeString().slice(0, 8) + ' code ' + c + (q !== null ? ' q' + q : '') + (stt ? ' status ' + stt : '') + (arw ? ' arrow ' + arw : '') + (dr ? ' dir ' + dr : '') + ' light ' + id + ' x' + num(v.trafficLightPositionX) + ' y' + num(v.trafficLightPositionY) + (speedNow() !== null ? ' @' + Math.round(speedNow()) + 'km/h' : ''));
+                        if (st.odd.length > 14) st.odd.shift();
+                    }
+                }
+            } catch (e3) { /* next */ }
             if (c !== st.lastCode) {
                 st.lastCode = c;
                 st.hist.push(new Date().toTimeString().slice(0, 8) + ' code ' + c + (q !== null ? ' q' + q : '') + (speedNow() !== null ? ' @' + Math.round(speedNow()) + 'km/h' : ''));
-                if (st.hist.length > 10) st.hist.shift();
+                if (st.hist.length > 24) st.hist.shift();
                 try { st.sample[String(c)] = JSON.stringify(v).slice(0, 170); if (c !== 15 && c !== 0 && c !== null) st.lastReal = String(c); } catch (e2) { /* next */ }
             }
             if (c !== null) {
@@ -110,7 +124,8 @@ function createCamLights(log, codes) {
             const col = colourOf(c, q, v);
             if (!col) return;
             const key = String(id), prev = st.lights[key];
-            st.lights[key] = { id, c, col, q, at: now };
+            const px = num(v.trafficLightPositionX);
+            st.lights[key] = { id, c, col, q, at: now, x: px !== null && px > 0 && px < 255 ? px : null };   // 0.7.61: x = the light's distance ahead (252 = far, 255 = unknown)
             st.last = st.lights[key];
             if (col === 'red') { st.redAt = now; st.redL = st.lights[key]; }
             if (col === 'green') { st.greenAt = now; st.greenL = st.lights[key]; }
@@ -146,10 +161,18 @@ function createCamLights(log, codes) {
     }
     function pick() {
         const t = Date.now();
-        let best = null;
+        let best = null, nearX = null;
         Object.keys(st.lights).forEach((k) => {
             const L = st.lights[k];
             if (t - L.at > FRESH_MS) { if (t - L.at > 60000) delete st.lights[k]; return; }
+            if (L.x !== null && (nearX === null || L.x < nearX)) nearX = L.x;
+        });
+        // 0.7.61: the camera tracks several lights at once (a far green at x252 and a nearer red at x153 were mixed up: the green going to red 'switch' was two different lights and
+        // played STOP at 60 km/h). Only the nearest light counts (and lights within 15 of its distance, for the left/straight/right lights of one signal).
+        Object.keys(st.lights).forEach((k) => {
+            const L = st.lights[k];
+            if (t - L.at > FRESH_MS) return;
+            if (nearX !== null && L.x !== null && L.x > nearX + 15) return;
             if (!best || L.at >= best.at) best = L;
         });
         // 0.7.60: the indicator does NOT pick the light any more. At a signal with left, straight and right lights the camera does not say which light is which, so
@@ -182,6 +205,23 @@ function createCamLights(log, codes) {
     }
 
     /** the last colour code changes, newest last: for the Diagnostic page */
+    /** 0.7.61: the MARK AMBER button: the camera messages of the last 8 s, as code/light, so the amber on the road can be matched to a code. 3 marks are kept. */
+    function mark() {
+        try {
+            const t = Date.now(), out = []; let last = '';
+            st.ring.forEach((m) => {
+                if (t - m.t > 8000) return;
+                const tok = m.c + '/' + m.id + (m.x !== null && m.x < 255 ? ' x' + Math.round(m.x) : '') + (m.q !== null ? ' q' + m.q : '') + (m.s ? ' st' + m.s : '');
+                if (tok === last) return; last = tok;
+                out.push('-' + Math.round((t - m.t) / 100) / 10 + 's ' + tok);
+            });
+            st.marks.push(new Date().toTimeString().slice(0, 8) + (speedNow() !== null ? ' @' + Math.round(speedNow()) + 'km/h' : '') + ' pressed, camera before it: ' + (out.length ? out.slice(-16).join(' | ') : 'no camera message in 8 s'));
+            if (st.marks.length > 3) st.marks.shift();
+            log.info('traffic light camera: AMBER MARK pressed ' + (out.length ? out.slice(-6).join(' | ') : '(nothing in 8 s)'));
+        } catch (e) { /* next */ }
+    }
+    const marksText = () => (st.marks.length ? st.marks.join('   ·····   ') : 'press MARK AMBER on this page when you see an amber light: it keeps the last 8 s of camera messages');
+    const oddCodes = () => (st.odd.length ? st.odd.join('  ·  ') : 'none yet (no code other than 0, 2, 15 and no status or arrow set)');
     const history = () => (st.hist.length ? st.hist.join('  ·  ') : 'nothing yet');
     /** the raw message of the last real colour (not none) the camera sent */
     const sample = () => {
@@ -190,7 +230,7 @@ function createCamLights(log, codes) {
         const z = st.sample['0'] ? '   ·   code 0: ' + st.sample['0'] : '';
         return a + z;
     };
-    return { onRaw, speed, turn, now, go, info, history, sample, map, approaches };
+    return { onRaw, speed, turn, now, go, info, history, oddCodes, mark, marksText, sample, map, approaches };
 }
 
 module.exports = { createCamLights };
