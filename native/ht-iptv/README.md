@@ -68,3 +68,9 @@ from that repository's `packages/aurelm-tvhplayer@1.0.1.tgz` (sha256 `2c6e03bdâ€
 - A provider that ignores Range (answers 200, the whole file, to a read from the middle) is handled: up to 48 MB of the file is read and
   dropped to reach the asked place; further in, the film says so instead of failing without a word.
 - The error text names the cause first (HTTP 401/403/509 refused, 404 no file, 5xx, no answer, no Range), then the player's own words.
+
+## 0.1.1
+
+A provider may answer an API call with a redirect: the car showed "Could not load the details: <host>:80 answered HTTP 302" for a film
+(the original IPTV stops there, so a film's details, and with them the film, never load). `xtream.js` now follows up to 3 redirects and
+logs where they go.

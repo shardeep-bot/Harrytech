@@ -67,8 +67,21 @@ function createXtream(o) {
         const q = qs.stringify(Object.assign({ username: user, password }, params || {}));
         let r;
         try {
-            r = await nx.request({ method: 'GET', url: base + '/player_api.php?' + q, headers: { 'User-Agent': UA, Accept: 'application/json' },
-                timeoutMs: (opts && opts.timeoutMs) || API_TIMEOUT, maxBytes: (opts && opts.maxBytes) || undefined });
+            // HT IPTV 0.1.1: a provider may answer an API call with a redirect (HTTP 302 for the film details, car, Dec 19): followed, 3 times at most
+            let u = base + '/player_api.php?' + q;
+            for (let hop = 0; ; hop++) {
+                r = await nx.request({ method: 'GET', url: u, headers: { 'User-Agent': UA, Accept: 'application/json' },
+                    timeoutMs: (opts && opts.timeoutMs) || API_TIMEOUT, maxBytes: (opts && opts.maxBytes) || undefined });
+                const loc = r.headers && r.headers.location;
+                if (r.status >= 300 && r.status < 400 && loc && hop < 3) {
+                    const next = require('url').resolve(u, String(loc));
+                    if (!/^https?:\/\//i.test(next)) break;
+                    log('api: ' + r.status + ' from ' + hostOf(u) + ' to ' + hostOf(next));
+                    u = next;
+                    continue;
+                }
+                break;
+            }
         } catch (e) {
             const x = new Error((e.code === 'EOFFLINE' ? 'no internet (phone hotspot or Wi-Fi in the Store)' : 'no answer from ' + hostOf(base)) +
                 (e.code && e.code !== 'EOFFLINE' ? ' (' + e.code + ')' : ''));
@@ -76,7 +89,7 @@ function createXtream(o) {
             throw x;
         }
         if (r.status === 401 || r.status === 403) { const e = new Error('the server refused the user (' + r.status + ')'); e.code = 'EAUTH'; throw e; }
-        if (r.status !== 200) throw new Error(hostOf(base) + ' answered HTTP ' + r.status);
+        if (r.status !== 200) throw new Error(hostOf(base) + ' answered HTTP ' + r.status + (r.headers && r.headers.location ? ' (moved to ' + hostOf(String(r.headers.location)) + ')' : ''));
         let j;
         try { j = JSON.parse(r.body.toString('utf8')); } catch (e) { throw new Error(hostOf(base) + ' did not answer as an Xtream server'); }
         return j;
