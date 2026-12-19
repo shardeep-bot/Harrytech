@@ -177,7 +177,7 @@ function createCamLights(log, codes) {
         if (!st.shown) { st.shown = raw; st.cand = null; return raw; }
         if (raw.col === st.shown.col) { st.shown = raw; st.cand = null; return raw; }
         if (!st.cand || st.cand.col !== raw.col) st.cand = { col: raw.col, since: t };
-        const moving = st.speed !== null && st.speed >= 3, hold = moving && raw.col !== 'green' ? 900 : 300;
+        const moving = st.speed !== null && st.speed >= 3, hold = moving && raw.col !== 'green' ? HOLD_RED_MOVING_MS : HOLD_MS;   // 1.0.3: 0.3 s to red / amber while moving (was 0.9 s), 0.2 s otherwise (was 0.3 s)
         if (t - st.cand.since >= hold) { log.info('traffic light camera: shown ' + st.shown.col + ' -> ' + raw.col + ' after ' + (t - st.cand.since) + ' ms (code ' + raw.c + ', light ' + raw.id + ')'); st.shown = raw; st.cand = null; return raw; }
         return st.shown;
     }
@@ -203,14 +203,19 @@ function createCamLights(log, codes) {
             if ((L.col === 'red' || L.col === 'amber') && (!red || L.at >= red.at)) red = L;
             if (t - L.at <= FRESH_MS && (!best || L.at >= best.at)) best = L;
         });
-        if (red && (!best || best.col === 'green')) return red;
+        if (red && (!best || best.col === 'green')) {
+            // 1.0.3: a red that has not been seen for RED_STALE_MS while a green is newer than it: the light turned green (from far, the camera may give the green
+            // another id, and the old red stayed for the whole 3 s of the group). A red that keeps coming (a combi signal) is seen more often than that and still wins.
+            if (best && best.col === 'green' && best.at > red.at && t - red.at > RED_STALE_MS) return best;
+            return red;
+        }
         // 0.7.47 / 0.7.60: one light that alternates red / green within seconds (combi signal on one id): red wins while its red keeps coming (quiet for 1.2 s)
         if (best && best.col === 'green' && st.redL && t - st.redAt < RED_QUIET_MS) return st.redL;
         return best;
     }
 
     /** true for GO_MS after a red light turned green while standing */
-    const TURN_GREEN_MS = 6000, RED_QUIET_MS = 300   // 0.7.64: 0.3 s (was 1.2 s): GO / green after the red is quiet;
+    const TURN_GREEN_MS = 6000, RED_QUIET_MS = 300, RED_STALE_MS = 1200, HOLD_RED_MOVING_MS = 300, HOLD_MS = 200   // 0.7.64: 0.3 s (was 1.2 s): GO / green after the red is quiet;
     function checkGo() {
         const p = st.goPend; if (!p) return;
         const t = Date.now();

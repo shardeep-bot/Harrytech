@@ -207,7 +207,7 @@ function startHud(ctx) {
         };
         const extra = {
             'de.bmw.body.Light': { StatusFunctionsIndicators: lightHandler('StatusFunctionsIndicators'), StatusFunctionsIndicators2: lightHandler('StatusFunctionsIndicators2') },
-            'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => camL.onRaw(v) },
+            'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => { camL.onRaw(v); wakeCam(v); } },
             // 0.7.5 / 0.11.5: the outside temperature, raw x 0.5 - 40 deg C, 255 = none (as Live Data and Car Vitals read it)
             // 0.7.5 / 0.11.5, a test: blind spot, lane change, side collision and the car ahead - names other apps guess, not seen on
             // this car. Each is only listened to: the Configurator's LISTEN line shows whether any arrives and what it carries
@@ -864,6 +864,16 @@ function startHud(ctx) {
         const bsKey = (b) => (b ? (Bs.lit(b.left, b.lsince, Date.now()) ? 'L' : '') + (Bs.lit(b.right, b.rsince, Date.now()) ? 'R' : '') : '');
         const keyOf = (f, o) => [f.tca ? f.tca.m + '/' + f.tca.limit : '', bsKey(f.bs), JSON.stringify((o.layout && o.layout.parking) || {}), Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), Math.round((f.driveNmRpm || 0) / 50), Math.round((f.driveHpRpm || 0) / 50), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v) + (x.ready ? (x.ready.min || (x.ready.off ? 'o' : 's')) : '')).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', f.zone ? [f.zone.state, f.zone.limit, Math.round(f.zone.avg || 0), Math.round(f.zone.maxRest || 0), f.zone.kmLeft ? f.zone.kmLeft.toFixed(1) : '', Math.round((f.zone.m || 0) / 10)].join('/') : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
+        // 1.0.3: a new colour code from the camera redraws the HUD at once, and again once the hold before the shown colour changes (0.3 s) is over, instead of waiting for the next tick
+        let wakeCode;
+        function wakeCam(v) {
+            try {
+                const c = v ? v.trafficLightColor : undefined;
+                if (c === wakeCode) return;
+                wakeCode = c;
+                setTimeout(tick, 0); setTimeout(tick, 320);
+            } catch (e) { /* the next tick draws it */ }
+        }
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
