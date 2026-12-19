@@ -451,7 +451,7 @@ function baseBox(id, o) {
         case 'torqueLine': return c({ x: 244, y: 234, w: 104, h: 22, ax: 244 });
         case 'powerLine': return c({ x: 244, y: 257, w: 104, h: 22, ax: 244 });
         case 'torqueText': { const m = dialMetrics(o); return c({ x: CX_T - 45, y: m.dcy - 28, w: 90, h: 50 }); }
-        case 'powerText': { const m = dialMetrics(o); return c({ x: CX_P - 45, y: m.dcy - 28, w: 90, h: 50 }); }
+        case 'powerText': { const m = dialMetrics(o); return c({ x: CX_P - 45, y: m.dcy - 28, w: 90, h: 110 }); }
         case 'avgCons1': case 'avgCons2': case 'avgSpeed1': case 'tripTime': case 'tripDist': case 'tank': case 'range': case 'coolant': case 'oil': {
             const n = STATS.indexOf(id);
             return c({ x: 350 + (n % 2) * 104, y: 74 + Math.floor(n / 2) * 36, w: 100, h: 34, ax: 350 + (n % 2) * 104 });
@@ -623,14 +623,19 @@ function drawHud(cv, d, o) {
         P('torqueLine', (cv) => { if (show.torqueLine === true) miniLine(cv, B('torqueLine'), d.torquePct, d.torqueMax, 'TORQUE', d.torqueNm, 'NM'); });
         P('powerLine', (cv) => { if (show.powerLine === true) miniLine(cv, B('powerLine'), d.powerPct, d.powerMax, 'POWER', d.hp, 'HP'); });
         // torque / power as text only (in the dial's place; switching one on switches its dial off): the value big, MAX of the drive under it
-        const txt = (id, v, unit, max) => P(id, (cv) => {
+        const txt = (id, v, unit, max, maxRpm, name) => P(id, (cv) => {   // 0.7.66: label, the live number big with its unit, a thin accent line, the drive's peak in amber and the revs it came at
             if (show[id] !== true) return;
-            const b = baseBox(id, o), n = isNum(v) ? String(Math.round(v)) : '--', nw = cv.textWidth(n, F34, TL), uw = cv.textWidth(unit, F15, TL), x0 = b.x + (b.w - nw - 4 - uw) / 2;
-            cv.text(n, x0, b.y + 30, F34, WHITE, TL); cv.text(unit, x0 + nw + 4, b.y + 30, F15, WHITE, TL);
-            cv.text('MAX ' + (isNum(max) && max > 0 ? Math.round(max) : '--'), b.x + b.w / 2, b.y + 48, F15, DIM, TC);
+            const b = baseBox(id, o), cx = b.x + b.w / 2, n = isNum(v) ? String(Math.round(v)) : '--', nw = cv.textWidth(n, F34, TL), uw = cv.textWidth(unit, F15, TL), x0 = cx - (nw + 4 + uw) / 2;
+            const has = isNum(max) && max > 0;
+            cv.text(name, cx, b.y + 11, F13, DAY ? WHITE : withAlpha(WHITE, 0.7), TC);
+            cv.text(n, x0, b.y + 44, F34, WHITE, TL); cv.text(unit, x0 + nw + 4, b.y + 44, F15, DAY ? WHITE : withAlpha(WHITE, 0.75), TL);
+            cv.fillRect(cx - 34, b.y + 51, 68, 2, CELL);
+            cv.text('MAX ' + (has ? Math.round(max) : '--'), cx, b.y + 74, F24, AMBER, TC);
+            const rn = has && isNum(maxRpm) ? '@ ' + Math.round(maxRpm) : '@ --', rw = cv.textWidth(rn, F24, TL), uw2 = cv.textWidth('rpm', F15, TL), rx = cx - (rw + 4 + uw2) / 2, dim = DAY ? WHITE : withAlpha(WHITE, 0.85);   // the revs of the peak: number at the big size
+            cv.text(rn, rx, b.y + 99, F24, WHITE, TL); cv.text('rpm', rx + rw + 4, b.y + 99, F15, dim, TL);
         });
-        txt('torqueText', d.torqueNm, 'NM', d.driveNm);
-        txt('powerText', d.hp, 'HP', d.driveHp);
+        txt('torqueText', d.torqueNm, 'NM', d.driveNm, d.driveNmRpm, 'TORQUE');
+        txt('powerText', d.hp, 'HP', d.driveHp, d.driveHpRpm, 'POWER');
     }
     // 0.7.10: the outside temperature, every Max look: "+5.5 °C" at the warm-up text's size, blue at 3 C or colder (the car's ice warning)
     P('outside', (cv) => {

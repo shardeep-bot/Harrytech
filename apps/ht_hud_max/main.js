@@ -390,7 +390,7 @@ function startHud(ctx) {
         const parkView = () => (park && parkState() ? { cm: park.values(), noData: !park.alive() } : null);
 
         /* ---------- torque and power: share of the dyno peaks, each held at its peak for HOLD_MS ---------- */
-        const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } }, drivePk = { nm: 0, kw: 0, idleAt: 0 };
+        const holds = { t: { v: null, at: 0 }, p: { v: null, at: 0 } }, drivePk = { nm: 0, kw: 0, nmRpm: null, kwRpm: null, idleAt: 0 };
         const hold = (h, cur, now) => { if (h.v === null || cur >= h.v || now - h.at > HOLD_MS) { h.v = cur; h.at = now; } return h.v; };
         const isN = (v) => typeof v === 'number' && isFinite(v);
 
@@ -465,11 +465,11 @@ function startHud(ctx) {
             out.torquePct = tq !== null ? tq / TQ_MAX * 100 : null;
             out.powerPct = kw !== null ? kw / PW_MAX * 100 : null;
             if (tq !== null) {                           // the highest of this drive; a drive ends after 10 min with the engine stopped
-                if (isN(d.rpm) && d.rpm < 400) { if (!drivePk.idleAt) drivePk.idleAt = now; else if (now - drivePk.idleAt > 600000) { drivePk.nm = 0; drivePk.kw = 0; } } else drivePk.idleAt = 0;
-                if (tq > drivePk.nm) drivePk.nm = tq;
-                if (kw !== null && kw > drivePk.kw) drivePk.kw = kw;
+                if (isN(d.rpm) && d.rpm < 400) { if (!drivePk.idleAt) drivePk.idleAt = now; else if (now - drivePk.idleAt > 600000) { drivePk.nm = 0; drivePk.kw = 0; drivePk.nmRpm = null; drivePk.kwRpm = null; } } else drivePk.idleAt = 0;
+                if (tq > drivePk.nm) { drivePk.nm = tq; drivePk.nmRpm = isN(d.rpm) ? d.rpm : null; }   // 0.7.66: and the revs it came at
+                if (kw !== null && kw > drivePk.kw) { drivePk.kw = kw; drivePk.kwRpm = isN(d.rpm) ? d.rpm : null; }
             }
-            out.driveNm = drivePk.nm; out.driveHp = drivePk.kw * 1.341;
+            out.driveNm = drivePk.nm; out.driveHp = drivePk.kw * 1.341; out.driveNmRpm = drivePk.nmRpm; out.driveHpRpm = drivePk.kwRpm;
             out.torqueMax = out.torquePct !== null ? hold(holds.t, out.torquePct, now) : null;
             out.powerMax = out.powerPct !== null ? hold(holds.p, out.powerPct, now) : null;
             // 0.7.7 / 0.11.7: the numbers follow the live torque and power, as the dial does (only the peak tick holds for 5 s)
@@ -862,7 +862,7 @@ function startHud(ctx) {
         /** where the parking view sits: its box in the picture, moved and zoomed in the Configurator */
         const parkAt = (o) => { const b = Draw.baseBox('parking', o), L = (o.layout && o.layout.parking) || {}; return { cx: b.ax + (L.dx || 0), cy: b.ay + (L.dy || 0), s: L.k || 1 }; };
         const bsKey = (b) => (b ? (Bs.lit(b.left, b.lsince, Date.now()) ? 'L' : '') + (Bs.lit(b.right, b.rsince, Date.now()) ? 'R' : '') : '');
-        const keyOf = (f, o) => [f.tca ? f.tca.m + '/' + f.tca.limit : '', bsKey(f.bs), JSON.stringify((o.layout && o.layout.parking) || {}), Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
+        const keyOf = (f, o) => [f.tca ? f.tca.m + '/' + f.tca.limit : '', bsKey(f.bs), JSON.stringify((o.layout && o.layout.parking) || {}), Park.parkKey(f.park), f.mode, f.trip && isN(f.trip.outside) ? f.trip.outside : '-', Math.round((f.evDriveShare || 0) * 100), Math.round((f.evRegenShare || 0) * 100), f.eta && f.eta.done !== undefined ? Math.round(f.eta.done * 200) : -1, f.eta && f.eta.traffic ? f.eta.traffic.map((x) => Math.round(x.at * 200) + (x.jam ? 'j' : 's')).join(',') : '', Math.round(f.rpm / 50), f.program, f.src, Math.round(f.driveNm), Math.round(f.driveHp), Math.round((f.driveNmRpm || 0) / 50), Math.round((f.driveHpRpm || 0) / 50), f.gear, f.stage, Math.round(f.torqueNm / 10), Math.round(f.torqueMax), Math.round(f.powerPct), Math.round(f.powerMax), Math.round(f.hp / 5),
             f.evDrive, f.evRegen, f.eta ? [f.eta.arrive, f.eta.min, f.eta.km, f.eta.est].join('/') : '', f.warm, (f.warmLate || []).map((x) => x.name + Math.round(x.v) + (x.ready ? (x.ready.min || (x.ready.off ? 'o' : 's')) : '')).join(','), Math.round(f.soc), f.volts12 === null ? '-' : f.volts12.toFixed(1), o.redline, o.theme, JSON.stringify(o.show), f.misfire ? f.misfire.cyl : '', f.rearDeg === null || f.rearDeg === undefined ? '' : Math.round(f.rearDeg * 10), f.slip ? f.slip.title + f.slip.sub + JSON.stringify(f.slip.wheels) + Math.ceil((f.slip.until - Date.now()) / 1000) : '', (f.alerts || []).map((x) => x.kind + (x.m === null ? '' : Math.round(x.m / 50)) + (x.limit || '')).join(','), o.look, JSON.stringify(f.trip || {}), f.eta ? f.eta.delay || '' : '', f.zone ? [f.zone.state, f.zone.limit, Math.round(f.zone.avg || 0), Math.round(f.zone.maxRest || 0), f.zone.kmLeft ? f.zone.kmLeft.toFixed(1) : '', Math.round((f.zone.m || 0) / 10)].join('/') : '', (f.alerts || []).length > 1 ? Math.floor(Date.now() / 3000) : '', o.show.source, o.show.strip, o.show.warm, o.show.battery, o.show.volts, JSON.stringify(layout)].join('|');
         function tick() {
             try {
@@ -996,7 +996,7 @@ mgu.run({
         const E = { sel: null, tab: 0, top: 0, glass: false, grid: false, resetAt: 0, diag: false };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE_ZONE = { state: 'in', limit: 100, avg: 97, maxRest: 104, kmLeft: 3.2 };
-        const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
+        const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, driveNmRpm: 3100, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190, driveHpRpm: 4800,
             src: 'HYBRID', warm: 'WARMING', warmLate: [{ name: 'OIL', v: 63, cold: false, ready: { min: 7 } }, { name: 'COOLANT', v: 74, cold: false, ready: { min: 2 } }, { name: 'GEARBOX', v: 41, cold: false, ready: { min: 11 } }], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
         const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96, outside: 7.5 };
         const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
