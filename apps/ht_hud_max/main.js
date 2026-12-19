@@ -42,6 +42,7 @@ try { LIGHTS = require('./lights_data'); } catch (e) { LIGHTS = ''; }   // OpenS
 const { createEvPower } = require('./ev_power');
 const Park = require('./parking');
 const Bs = require('./blindspot');
+const IndMod = require('./indicators');   // 0.7.57: the turn signal arrows
 const Clock = require('./localtime');   // 0.7.21 / 0.11.21: Dutch time (the head unit's clock is UTC)   // 0.7.15 / 0.11.15
 let AVG_ZONES = [];
 try { AVG_ZONES = require('./avgzones'); } catch (e) { AVG_ZONES = []; }   // OpenStreetMap's average-speed zones (NL, BE)
@@ -180,7 +181,9 @@ function startHud(ctx) {
             const act = p !== null && typeof p === 'object' ? p.activeFunctionIndicateDirection : undefined;
             return (Number.isInteger(v) && CTRL_TXT[v] ? CTRL_TXT[v] : 'no value (' + String(v).slice(0, 20) + ')') + (act !== undefined && act !== 0 && act !== 'BLINKEN_AUS' ? '  car: ' + String(act).slice(0, 30) : '');
         };
+        const indNow = IndMod.createIndicators();
         const lightHandler = (name) => (v) => {
+            try { indNow.onMsg(name, v, Date.now()); } catch (e) { /* the arrows just stay dark */ }
             let txt = ''; try { txt = JSON.stringify(v); } catch (e) { txt = String(v); }
             const L = lightInd[name] || (lightInd[name] = { n: 0, last: '', dec: '', seen: {}, order: [] });
             L.n++; L.last = txt.slice(0, 110); L.dec = decodeIndicator(v);
@@ -690,6 +693,7 @@ function startHud(ctx) {
                 out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
             }
             out.park = parkView();
+            { const is = indNow.state(Date.now()); out.ind = { left: is.left, right: is.right, showL: settings.get('showIndLeft') !== false, showR: settings.get('showIndRight') !== false }; }   // 0.7.57
             out.bs = bs ? Object.assign(bs.state(), { showL: settings.get('showBsLeft') !== false, showR: settings.get('showBsRight') !== false }) : null;
             return out;
         };
@@ -976,7 +980,7 @@ mgu.run({
         // the HMI shows the page from y 38 down (its title strip covers the top) and trims the sides a little: everything sits in x 30..1580, y 44..512
         // left 65 %: the HUD picture (868 x 434, 2:1) with a column of GLASS / MAX / SAVE / LOAD beside it; right 35 %: the pickers
         const PV = { x: 40, y: 72, k: 868 / IW };
-        const E = { sel: null, tab: 0, top: 0, glass: false, resetAt: 0, diag: false };
+        const E = { sel: null, tab: 0, top: 0, glass: false, grid: false, resetAt: 0, diag: false };
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE_ZONE = { state: 'in', limit: 100, avg: 97, maxRest: 104, kmLeft: 3.2 };
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190,
@@ -986,7 +990,7 @@ mgu.run({
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
         /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
-        const PART_SETTING = Object.assign({ tca: ['showTca'], bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
+        const PART_SETTING = Object.assign({ tca: ['showTca'], bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], indLeft: ['showIndLeft'], indRight: ['showIndRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
             gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmGbx: ['showWarmGbx'], warmOil: ['showWarmOil'], warmClt: ['showWarmClt'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
         const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
         const setPart = (id, on) => {
@@ -1040,10 +1044,12 @@ mgu.run({
         const clampTop = () => { E.top = Math.max(0, Math.min(E.top, listIds().length - ROWS)); };
         const UI = () => {
             const b = [], g = tabParts(), CX = 920, CW2 = 116, RX = 1052;
-            b.push({ id: 'glass', label: E.glass ? 'GLASS ON' : 'GLASS', x: CX, y: 72, w: CW2, h: 40, kind: 'look', on: E.glass });
-            if (Draw.LOOKS.length > 1) Draw.LOOKS.forEach((k, i) => b.push({ id: 'look:' + k, label: 'MAX ' + (i + 1), x: CX, y: 118 + i * 44, w: CW2, h: 40, kind: 'look', on: lookKey() === k }));
-            SLOTS.forEach((n, i) => b.push({ id: 'sv' + n, label: 'SAVE ' + n, x: CX, y: 262 + i * 42, w: CW2, h: 38, kind: 'save' }));
-            SLOTS.forEach((n, i) => b.push({ id: 'ld' + n, label: 'LOAD ' + n, x: CX, y: 394 + i * 40, w: CW2, h: 36, kind: 'load', dim: !slotOf(n) }));
+            // 0.7.57: GRID joins GLASS (a faint alignment grid over the picture), so the column is a little tighter: every button still 34 px or more
+            b.push({ id: 'glass', label: E.glass ? 'GLASS ON' : 'GLASS', x: CX, y: 72, w: CW2, h: 36, kind: 'look', on: E.glass });
+            b.push({ id: 'grid', label: E.grid ? 'GRID ON' : 'GRID', x: CX, y: 112, w: CW2, h: 36, kind: 'look', on: E.grid });
+            if (Draw.LOOKS.length > 1) Draw.LOOKS.forEach((k, i) => b.push({ id: 'look:' + k, label: 'MAX ' + (i + 1), x: CX, y: 154 + i * 40, w: CW2, h: 36, kind: 'look', on: lookKey() === k }));
+            SLOTS.forEach((n, i) => b.push({ id: 'sv' + n, label: 'SAVE ' + n, x: CX, y: 282 + i * 38, w: CW2, h: 34, kind: 'save' }));
+            SLOTS.forEach((n, i) => b.push({ id: 'ld' + n, label: 'LOAD ' + n, x: CX, y: 400 + i * 38, w: CW2, h: 34, kind: 'load', dim: !slotOf(n) }));
             g.forEach((q, i) => b.push({ id: 'tab:' + i, label: q[0], x: RX + i * 106, y: 44, w: 102, h: 42, kind: 'tab', on: E.tab === i }));
             clampTop();
             listIds().slice(E.top, E.top + ROWS).forEach((id, i) => {
@@ -1093,6 +1099,7 @@ mgu.run({
             const lay = hud.layout();
             if (id.indexOf('look:') === 0) { settings.set('look', id.slice(5)); E.sel = null; E.tab = 0; E.top = 0; return; }
             if (id === 'glass') { E.glass = !E.glass; return; }
+            if (id === 'grid') { E.grid = !E.grid; return; }
             if (id.indexOf('tab:') === 0) { E.tab = Number(id.slice(4)); E.top = 0; return; }
             if (id.indexOf('row:') === 0) { E.sel = id.slice(4); return; }
             if (id.indexOf('sw:') === 0) { const p = id.slice(3); E.sel = p; setPart(p, !partOn(p)); return; }
@@ -1175,6 +1182,7 @@ mgu.run({
             m.alerts = SAMPLE_ALERTS; m.zone = Math.floor(Date.now() / 3000) % 2 ? SAMPLE_ZONE : null;   // the alerts and the zone card take turns in their shared place
             if (!m.warmLate || !m.warmLate.length) { m.warm = 'WARMING'; m.warmLate = SAMPLE.warmLate; }   // 0.7.1: the warm-up list shows in the picture even when the car is warm, so it can be found and moved
             m.bs = { left: 1, right: 1, showL: true, showR: true };
+            m.ind = { left: true, right: true, showL: true, showR: true };   // 0.7.57: both arrows show lit in the preview, so they can be placed
             m.tca = { m: 300, limit: 100 };   // the TCA element shows in the preview, so it can be placed   // the blind spot arcs show in the preview, so they can be placed
             m.slip = null; m.misfire = null; m.sportMode = false; m.mode = null;      // the preview shows every part, whatever its modes
             return m;
@@ -1191,6 +1199,11 @@ mgu.run({
                 for (let k = 12; k < z.w + z.h; k += 12) pv.line(z.x + Math.min(k, z.w), z.y + k - Math.min(k, z.w), z.x + k - Math.min(k, z.h), z.y + Math.min(k, z.h), 0.6, withAlpha('#D2D6DC', 0.35));
                 pv.text(z.name, z.x + z.w / 2, z.y + z.h / 2 + 4, 11, withAlpha('#FFFFFF', 0.9), { align: 'center', font: 'bold', literal: true });
             });
+            if (E.grid) {   // 0.7.57: a very faint grid in the HUD's own pixels: a line every 20, a little stronger every 100, and the centre lines, to line parts up
+                for (let gx = 20; gx < IW; gx += 20) pv.line(gx, 0, gx, IH, gx % 100 === 0 ? 0.9 : 0.5, withAlpha('#FFFFFF', gx % 100 === 0 ? 0.2 : 0.09));
+                for (let gy = 20; gy < IH; gy += 20) pv.line(0, gy, IW, gy, gy % 100 === 0 ? 0.9 : 0.5, withAlpha('#FFFFFF', gy % 100 === 0 ? 0.2 : 0.09));
+                pv.line(IW / 2, 0, IW / 2, IH, 0.9, withAlpha('#4DB9FF', 0.28)); pv.line(0, IH / 2, IW, IH / 2, 0.9, withAlpha('#4DB9FF', 0.28));
+            }
             Draw.partBoxes(o).forEach((b) => {
                 const off = !partOn(b.id);
                 if (b.id !== E.sel || off) return;                                 // only the selected part is framed, and only while it is on
