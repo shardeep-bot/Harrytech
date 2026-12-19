@@ -913,7 +913,7 @@ function startHud(ctx) {
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
             add('CAMERA RAW', () => camL.sample());
-            add('INDICATORS', () => (ind.n ? ind.n + ' messages  \u00b7  now ' + ind.last + '  \u00b7  seen: ' + ind.order.map((k) => k.slice(0, 50) + ' x' + ind.seen[k]).join('  \u00b7  ') : 'nothing from the car yet (switch an indicator on)'));   // 0.7.51
+            add('INDICATORS', () => (() => { const sb = (car.subs || []).filter((s) => s && s.iface === 'de.bmw.infotainment.vehicle.CDS2')[0]; ind.prov = !car.subs ? 'not started' : !sb ? 'not subscribed' : sb.error ? 'error: ' + sb.error : sb.available ? 'the car answers' : 'the car does not answer'; return 'signal CDS2: ' + ind.prov + '  \u00b7  '; })() + (ind.n ? ind.n + ' messages  \u00b7  now ' + ind.last + '  \u00b7  seen: ' + ind.order.map((k) => k.slice(0, 50) + ' x' + ind.seen[k]).join('  \u00b7  ') : 'nothing from the car yet (switch an indicator on)'));   // 0.7.51
             add('SIGNAL SEARCH', () => signalSearch());   // 0.7.48
             for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
             add('GONG', () => (gong ? gong.info() : 'gong off'), () => (gong && /fail|not available/i.test(gong.info()) ? '#FF5A4E' : null));
