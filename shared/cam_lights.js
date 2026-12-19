@@ -22,23 +22,33 @@ const num = (v) => {
 };
 
 function createCamLights(log, codes) {
-    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null, app: [], cur: null };
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null };
     const speedNow = () => st.speed;
     // 0.7.45: red is code 0 (the car sent 0 while approaching and waiting at red lights), amber is 3 (to test), green 2
     const red = () => { const v = num(codes && codes.red && codes.red()); return v === null ? 0 : v; };
     const amber = () => { const v = num(codes && codes.amber && codes.amber()); return v === null ? 3 : v; };
     const green = () => num(codes && codes.green && codes.green()) || 2;
 
-    // 0.7.46: back to the 0.7.40 rule for red: code 0 counts as red only while the car stands (below 3 km/h) in D. The 0.7.45 try (0 = red at any speed
-    // with quality below 15) gave random reds while driving, so 0 while moving stays 'no light'
-    function colourOf(c, q) {
+    // 0.7.47: code 0 is red (the camera sent 0 with quality 10 for the real red lights of 19 Dec: at 150, 100 and 50 m, green 2 at 20 m). While the car stands in D
+    // (below 3 km/h) it counts at once (0.7.40 rule). While it moves it needs three things: D, a real light position (255,255 is the camera's 'empty'),
+    // and the 0 coming again and again for 1 s (0.7.45 took every single 0 and showed random reds). No map light is needed.
+    function colourOf(c, q, v) {
         if (c === null || c === 15) return null;
         if (c === green()) return 'green';
         if (c === amber()) return 'amber';
-        if (c === red()) return c === 0 ? (st.inDrive && (st.speed === null || st.speed < 3) ? 'red' : null) : 'red';
+        if (c === red()) {
+            if (c !== 0) return 'red';
+            if (!st.inDrive) return null;
+            if (st.speed === null || st.speed < 3) return 'red';
+            const X = v ? num(v.trafficLightPositionX) : null, Y = v ? num(v.trafficLightPositionY) : null, t = Date.now();
+            if (q !== null && q >= 15) return null;
+            if (X === null || Y === null || (X === 255 && Y === 255)) return null;
+            if (t - st.zLast > 1500) st.zSince = t;
+            st.zLast = t;
+            return t - st.zSince >= 1000 ? 'red' : null;
+        }
         return c === 0 ? null : 'amber';
     }
-
 
     // 0.7.46: the approach log. Whenever the map knows a light within 150 m, every camera message is filed under how far the light is
     // (150 / 100 / 50 / 20 m, then 'stop' once the car stands) as code, quality and the light's position, so one photo of the Diagnostic page
@@ -48,7 +58,8 @@ function createCamLights(log, codes) {
         try {
             const A = st.cur; if (!A || st.mapM === null) return;
             const b = bucket(st.mapM), X = num(v.trafficLightPositionX), Y = num(v.trafficLightPositionY);
-            const tok = c + 'q' + (q === null ? '-' : q) + (X !== null && (X || Y) ? 'x' + Math.round(X) + 'y' + Math.round(Y) : '');
+            const Ar = num(v.trafficLightArrow), Di = num(v.trafficLightIndicateDirection);
+            const tok = c + 'q' + (q === null ? '-' : q) + (X !== null && (X || Y) ? 'x' + Math.round(X) + 'y' + Math.round(Y) : '') + (Ar ? 'a' + Ar : '') + (Di ? 'd' + Di : '');
             const L = A.b[b] = A.b[b] || [];
             if (L.indexOf(tok) < 0 && L.length < 3) L.push(tok);
         } catch (e) { /* next */ }
@@ -92,11 +103,12 @@ function createCamLights(log, codes) {
                 st.seen[k] = (st.seen[k] || 0) + 1;
             }
             const standing = st.speed === null || st.speed < 3;
-            const col = colourOf(c, q);
+            const col = colourOf(c, q, v);
             if (!col) return;
             const key = String(id), prev = st.lights[key];
             st.lights[key] = { id, c, col, q, at: now };
             st.last = st.lights[key];
+            if (col === 'red') { st.redAt = now; st.redL = st.lights[key]; }
             if (col === 'red' && standing) { st.armedAt = now; st.armedId = key; }
             const wasRed = prev && prev.col === 'red';
             if (col === 'green' && standing && (wasRed || (st.armedAt && now - st.armedAt < ARM_MS)) && now - st.goAt > 8000) {
@@ -122,6 +134,8 @@ function createCamLights(log, codes) {
             if (t - L.at > FRESH_MS) { if (t - L.at > 60000) delete st.lights[k]; return; }
             if (!best || L.at >= best.at) best = L;
         });
+        // 0.7.47: at a combi signal the camera reports the red and the green arrow together; while the car moves and the red keeps coming, red wins
+        if (best && best.col === 'green' && st.redL && t - st.redAt < 700 && st.speed !== null && st.speed >= 3) return st.redL;
         return best;
     }
 
