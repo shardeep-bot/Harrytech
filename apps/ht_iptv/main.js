@@ -365,9 +365,13 @@ mgu.run({
                         const w = b.readUInt32LE(8), h = b.readUInt32LE(12);
                         if (w >= 16 && h >= 16 && w <= 4096 && h <= 4096) { picDim = { w, h }; picIno = videoIno; return picDim; }
                     }
-                } catch (e) { /* not there yet */ }
+                } catch (e) { /* the frame file is 0600 and the player's (nobody): this app cannot read it */ }
+                // 0.2.5: so the size the service reports for the stream (the picture keeps that shape)
+                const sv = srcVideo;
+                if (sv && sv.w >= 16 && sv.h >= 16) return { w: sv.w, h: sv.h };
                 return null;
             }
+            let srcVideo = null;
             // where the video goes in the area w x h: the renderer keeps the picture's shape inside the rect, so a rect of the shape wanted, centred, does it
             function videoRect(w, h) {
                 const d = picSize();
@@ -972,7 +976,7 @@ mgu.run({
                 const ch = film ? null : playingCh, subject = film || ch;
                 const pic = videoReady() && typeof cv.video === 'function';
                 const allowed = pictureAllowed();
-                if (subject && pic && allowed && pb.state !== 'idle') { const vr = videoRect(W, fullH); cv.video(VID, vr.x, vr.y, vr.w, vr.h); }
+                if (subject && pic && allowed && pb.state !== 'idle') { srcVideo = pb.video || null; const vr = videoRect(W, fullH); cv.video(VID, vr.x, vr.y, vr.w, vr.h); }
                 // what the picture cannot say: loading, an error, the park rule
                 const mid = fullH / 2;
                 let msg = null, sub = null;
