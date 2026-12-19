@@ -101,6 +101,40 @@ function startHud(ctx) {
             if (L.logged < 6 && txt !== L.prev) { L.logged++; L.prev = txt; log.info('listen ' + name + ': ' + String(txt).slice(0, 300)); }
         };
         const listenInfo = () => { const ks = Object.keys(listen); return 'LISTEN (blind spot test): ' + (ks.length ? ks.map((k) => k + ' x' + listen[k].n + ' ' + listen[k].last.slice(0, 30)).join(' | ') : 'nothing yet from blind spot, lane change, side collision or the car ahead'); };
+        // 0.7.48: the unit's own list of every signal (BMW's SOME/IP catalog, the file the Store's installer builds an app's signals from) searched
+        // read-only for indicator, turn signal and blinker names, once, when the Diagnostic page first asks. The result is a name to listen to next.
+        let sigSearch = null;
+        const signalSearch = () => {
+            if (sigSearch) return sigSearch;
+            let out = 'not run';
+            try {
+                const fs3 = require('fs'), paths = ['/etc/oap/someip/someip-interfaces.json'];
+                const p = paths.filter((x) => { try { return fs3.existsSync(x); } catch (e) { return false; } })[0];
+                if (!p) out = 'the unit\'s signal list is not readable from the app (' + paths[0] + ')';
+                else {
+                    const txt = fs3.readFileSync(p, 'utf8'), size = Math.round(txt.length / 1024), root = JSON.parse(txt), hits = [], seen = {};
+                    const re = /turn|blink|indicat|flash|direction|hazard|winker/i;
+                    let nodes = 0;
+                    const walk = (o, path, depth) => {
+                        if (!o || typeof o !== 'object' || depth > 7 || hits.length >= 40 || nodes > 400000) return;
+                        nodes++;
+                        Object.keys(o).forEach((k) => {
+                            const np = path.concat(k);
+                            if (re.test(k) && hits.length < 40) {
+                                const label = np.slice(-3).join('.');
+                                if (!seen[label]) { seen[label] = 1; hits.push(label); }
+                            }
+                            walk(o[k], np, depth + 1);
+                        });
+                    };
+                    walk(root, [], 0);
+                    out = size + ' kB read  ·  ' + hits.length + ' names with turn / blink / indicator / flash / direction: ' + (hits.length ? hits.slice(0, 6).join('  ·  ') : 'none');
+                    hits.forEach((h) => log.info('signal search: ' + h));
+                }
+            } catch (e) { out = 'search failed: ' + (e && e.message ? e.message : e); }
+            sigSearch = out;
+            return out;
+        };
         // 0.7.26: the colour of the traffic light ahead, from the car's own front camera (KAFAS), and a BMW gong
         const camL = createCamLights(log, { red: () => settings.get('camRedCode'), amber: () => settings.get('camAmberCode'), green: () => settings.get('camGreenCode') });
         let gong = null;
@@ -865,6 +899,7 @@ function startHud(ctx) {
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
             add('CAMERA RAW', () => camL.sample());
+            add('SIGNAL SEARCH', () => signalSearch());   // 0.7.48
             for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
             add('GONG', () => (gong ? gong.info() : 'gong off'), () => (gong && /fail|not available/i.test(gong.info()) ? '#FF5A4E' : null));
             const ts = route.seen;
