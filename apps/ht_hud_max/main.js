@@ -142,6 +142,15 @@ function startHud(ctx) {
         };
         // 0.7.26: the colour of the traffic light ahead, from the car's own front camera (KAFAS), and a BMW gong
         const camL = createCamLights(log, { red: () => settings.get('camRedCode'), amber: () => settings.get('camAmberCode'), green: () => settings.get('camGreenCode') });
+        // 0.7.63: MARK AMBER button state and its touch handler, here in startHud's scope next to camL (0.7.61/62 kept them in start(), where camL does not exist: the tap threw and nothing was saved)
+        const AMBER_BTN = { x: 900, y: 44, w: 230, h: 38 };
+        let amberTapAt = 0, amberTaps = 0, lastDiagTap = 'none yet';
+        const diagTouch = (phase, x, y) => {
+            try {
+                if (phase === 1 || phase === 3) lastDiagTap = Clock.hhmmss(Date.now()) + ' phase ' + phase + ' at ' + Math.round(x) + ',' + Math.round(y);
+                if ((phase === 1 || phase === 3) && x >= AMBER_BTN.x && x < AMBER_BTN.x + AMBER_BTN.w && y >= AMBER_BTN.y && y < AMBER_BTN.y + AMBER_BTN.h && Date.now() - amberTapAt > 800) { amberTapAt = Date.now(); amberTaps++; camL.mark(); }
+            } catch (e) { lastDiagTap = 'ERROR ' + String(e && e.message || e); }
+        };
         let gong = null;
         try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
         let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet', standCol = null, standAt = 0, goShownN = 0, camPrevCol = null, camPrevAt = 0, stopUntil = 0, flashUntil = 0, camSeenIdx = null, camSeenAt = 0;
@@ -944,7 +953,7 @@ function startHud(ctx) {
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
-            add('LAST TAP', () => (typeof lastDiagTap === 'string' ? lastDiagTap : '') + '  ·  MARK AMBER taps ' + amberTaps);   // 0.7.62: shows whether the tap reached the app
+            add('LAST TAP', () => lastDiagTap + '  ·  MARK AMBER taps ' + amberTaps);   // 0.7.62: shows whether the tap reached the app
             add('AMBER MARKS', () => camL.marksText());   // 0.7.61: the MARK AMBER button's snapshots
             add('CAMERA ODD', () => camL.oddCodes());   // 0.7.61: every code but 0 / 2 / 15 (or with status / arrow set): where an amber would show up
             add('CAMERA RAW', () => camL.sample());
@@ -956,7 +965,7 @@ function startHud(ctx) {
             return { rows, log: logBuf.slice() };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
-        const hudOut = { mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
+        const hudOut = { diagTouch, amberState: () => ({ btn: AMBER_BTN, at: amberTapAt, taps: amberTaps }), mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
             evInfo: () => { try { const d = car.data(); const sp = live.spAt && Date.now() - live.spAt < 3000 ? 'sport display ' + (isN(live.spT) ? live.spT : '--') + '% torque / ' + (isN(live.spP) ? live.spP : '--') + '% power of ' + (live.spMaxT || '?') + ' Nm / ' + (live.spMaxP || '?') + ' kW' : 'sport display: nothing'; return 'dials from: ' + (live.tqFrom || '-') + ' · ' + sp + ' · ' + (evp ? evp.info(d, live.evAt && Date.now() - live.evAt < 30000 ? live.evDrive : null, d.torque) : 'battery unit link off'); } catch (e) { return ''; } }, gpsInfo: () => pos.info() + '  ·  average-speed zones loaded: ' + zones.count() + ' · traffic lights loaded: ' + lights.count() + ' · speed cameras: ' + cams.count() + ' (data: OpenStreetMap contributors, ODbL)' + (zones.current() ? '  ·  in: ' + zones.current() : ''), kindsSeen: () => (route.kinds ? Array.from(route.kinds) : []), layout: () => layout, setLayout: (l) => { layout = l; }, saveLayout };
         return hudOut;
 }
@@ -1139,8 +1148,7 @@ mgu.run({
                 if (phase === 1 && mr && x >= REFRESH_BTN.x && x < REFRESH_BTN.x + REFRESH_BTN.w && y >= REFRESH_BTN.y && y < REFRESH_BTN.y + REFRESH_BTN.h) mr.now();
                 const g = hud.gong && hud.gong(), G = GONG_BTN;
                 if (phase === 1 && g && x >= G.x && x < G.x + G.w && y >= G.y && y < G.y + G.h) { gongTapAt = Date.now(); g.play('TEST GONG button'); }
-                if (phase === 1 || phase === 3) lastDiagTap = Clock.hhmmss(Date.now()) + ' phase ' + phase + ' at ' + Math.round(x) + ',' + Math.round(y);
-                if ((phase === 1 || phase === 3) && x >= AMBER_BTN.x && x < AMBER_BTN.x + AMBER_BTN.w && y >= AMBER_BTN.y && y < AMBER_BTN.y + AMBER_BTN.h && Date.now() - amberTapAt > 800) { amberTapAt = Date.now(); amberTaps++; camL.mark(); }
+                if (hud.diagTouch) hud.diagTouch(phase, x, y);   // 0.7.63: MARK AMBER and the LAST TAP row live in startHud's scope (the tap threw a ReferenceError for camL here)
                 return;
             }
             if (phase === 1) {
@@ -1221,8 +1229,6 @@ mgu.run({
         /** 0.7.9 / 0.11.9: the Diagnostic page (button beside Settings): every reading as a heading and its text, then the newest log lines */
         const REFRESH_BTN = { x: 1330, y: 44, w: 230, h: 38 };
         const GONG_BTN = { x: 1150, y: 44, w: 160, h: 38 };                    // 0.7.31: TEST GONG, beside it
-        const AMBER_BTN = { x: 900, y: 44, w: 230, h: 38 };                    // 0.7.61: MARK AMBER, tapped when an amber light is seen
-        let amberTapAt = 0, amberTaps = 0, lastDiagTap = 'none yet';   // 0.7.62: taps counted, the last tap on this page shown in the LAST TAP row
 
         let gongTapAt = 0;                 // 0.7.18 / 0.11.18, on the Diagnostic page
         const diagLabel = () => ui.text('BTN_DIAG', E.diag ? 'Configurator' : 'Diagnostic');
@@ -1253,9 +1259,9 @@ mgu.run({
                 c.text(hot ? 'GONG SENT' : 'TEST GONG', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
             }
             {   // 0.7.61: MARK AMBER keeps the last 8 s of camera messages (AMBER MARKS row) so an amber on the road can be matched to its code
-                const b = AMBER_BTN, hot = Date.now() - amberTapAt < 2000, edge = hot ? '#3DFF93' : '#FFB020';
+                const AS = hud.amberState ? hud.amberState() : { btn: { x: 900, y: 44, w: 230, h: 38 }, at: 0, taps: 0 }, b = AS.btn, hot = Date.now() - AS.at < 2000, edge = hot ? '#3DFF93' : '#FFB020';
                 c.roundRect(b.x, b.y, b.w, b.h, 8, edge); c.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7, hot ? '#1A3A2A' : '#1E1E22');
-                c.text(hot ? 'MARKED ' + amberTaps + '  \u2713' : 'MARK AMBER', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
+                c.text(hot ? 'MARKED ' + AS.taps + '  \u2713' : 'MARK AMBER', b.x + b.w / 2, b.y + 25, 15, edge, { font: 'bold', align: 'center', literal: true });
             }
             let D = { rows: [], log: [] };
             try { D = diagLines(); } catch (e) { D.rows = [['ERROR', String(e && e.message || e)]]; }
