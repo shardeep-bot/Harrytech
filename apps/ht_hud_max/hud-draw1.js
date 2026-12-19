@@ -139,7 +139,7 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFro
     cv.text(unit, cx, cy + 32 * s, 15, hold ? HOLD : WHITE, { align: 'center', font: 'bold', literal: true });
     cv.text(title, cx, cy + 53 * s, 14, WHITE, { align: 'center', font: 'bold', literal: true });
     if (showMax) cv.text(isNum(max) && max > 0 ? 'MAX ' + Math.round(max) : 'MAX --', cx, cy + 70 * s, 14, WHITE, { align: 'center', font: 'bold', literal: true });
-    if (showMax && unit === 'NM' && isNum(max) && max > 0 && isNum(maxRpm)) cv.text(String(Math.round(maxRpm)), cx, cy + 86 * s, 14, WHITE, { align: 'center', font: 'bold', literal: true });   // 1.0.1: the revs of the torque peak
+    if (showMax && (unit === 'NM' || unit === 'HP') && isNum(max) && max > 0 && isNum(maxRpm)) cv.text(String(Math.round(maxRpm)), cx, cy + 86 * s, 14, WHITE, { align: 'center', font: 'bold', literal: true });   // 1.0.1: the revs of the torque peak
 }
 
 /** The thin strip on top: regen (green) left of the middle, electric drive (cream) right of it, from the cluster's eDRIVE needle. */
@@ -411,7 +411,7 @@ function drawHud(cv, d, o) {
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
     P('torque', (cv) => { if (show.torque !== false) dial(cv, 75 + XO, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'NM', 'TORQUE', d.driveNm, show.max !== false, ds, undefined, d.driveNmRpm); });
-    P('power', (cv) => { if (show.power !== false) dial(cv, 265 + XO, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
+    P('power', (cv) => { if (show.power !== false) dial(cv, 265 + XO, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds, undefined, d.driveHpRpm); });
     // between the two dials: the gear, the M stripes, then only dots for what drives the car (red = the engine, green = the electric
     // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
     P('gear', (cv) => { if (show.gear !== false) cv.text(gearText(d), 170 + XO, dcy + 12, 38, WHITE, { align: 'center', font: 'num', literal: true }); });

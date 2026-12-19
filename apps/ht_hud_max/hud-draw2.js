@@ -261,7 +261,7 @@ function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFro
             cv.text(txt, cx, y, F19, '#000000', TC);
         } else cv.text(txt, cx, y, F19, hold(pk, live) ? HOLD : WHITE, TC);
         // 1.0.1: the torque dial also gives the revs the drive's peak came at, under the MAX figure ("3100 rpm", no "@")
-        if (unit === 'Nm' && isNum(max) && max > 0 && isNum(maxRpm)) {
+        if ((unit === 'Nm' || unit === 'HP') && isNum(max) && max > 0 && isNum(maxRpm)) {
             const rn = String(Math.round(maxRpm)), y2 = y + 22;   // the same size as the unit (Nm)
             cv.text(rn, cx, y2, F15, WHITE, TC);
         }
@@ -589,7 +589,7 @@ function drawHud(cv, d, o) {
     P('rev', (cv) => { if (show.rpm !== false) revBar(cv, d, o); });
     const ds = dialMetrics(o).ds, dcy = dialMetrics(o).dcy;
     P('torque', (cv) => { if (show.torque !== false) dial(cv, CX_T, dcy, d.torquePct, d.torqueMax, d.torqueNm, 'Nm', 'TORQUE', d.driveNm, show.max !== false, ds, undefined, d.driveNmRpm); });
-    P('power', (cv) => { if (show.power !== false) dial(cv, CX_P, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds); });
+    P('power', (cv) => { if (show.power !== false) dial(cv, CX_P, dcy, d.powerPct, d.powerMax, d.hp, 'HP', 'POWER', d.driveHp, show.max !== false, ds, undefined, d.driveHpRpm); });
     // between the two rings: the gear (the hero), the M stripes, then only dots for what drives the car (red = the engine, green = the electric
     // motor, both = hybrid; the all-white theme has no colours: E, EV or E EV), and while warming the part furthest from its warm temperature
     P('gear', (cv) => { if (show.gear !== false) cv.text(gearText(d), CX_G, dcy + 34, F96, WHITE, TC); });
