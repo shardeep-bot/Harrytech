@@ -236,7 +236,7 @@ function mBar(cv, d, o, ox, oy) {
 
 /** A round dial: a thin solid ring, 270 degrees from the bottom left round to the bottom right, the number inside, two label rows under it; the held peak is one short bright tick on the ring. */
 const RING_A0 = 225, RING_A1 = 495;
-const HI_NM = 900, HI_BG = '#FFD12E';   // 0.7.34: the torque peak's yellow box; 0.7.35: from 960 Nm; 0.7.36: from 900 Nm, the owner's wish
+const HI_NM = 860, HI_BG = '#FFD12E';   // 0.7.68: from 860 Nm (the owner's wish); 0.7.34: the torque peak's yellow box; 0.7.35: from 960 Nm; 0.7.36: from 900 Nm, the owner's wish
 function dial(cv, cx, cy, pct, held, value, unit, title, max, showMax, s, redFrom) {
     s = s || 1;
     const r1 = 38 * s, r0 = r1 - 7 * Math.max(0.85, s), rf = redFrom === undefined ? RED_FROM : redFrom;
