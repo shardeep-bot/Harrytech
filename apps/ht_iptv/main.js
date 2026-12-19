@@ -348,8 +348,9 @@ mgu.run({
             // at the top and bottom), 'fill' (the screen is filled, the picture is cut at the top and bottom). Kept between runs; a button on the player's top row.
             const SHAPE_FILE = path.join(ctx.dataDir, 'shape.json');
             let shape = 'fill';
-            try { const m = JSON.parse(fs.readFileSync(SHAPE_FILE, 'utf8')).mode; if (m === 'fit' || m === 'zoom' || m === 'fill') shape = m; } catch (e) { /* first run */ }
-            function setShape(m) { shape = m; try { fs.writeFileSync(SHAPE_FILE, JSON.stringify({ mode: m })); } catch (e) { /* kept for this run */ } }
+            try { const m = JSON.parse(fs.readFileSync(SHAPE_FILE, 'utf8')).mode; if (m === 'orig' || m === 'fit' || m === 'zoom' || m === 'fill') shape = m; } catch (e) { /* first run */ }
+            fullOn = shape !== 'orig';
+            function setShape(m) { shape = m; setFull(m !== 'orig'); try { fs.writeFileSync(SHAPE_FILE, JSON.stringify({ mode: m })); } catch (e) { /* kept for this run */ } }
             // the player's frame size, from its frame file's header (mgu-render PROTOCOL.md "Video": magic, version, w, h), read once per file
             let picDim = null, picIno = null;
             function picSize() {
@@ -367,7 +368,7 @@ mgu.run({
             // where the video goes in the area w x h: the renderer keeps the picture's shape inside the rect, so a rect of the shape wanted, centred, does it
             function videoRect(w, h) {
                 const d = picSize();
-                if (!d || shape === 'fit') return { x: 0, y: 0, w, h };
+                if (!d || shape === 'fit' || shape === 'orig') return { x: 0, y: 0, w, h };
                 const sFit = Math.min(w / d.w, h / d.h), sFill = Math.max(w / d.w, h / d.h);
                 const s = shape === 'fill' ? sFill : (sFit + sFill) / 2;
                 const rw = d.w * s, rh = d.h * s;
@@ -1020,21 +1021,11 @@ mgu.run({
                 const tw = film ? cv.textWidth(tag, 20, B) + 40 : 92;
                 cv.roundRect(A.right - tw - 4, A.y + 6, tw, 42, 21, film ? A_('#ffffff', 0.18) : C.accent);
                 cv.text(tag, A.right - 4 - tw / 2, A.y + 35, 20, C.text, Object.assign({ align: 'center' }, B));
-                // full screen <-> the app's page: four corner marks, pointing out (go full) or in (leave it)
-                const fx = A.right - tw - 4 - 16 - 56, fy = A.y;
-                cv.roundRect(fx, fy, 56, 56, 28, A_('#ffffff', 0.18));
-                const inward = fullOn, c0 = 17, c1 = 9;
-                [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach((d) => {
-                    const cx = fx + 28 + d[0] * (inward ? c1 : c0), cy = fy + 28 + d[1] * (inward ? c1 : c0), k = inward ? 1 : -1;
-                    cv.line(cx, cy, cx + d[0] * 7 * k, cy, 3, C.text);
-                    cv.line(cx, cy, cx, cy + d[1] * 7 * k, 3, C.text);
-                });
-                btn(cv, 'p_full', fx, fy, 56, 56, () => { setFull(!fullOn); overlayUntil = Date.now() + 6000; }, 28);
-                // the picture's shape: fit -> zoom -> fill (0.2.0)
-                const sw2 = 104, sx = fx - 14 - sw2;
+                // the picture's shape, one button (0.2.2): ORIGINAL = the app's page as it was; FIT / ZOOM / FILL = full screen, each with its shape
+                const sw2 = 150, sx = A.right - tw - 4 - 16 - sw2, fy = A.y;
                 cv.roundRect(sx, fy, sw2, 56, 28, A_('#ffffff', 0.18));
-                cv.text(shape === 'fit' ? 'FIT' : shape === 'zoom' ? 'ZOOM' : 'FILL', sx + sw2 / 2, fy + 36, 22, C.text, Object.assign({ align: 'center' }, B));
-                btn(cv, 'p_shape', sx, fy, sw2, 56, () => { setShape(shape === 'fit' ? 'zoom' : shape === 'zoom' ? 'fill' : 'fit'); overlayUntil = Date.now() + 6000; }, 28);
+                cv.text(shape === 'orig' ? 'ORIGINAL' : shape === 'fit' ? 'FIT' : shape === 'zoom' ? 'ZOOM' : 'FILL', sx + sw2 / 2, fy + 36, 22, C.text, Object.assign({ align: 'center' }, B));
+                btn(cv, 'p_shape', sx, fy, sw2, 56, () => { setShape(shape === 'orig' ? 'fit' : shape === 'fit' ? 'zoom' : shape === 'zoom' ? 'fill' : 'orig'); overlayUntil = Date.now() + 6000; }, 28);
                 if (film) { drawFilmBar(cv, A, fullH, film, pb); picBtn(); return; }
                 // the bottom: the channel, the programme, the next, the actions
                 const by = fullH - 200;
