@@ -2,7 +2,7 @@
   "id": "ht_hud_max",
   "title": "HT HUD Max",
   "description": "Head-up display, the full version: rev line with its number, torque and power dials, the gear with the drive source and rear angle between them, a status row with the car's own arrival time, and rich directions on the right (turn, distance, next turn, street or junction name, lanes with BUS / HOV / TOLL marks). Use it instead of HT HUD Pro.",
-  "version": "0.7.55",
+  "version": "0.7.56",
   "internet": true,
   "vendor": "custom",
   "loggingId": "OAH8",
@@ -133,10 +133,9 @@
       "_optional": "a short BMW gong for a speed camera ahead and for GO; the HUD stays visual without it"
     },
     "de.bmw.body.Light": {
-      "_optional": "turn signal candidates, read only, shown on the Diagnostic page (0.7.55)",
-      "StatusFunctionsIndicators": "rs",
-      "IndicatorSteeringColumnComplete": "s",
-      "IndicatorSteeringColumn": "s"
+      "_optional": "turn signal direction, read only, shown on the Diagnostic page (0.7.56)",
+      "StatusFunctionsIndicators": "s",
+      "StatusFunctionsIndicators2": "s"
     },
     "de.bmw.driverassistance.BlindSpot": {
       "statusLeft": "rs",

@@ -168,24 +168,32 @@ function startHud(ctx) {
             if (!ind.seen[txt]) { ind.seen[txt] = 0; ind.order.push(txt); if (ind.order.length > 8) ind.order.shift(); log.info('indicator: ' + txt.slice(0, 200)); }
             ind.seen[txt]++;
         };
-        // 0.7.55: three turn signal candidates from the signal workbook (de.bmw.body.Light, used by cluster_info, custom_hud, drive_hud_full, woodr_inputlab);
-        // read only: each is counted and its different values shown on the Diagnostic page, so the left / right / hazard values can be read off
-        const LIGHT_IFACE = 'de.bmw.body.Light', LIGHT_SIGS = ['StatusFunctionsIndicators', 'IndicatorSteeringColumnComplete', 'IndicatorSteeringColumn'];
+        // 0.7.56: the turn signal, de.bmw.body.Light StatusFunctionsIndicators / StatusFunctionsIndicators2 (read only, as another app on the same unit reads it):
+        // controlIndicateDirection 0 off, 1 / 3 left (tip / held), 2 / 4 right, 8 both (hazards); the car's own flashing comes in activeFunctionIndicateDirection
+        const LIGHT_IFACE = 'de.bmw.body.Light', LIGHT_SIGS = ['StatusFunctionsIndicators', 'StatusFunctionsIndicators2'];
+        const CTRL = { BLINKEN_AUS: 0, TIPP_BLINKEN_LINKS_EIN: 1, TIPP_BLINKEN_RECHTS_EIN: 2, DAUER_BLINKEN_LINKS_EIN: 3, DAUER_BLINKEN_RECHTS_EIN: 4, BEIDSEITIGES_BLINKEN_EIN: 8 };
+        const CTRL_TXT = { 0: 'OFF', 1: 'LEFT (tip)', 2: 'RIGHT (tip)', 3: 'LEFT (held)', 4: 'RIGHT (held)', 8: 'HAZARD' };
         const lightInd = live.lightInd = {};
+        const decodeIndicator = (p) => {
+            let v = p !== null && typeof p === 'object' ? p.controlIndicateDirection : p;
+            if (typeof v === 'string' && Object.prototype.hasOwnProperty.call(CTRL, v)) v = CTRL[v];
+            const act = p !== null && typeof p === 'object' ? p.activeFunctionIndicateDirection : undefined;
+            return (Number.isInteger(v) && CTRL_TXT[v] ? CTRL_TXT[v] : 'no value (' + String(v).slice(0, 20) + ')') + (act !== undefined && act !== 0 && act !== 'BLINKEN_AUS' ? '  car: ' + String(act).slice(0, 30) : '');
+        };
         const lightHandler = (name) => (v) => {
             let txt = ''; try { txt = JSON.stringify(v); } catch (e) { txt = String(v); }
-            const L = lightInd[name] || (lightInd[name] = { n: 0, last: '', seen: {}, order: [] });
-            L.n++; L.last = txt.slice(0, 90);
+            const L = lightInd[name] || (lightInd[name] = { n: 0, last: '', dec: '', seen: {}, order: [] });
+            L.n++; L.last = txt.slice(0, 110); L.dec = decodeIndicator(v);
             if (!L.seen[txt]) { L.seen[txt] = 0; L.order.push(txt); if (L.order.length > 6) L.order.shift(); log.info('indicator ' + name + ': ' + txt.slice(0, 200)); }
             L.seen[txt]++;
         };
         const lightInfo = (name) => {
             const sb = (car.subs || []).filter((x) => x && x.iface === LIGHT_IFACE)[0], L = lightInd[name];
             const prov = !car.subs ? 'not started' : !sb ? 'not subscribed' : sb.error ? 'error: ' + sb.error : sb.available ? 'the car answers' : 'the car does not answer';
-            return prov + '  \u00b7  ' + (L ? L.n + ' msgs, now ' + L.last + (L.order.length > 1 ? '  \u00b7  seen ' + L.order.length + ' values' : '') : 'nothing yet');
+            return prov + '  \u00b7  ' + (L ? L.dec + '  \u00b7  ' + L.n + ' msgs  \u00b7  raw ' + L.last : 'nothing yet (switch an indicator on)');
         };
         const extra = {
-            'de.bmw.body.Light': { StatusFunctionsIndicators: lightHandler('StatusFunctionsIndicators'), IndicatorSteeringColumnComplete: lightHandler('IndicatorSteeringColumnComplete'), IndicatorSteeringColumn: lightHandler('IndicatorSteeringColumn') },
+            'de.bmw.body.Light': { StatusFunctionsIndicators: lightHandler('StatusFunctionsIndicators'), StatusFunctionsIndicators2: lightHandler('StatusFunctionsIndicators2') },
             'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => camL.onRaw(v) },
             // 0.7.5 / 0.11.5: the outside temperature, raw x 0.5 - 40 deg C, 255 = none (as Live Data and Car Vitals read it)
             // 0.7.5 / 0.11.5, a test: blind spot, lane change, side collision and the car ahead - names other apps guess, not seen on
@@ -933,7 +941,7 @@ function startHud(ctx) {
             add('CAMERA CODES', () => camL.history());
             add('CAMERA RAW', () => camL.sample());
             for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
-            for (let li = 0; li < 3; li++) add('INDICATOR ' + (li + 1), () => LIGHT_SIGS[li].replace('IndicatorSteeringColumn', 'SteeringCol').replace('StatusFunctionsIndicators', 'FuncIndicators') + ': ' + lightInfo(LIGHT_SIGS[li]));   // 0.7.55
+            for (let li = 0; li < 2; li++) add('INDICATOR ' + (li + 1), () => (li ? 'flash-start signal: ' : 'direction: ') + lightInfo(LIGHT_SIGS[li]));   // 0.7.56
             add('GONG', () => (gong && /fail|not available/i.test(gong.info()) ? gong.info() : '__skip__'), () => '#FF5A4E');   // 0.7.55: only shown when it failed, to make room
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
