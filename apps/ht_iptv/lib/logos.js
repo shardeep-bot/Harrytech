@@ -85,6 +85,18 @@ function poster(bytes, bw, bh) {
             out[d] = Math.round(r / k); out[d + 1] = Math.round(g / k); out[d + 2] = Math.round(b / k); out[d + 3] = 255;
         }
     }
+    // 0.4.0: rounded corners (antialiased; the pixels premultiplied, as the renderer takes them)
+    const R = Math.round(Math.min(bw, bh) * 0.07);
+    for (let y = 0; y < R; y++) {
+        for (let x = 0; x < R; x++) {
+            const dx = R - x - 0.5, dy = R - y - 0.5, cov = Math.max(0, Math.min(1, R + 0.5 - Math.sqrt(dx * dx + dy * dy)));
+            if (cov >= 1) continue;
+            for (const [cx, cy] of [[x, y], [bw - 1 - x, y], [x, bh - 1 - y], [bw - 1 - x, bh - 1 - y]]) {
+                const d = (cy * bw + cx) * 4;
+                out[d] = Math.round(out[d] * cov); out[d + 1] = Math.round(out[d + 1] * cov); out[d + 2] = Math.round(out[d + 2] * cov); out[d + 3] = Math.round(255 * cov);
+            }
+        }
+    }
     const c = mainColour(p);
     return { w: bw, h: bh, rgba: out, plate: hex(plateOf(c)), colour: hex(c) };
 }

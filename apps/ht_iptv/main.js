@@ -53,7 +53,7 @@ const C = {
 };
 const PLATE = { card: [236, 112], guide: [150, 70], player: [190, 104] };
 const LOGO_SLOTS = 40, LOGO_ID0 = 200;   // mgu-render: 64 pictures per app at most, the kit's own among them
-const POSTER = { grid: [176, 264], detail: [200, 300], player: [72, 108], result: [64, 96] };
+const POSTER = { shelf: [140, 210], grid: [176, 264], detail: [200, 300], player: [72, 108], result: [64, 96] };
 /** 1:02:03 or 42:05 */
 const hms = (t) => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return (h ? h + ':' + ('0' + m).slice(-2) : m) + ':' + ('0' + x).slice(-2); };
 /** 1 h 42 min, or 42 min */
@@ -318,15 +318,19 @@ mgu.run({
                     }
                 }
                 if (phase === 1) {
-                    const r = regions.filter((g) => !g.seek && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h)[0];
-                    drag = r ? { key: r.key, y0: y, s0: scroll[r.key], max: r.max, moved: false } : null;
+                    // 0.4.0: every scroll region under the finger; the first move says which one (a shelf goes sideways, the page up and down)
+                    const hits = regions.filter((g) => !g.seek && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h);
+                    drag = hits.length ? { c: hits.map((r) => ({ key: r.key, max: r.max, s0: scroll[r.key] || 0, axis: r.axis === 'x' ? 'x' : 'y' })), x0: x, y0: y, pick: null, moved: false } : null;
                     return false;
                 }
                 if (!drag) return false;
                 if (phase === 2) {
-                    const dy = drag.y0 - y;
-                    if (Math.abs(dy) > 12) drag.moved = true;
-                    if (drag.moved) { scroll[drag.key] = Math.max(0, Math.min(drag.max, drag.s0 + dy)); dragged = Date.now(); }
+                    const dx = drag.x0 - x, dy = drag.y0 - y;
+                    if (!drag.pick && Math.max(Math.abs(dx), Math.abs(dy)) > 12) {
+                        drag.pick = drag.c.filter((r) => r.axis === (Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'))[0] || false;
+                        drag.moved = !!drag.pick;
+                    }
+                    if (drag.pick) { scroll[drag.pick.key] = Math.max(0, Math.min(drag.pick.max, drag.pick.s0 + (drag.pick.axis === 'x' ? dx : dy))); dragged = Date.now(); }
                     return drag.moved;
                 }
                 const took = drag.moved;
@@ -526,11 +530,64 @@ mgu.run({
                 else if (line && out.length) out[n - 1] = fit(cv, out[n - 1] + ' ' + line, size, w, o);
                 return out.filter(Boolean);
             }
+            /** 0.4.0: the assortment as shelves (Apple TV): a row of posters per category, the rows scroll sideways, the page up and down */
+            function drawShelves(cv, A, x0, kind) {
+                const v = vod[kind];
+                loadVodCats(kind);
+                cv.text(kind === 'movies' ? 'Movies' : 'Series', x0 + 8, A.y + 38, 32, C.text, B);
+                const spx = x0 + 250, spw = Math.min(460, A.right - spx);
+                cv.roundRect(spx, A.y + 4, spw, 46, 23, C.pill);
+                icon(cv, 'search', spx + 28, A.y + 27, C.grey);
+                cv.text(kind === 'movies' ? 'Search movies' : 'Search series', spx + 54, A.y + 35, 20, '#7a7a82', M);
+                btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
+                const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, gap = 16, shH = 38 + ph + 50 + 12;
+                const cl = (v.cats || []).filter((c) => langOK(c.name));
+                if (!cl.length) { cv.text(fit(cv, v.err ? 'Could not load: ' + v.err : 'Loading...', 18, gw, M), x0 + 8, top + 40, 18, v.err ? C.red : C.grey, M); return; }
+                const maxS = Math.max(0, cl.length * shH - (A.bottom - top));
+                scroll.shelves = Math.min(scroll.shelves || 0, maxS);
+                regions.push({ key: 'shelves', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
+                const i0 = Math.floor(scroll.shelves / shH);
+                for (let i = i0; i < Math.min(cl.length, i0 + Math.ceil((A.bottom - top) / shH) + 1); i++) {
+                    const c = cl[i], y = top + i * shH - scroll.shelves;
+                    cv.clip(x0, top, gw, A.bottom - top);
+                    cv.text(fit(cv, catName(c.name), 24, gw - 200, B), x0 + 8, y + 26, 24, C.text, B);
+                    cv.text('See all', A.right - 4, y + 26, 18, C.accent, Object.assign({ align: 'right' }, B));
+                    btn(cv, 'sh_all_' + c.id, A.right - 110, y, 110, 36, () => { v.sel = c.id; v.view = 'grid'; scroll.vgrid = 0; }, 12);
+                    cv.noclip();
+                    if (y + 36 >= A.bottom || y + shH <= top) continue;
+                    const L = loadVodList(kind, c.id), items = L ? vodShown(L.items) : [];
+                    const key = 'sh_' + kind + c.id, cw = pw + gap, maxX = Math.max(0, items.length * cw - gap - gw);
+                    scroll[key] = Math.min(scroll[key] || 0, maxX);
+                    const ry = y + 38, cy0 = Math.max(ry, top), cy1 = Math.min(ry + ph + 50, A.bottom);
+                    if (!L || (L.loading && !items.length)) { cv.text('Loading...', x0 + 8, ry + 40, 18, C.grey, M); continue; }
+                    if (L.error && !items.length) { cv.text(fit(cv, 'Could not load: ' + L.error, 17, gw, M), x0 + 8, ry + 40, 17, C.red, M); continue; }
+                    regions.push({ key, axis: 'x', x: x0, y: cy0, w: gw, h: Math.max(0, cy1 - cy0), max: maxX });
+                    if (cy1 <= cy0) continue;
+                    cv.clip(x0, cy0, gw, cy1 - cy0);
+                    const f0 = Math.floor(scroll[key] / cw);
+                    for (let k = f0; k < Math.min(items.length, f0 + Math.ceil(gw / cw) + 2); k++) {
+                        const it = items[k], x = x0 + k * cw - scroll[key];
+                        posterAt(cv, kind, it, x, ry, POSTER.shelf);
+                        const rk = kind === 'movies' && resume['movie:' + it.id];
+                        if (rk && rk.dur) { cv.fillRect(x + 8, ry + ph - 12, pw - 16, 4, A_('#000000', 0.6)); cv.fillRect(x + 8, ry + ph - 12, Math.max(4, Math.round((pw - 16) * Math.min(1, rk.pos / rk.dur))), 4, C.accent); }
+                        cv.text(fit(cv, it.name, 16, pw, B), x, ry + ph + 24, 16, C.text, B);
+                        const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null, it.hevc ? '4K' : null].filter(Boolean).join('  ·  ');
+                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, ry + ph + 44, 14, C.grey, M);
+                        btn(cv, 'shp_' + kind + c.id + '_' + it.id, x, ry, pw, ph + 48, () => openDetail(kind, it), 12);
+                    }
+                    cv.noclip();
+                    if (maxX > 0) {
+                        if (scroll[key] > 0) arrowBtn(cv, 'shl_' + kind + c.id, x0 - 2, ry + ph / 2 - 22, -1, () => { scroll[key] = Math.max(0, scroll[key] - cw * 4); });
+                        if (scroll[key] < maxX) arrowBtn(cv, 'shr_' + kind + c.id, A.right - 46, ry + ph / 2 - 22, 1, () => { scroll[key] = Math.min(maxX, scroll[key] + cw * 4); });
+                    }
+                }
+            }
             function drawVod(cv, A, x0, kind) {
                 const v = vod[kind];
                 loadVodCats(kind);
                 const colW = 260, rowH = 46, top = A.y + 64;
-                cv.text(kind === 'movies' ? 'Movies' : 'Series', x0 + 8, A.y + 38, 32, C.text, B);
+                cv.text('<  ' + (kind === 'movies' ? 'Movies' : 'Series'), x0 + 8, A.y + 38, 32, C.text, B);
+                btn(cv, 'vgrid_back', x0, A.y, colW, 56, () => { v.view = 'shelves'; }, 20);
                 const spx = x0 + colW + 18, spw = Math.min(460, A.right - spx);
                 cv.roundRect(spx, A.y + 4, spw, 46, 23, C.pill);
                 icon(cv, 'search', spx + 28, A.y + 27, C.grey);
@@ -717,7 +774,7 @@ mgu.run({
             let soonWhat = '';
             function go(p) {
                 panel = null;
-                if (p === 'series' || p === 'movies') loadVodCats(p);
+                if (p === 'series' || p === 'movies') { loadVodCats(p); if (page === p) vod[p].view = 'shelves'; }
                 page = p;
                 if (p === 'search') { search.kb = search.kb || new KB.Keyboard('abc'); }
             }
@@ -849,8 +906,8 @@ mgu.run({
                     cv.text(live ? 'Play a channel, tap the picture, then Favourite.' : 'Open one and tap Add to favourites.', x0 + 28, top + 88, 18, C.grey, M);
                     return;
                 }
-                const pw = live ? PLATE.card[0] : POSTER.grid[0], ph = live ? PLATE.card[1] : POSTER.grid[1];
-                const cw = pw + 18, chH = live ? ph + 70 + 18 : ph + 58, cols = Math.max(1, Math.floor((gw + 18) / cw));
+                const pw = live ? PLATE.card[0] : POSTER.shelf[0], ph = live ? PLATE.card[1] : POSTER.shelf[1];
+                const cw = pw + (live ? 18 : 16), chH = live ? ph + 70 + 18 : ph + 64, cols = Math.max(1, Math.floor((gw + 18) / cw));
                 const maxS = Math.max(0, Math.ceil(items.length / cols) * chH - (A.bottom - top));
                 scroll.fgrid = Math.min(scroll.fgrid, maxS);
                 regions.push({ key: 'fgrid', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
@@ -862,11 +919,11 @@ mgu.run({
                         if (!it) continue;
                         const x = x0 + k * cw, y = top + r * chH - scroll.fgrid;
                         if (live) { card(cv, it, x, y, favs); continue; }
-                        posterAt(cv, favTab, it, x, y, POSTER.grid);
+                        posterAt(cv, favTab, it, x, y, POSTER.shelf);
                         cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
                         const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null].filter(Boolean).join('  ·  ');
                         if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
-                        btn(cv, 'ffav_' + favTab + it.id, x, y, pw, ph + 48, () => openDetail(favTab, it), 10);
+                        btn(cv, 'ffav_' + favTab + it.id, x, y, pw, ph + 48, () => openDetail(favTab, it), 12);
                     }
                 }
                 cv.noclip();
@@ -881,27 +938,33 @@ mgu.run({
             }
             function drawLive(cv, A, x0) {
                 topBar(cv, A, x0);
-                const y0 = A.y + 70, colW = 340, rowH = 46;
-                // categories
-                glass(cv, x0, y0, colW, A.bottom - y0, 18, C.rail);
-                const visRows = Math.floor((A.bottom - y0 - 16) / rowH);
                 const oc = orderedCats();
-                const maxC = Math.max(0, (oc.length - visRows) * rowH);
-                if (!catsPlaced && oc.length) { catsPlaced = true; const i = oc.findIndex((c) => c.id === catSel); if (i >= visRows - 1) scroll.cats = (i - 1) * rowH; }
+                // 0.4.0: the categories as a row of pills (swipe it sideways), the channels below get the whole width
+                const cy = A.y + 64, chipH = 44, y0 = cy + chipH + 14;
+                if (!cats.length) cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 8, cy + 30, 18, C.grey, M);
+                const chips = oc.map((c) => { const label = fit(cv, catName(c.name), 19, 260, B); return { c, label, w: cv.textWidth(label, 19, B) + 44 }; });
+                const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - x0, maxC = Math.max(0, totalW - viewW);
+                if (!catsPlaced && chips.length) {
+                    catsPlaced = true;
+                    let px = 0; for (const k of chips) { if (k.c.id === catSel) break; px += k.w + 10; }
+                    scroll.cats = Math.max(0, Math.min(maxC, px - 60));
+                }
                 scroll.cats = Math.min(scroll.cats, maxC);
-                regions.push({ key: 'cats', x: x0, y: y0, w: colW, h: A.bottom - y0, max: maxC });
-                cv.clip(x0, y0 + 6, colW, A.bottom - y0 - 12);
-                const first = Math.floor(scroll.cats / rowH);
-                if (!cats.length) cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 20, y0 + 40, 18, C.grey, M);
-                oc.slice(first, first + visRows + 2).forEach((c, i) => {
-                    const y = y0 + 8 + (first + i) * rowH - scroll.cats, on = c.id === catSel;
-                    if (on) cv.roundRect(x0 + 8, y, colW - 16, rowH - 6, 12, C.accentDim);
-                    cv.text(fit(cv, catName(c.name), 18, colW - 44, on ? B : M), x0 + 22, y + 28, 18, on ? C.accent : '#e8e8ec', on ? B : M);
-                    btn(cv, 'cat_' + c.id, x0 + 8, y, colW - 16, rowH - 6, () => { catSel = c.id; scroll.chans = 0; }, 12);
+                regions.push({ key: 'cats', axis: 'x', x: x0, y: cy, w: viewW, h: chipH, max: maxC });
+                cv.clip(x0, cy - 2, viewW, chipH + 4);
+                let chx = x0 - scroll.cats;
+                chips.forEach((k) => {
+                    const on = k.c.id === catSel;
+                    if (chx + k.w > x0 - 40 && chx < A.right + 40) {
+                        cv.roundRect(chx, cy, k.w, chipH, chipH / 2, on ? C.accent : A_('#ffffff', 0.12));
+                        cv.text(k.label, chx + k.w / 2, cy + 30, 19, C.text, Object.assign({ align: 'center' }, on ? B : M));
+                        btn(cv, 'cat_' + k.c.id, chx, cy, k.w, chipH, () => { catSel = k.c.id; scroll.chans = 0; }, chipH / 2);
+                    }
+                    chx += k.w + 10;
                 });
                 cv.noclip();
                 // the category's channels: cards in a grid
-                const gx = x0 + colW + 18, gw = A.right - gx;
+                const gx = x0, gw = A.right - gx;
                 loadList(catSel);
                 const L = lists[catSel], list = shownList(L ? L.channels : []);
                 const cw = PLATE.card[0] + 16, chH = PLATE.card[1] + 70 + 16, cols = Math.max(1, Math.floor((gw + 16) / cw));
@@ -1273,7 +1336,7 @@ mgu.run({
                     else if (page === 'favs') drawFavs(cv, A, x0);
                     else if (page === 'live') drawLive(cv, A, x0);
                     else if (page === 'search') drawSearch(cv, A, x0);
-                    else if (page === 'movies' || page === 'series') drawVod(cv, A, x0, page);
+                    else if (page === 'movies' || page === 'series') (vod[page].view === 'grid' ? drawVod : drawShelves)(cv, A, x0, page);
                     else if (page === 'detail') drawDetail(cv, A, x0);
                     else drawSoon(cv, A, x0);
                 }
