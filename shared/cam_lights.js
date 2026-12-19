@@ -116,9 +116,10 @@ function createCamLights(log, codes) {
             if (col === 'green') { st.greenAt = now; st.greenL = st.lights[key]; }
             if (col === 'red' && standing) { st.armedAt = now; st.armedId = key; }
             const wasRed = prev && prev.col === 'red';
-            if (col === 'green' && standing && (wasRed || (st.armedAt && now - st.armedAt < ARM_MS)) && now - st.goAt > 8000) {
-                st.goAt = now; st.goN++; st.armedAt = 0;
-                log.info('traffic light camera: GO (light ' + key + ' ' + (prev ? prev.c : '?') + ' -> ' + c + ')');
+            // 0.7.60: GO is only asked for here; it fires in checkGo() once the red has been quiet for a moment (at a combi signal the red keeps coming beside the green arrow,
+            // and standing at the red with no indicator the right arrow turning green must not count as GO)
+            if (col === 'green' && standing && (wasRed || (st.armedAt && now - st.armedAt < ARM_MS)) && now - st.goAt > 8000 && !st.goPend) {
+                st.goPend = { at: now, key, c, pc: prev ? prev.c : '?' };
             }
         } catch (e) { /* next one */ }
     }
@@ -131,7 +132,19 @@ function createCamLights(log, codes) {
     }
 
     /** the light the camera sees now: { col: 'red' | 'amber' | 'green', id, q } or null */
+    // 0.7.60: the shown colour only changes when the new colour has held for a moment (a flicker to red or amber while driving at a steady green blinked the light and played
+    // the STOP gong): to red or amber 0.9 s while moving, to green 0.3 s, anything 0.3 s while standing; a light that is gone clears at once, as before
     function now() {
+        const raw = pick(), t = Date.now();
+        if (!raw) { st.shown = null; st.cand = null; return null; }
+        if (!st.shown) { st.shown = raw; st.cand = null; return raw; }
+        if (raw.col === st.shown.col) { st.shown = raw; st.cand = null; return raw; }
+        if (!st.cand || st.cand.col !== raw.col) st.cand = { col: raw.col, since: t };
+        const moving = st.speed !== null && st.speed >= 3, hold = moving && raw.col !== 'green' ? 900 : 300;
+        if (t - st.cand.since >= hold) { log.info('traffic light camera: shown ' + st.shown.col + ' -> ' + raw.col + ' after ' + (t - st.cand.since) + ' ms (code ' + raw.c + ', light ' + raw.id + ')'); st.shown = raw; st.cand = null; return raw; }
+        return st.shown;
+    }
+    function pick() {
         const t = Date.now();
         let best = null;
         Object.keys(st.lights).forEach((k) => {
@@ -139,24 +152,32 @@ function createCamLights(log, codes) {
             if (t - L.at > FRESH_MS) { if (t - L.at > 60000) delete st.lights[k]; return; }
             if (!best || L.at >= best.at) best = L;
         });
-        // 0.7.58: with your indicator on (left or right) at a combi signal, the green arrow is the one for you: while it keeps coming, green wins over the red
-        if (turning()) {
-            if (best && best.col === 'red' && st.greenL && t - st.greenAt < FRESH_MS) return st.greenL;
-            return best;
-        }
-        // 0.7.47: at a combi signal the camera reports the red and the green arrow together; while the car moves and the red keeps coming, red wins (no indicator)
-        if (best && best.col === 'green' && st.redL && t - st.redAt < 700 && st.speed !== null && st.speed >= 3) return st.redL;
+        // 0.7.60: the indicator does NOT pick the light any more. At a signal with left, straight and right lights the camera does not say which light is which, so
+        // 'green beats red with the indicator' showed the straight light's green while you waited at the red left light. Red wins; the indicator is only logged (see APPROACHES i-tokens).
+        // 0.7.47: at a combi signal the camera reports the red and the green arrow together; while the red keeps coming, red wins (no indicator)
+        // 0.7.60: also standing (the right arrow going green at a red you drive straight through showed green), and the red must be quiet for 1.2 s
+        if (best && best.col === 'green' && st.redL && t - st.redAt < RED_QUIET_MS) return st.redL;
         return best;
     }
 
     /** true for GO_MS after a red light turned green while standing */
-    const go = () => Date.now() - st.goAt < GO_MS;
+    const TURN_GREEN_MS = 6000, RED_QUIET_MS = 1200;
+    function checkGo() {
+        const p = st.goPend; if (!p) return;
+        const t = Date.now();
+        if (t - p.at > 5000) { st.goPend = null; return; }
+        if (t - st.redAt >= RED_QUIET_MS) {
+            st.goPend = null; st.goAt = t; st.goN++; st.armedAt = 0;
+            log.info('traffic light camera: GO (light ' + p.key + ' ' + p.pc + ' -> ' + p.c + (', red quiet ' + Math.round((t - st.redAt) / 100) / 10 + ' s') + ')');
+        }
+    }
+    const go = () => { checkGo(); return Date.now() - st.goAt < GO_MS; };
 
     function info() {
         const codesSeen = Object.keys(st.seen).map((k) => k + ' x' + st.seen[k]).join(', ');
         const L = now();
         return st.n
-            ? 'camera sent ' + st.n + '  ·  colour codes seen: ' + codesSeen + ' (red ' + red() + ', amber ' + amber() + ', green ' + green() + ')  ·  now: ' + (L ? L.col + ' (code ' + L.c + ', light ' + L.id + ')' : 'none') + '  ·  indicator: ' + (turning() ? st.turn + ' (green arrow preferred)' : st.turn === 'both' ? 'hazards' : 'off') + '  ·  GO ' + st.goN + 'x'
+            ? 'camera sent ' + st.n + '  ·  colour codes seen: ' + codesSeen + ' (red ' + red() + ', amber ' + amber() + ', green ' + green() + ')  ·  now: ' + (L ? L.col + ' (code ' + L.c + ', light ' + L.id + ')' : 'none') + '  ·  indicator: ' + (turning() ? st.turn + ' (logged only, not used to pick; ' + (st.greenAt ? 'green last seen ' + Math.round((Date.now() - st.greenAt) / 100) / 10 + ' s ago' : 'no green seen yet') + ')' : st.turn === 'both' ? 'hazards' : 'off') + '  ·  GO ' + st.goN + 'x'
             : 'nothing from the front camera yet (stop at a traffic light)';
     }
 

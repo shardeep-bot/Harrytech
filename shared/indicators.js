@@ -1,6 +1,6 @@
 'use strict';
 /*
- * indicators.js - the turn signal, read from the car and drawn as two arrows on the HUD.
+ * indicators.js - the turn signal, read from the car (no arrows on the HUD any more: only the direction is used, to pick the light at a combi signal).
  *
  * Source (read only): de.bmw.body.Light StatusFunctionsIndicators (the direction, sent on change) and StatusFunctionsIndicators2 (the same, and
  * sent again at every flash start). controlIndicateDirection: 0 off, 1 / 3 left (tip / held), 2 / 4 right, 8 both (hazards); the car's own flashing
@@ -57,25 +57,4 @@ function createIndicators() {
     };
 }
 
-const GREEN = [120, 255, 70];   // the lime green of a real cluster's indicator lamps
-/** default places: a pair under the gear, above the car's own speed overlay */
-const BOX = { left: { x: 166, y: 198, w: 40, h: 28 }, right: { x: 222, y: 198, w: 40, h: 28 } };
-
-/** one arrow in box b (picture pixels): the classic solid indicator arrow, a broad head on a short thick tail, corners rounded, with a soft glow when lit;
- * unlit it stays as the same shape in a very dim green, so the pair is always findable (the look of a real cluster's two lamps) */
-function drawArrow(cv, side, b, plain, on) {
-    const dir = side === 'left' ? 1 : -1, r = 1.3;                      // r: the rounding, the outline is stroked this thick around a shape inset by r
-    const tip = side === 'left' ? b.x + r : b.x + b.w - r, tail = side === 'left' ? b.x + b.w - r : b.x + r, cy = b.y + b.h / 2;
-    const hh = b.h / 2 - r, sh = hh * 0.46, hx = tip + dir * (b.w - 2 * r) * 0.52;
-    const pts = [[tip, cy], [hx, cy - hh], [hx, cy - sh], [tail, cy - sh], [tail, cy + sh], [hx, cy + sh], [hx, cy + hh]];
-    const col = plain ? [255, 255, 255] : GREEN, ring = pts.concat([pts[0]]);
-    if (on) {
-        cv.stroke(ring, 2 * r + 7, [col[0], col[1], col[2], 45]);        // glow
-        cv.stroke(ring, 2 * r + 3, [col[0], col[1], col[2], 70]);
-        cv.fill(pts, [col[0], col[1], col[2], 255]); cv.stroke(ring, 2 * r, [col[0], col[1], col[2], 255]);
-    } else {
-        cv.fill(pts, [col[0], col[1], col[2], 38]); cv.stroke(ring, 2 * r, [col[0], col[1], col[2], 38]);
-    }
-}
-
-module.exports = { createIndicators, decode, decodeFull, drawArrow, BOX, PERIOD };
+module.exports = { createIndicators, decode, decodeFull, PERIOD };

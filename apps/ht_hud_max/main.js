@@ -144,7 +144,7 @@ function startHud(ctx) {
         const camL = createCamLights(log, { red: () => settings.get('camRedCode'), amber: () => settings.get('camAmberCode'), green: () => settings.get('camGreenCode') });
         let gong = null;
         try { gong = createGong(ctx.signals, log); } catch (e) { log.info('gong off: ' + (e && e.message || e)); }
-        let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet', standCol = null, standAt = 0, goShownN = 0, camPrevCol = null, camPrevAt = 0, stopUntil = 0, flashUntil = 0;
+        let tcaWas = false, goWas = false, litNearAt = 0, tcaN = 0, tcaLast = 'none yet', standCol = null, standAt = 0, goShownN = 0, camPrevCol = null, camPrevAt = 0, stopUntil = 0, flashUntil = 0, camSeenIdx = null, camSeenAt = 0;
         try {   // 0.7.31: once, red 1 / green 3 (the first guess, kept by updates) becomes red 3 / green 2, as the X5 showed; a marker file keeps it to once
             const fs = require('fs'), mk = require('path').join((ctx && ctx.dataDir) || '.', 'cam_codes_moved');
             if (!fs.existsSync(mk)) {
@@ -159,6 +159,7 @@ function startHud(ctx) {
                 fs2.writeFileSync(mk2, new Date().toISOString());
             }
         } catch (e) { /* the settings stay as they are */ }
+        const STOP_M = 50;   // 0.7.60: the STOP gong and sign only come within 50 m of the map's light
         const LIGHT_COLOUR_M = 150;   // 0.7.30: the front camera's colour shows for a map light this near
         // 0.7.51: the turn signal state, CDS2.statusIndicate (wrapper member statusIndicateDirection, found by the SIGNAL SEARCH of 0.7.50): only counted and shown
         // on the Diagnostic page, with every different value seen, so the right / left / hazard values can be read off before the HUD uses them
@@ -629,8 +630,11 @@ function startHud(ctx) {
                     // stays on with no metres; with no map light the camera's light shows alone up to 80 km/h (above that its lane signals
                     // looked like traffic lights on the motorway)
                     const cn = camNow ? camNow.col : null;
+                    // 0.7.60: once the camera has shown a colour for a mapped light, that light's metres never come back (after the stop line the camera loses the light, the map's
+                    // point is still 20 to 30 m ahead, and it showed "20 m" again after crossing); forgotten 30 s after the camera last saw it
+                    if (cn && lt && lt.i !== undefined && lt.m !== null) { camSeenIdx = lt.i; camSeenAt = nowT; } else if (camSeenIdx !== null && nowT - camSeenAt > 30000) camSeenIdx = null;
                     if (cn && cn !== camPrevCol) {
-                        if (camPrevCol === 'green' && (cn === 'amber' || cn === 'red') && spd > 20) {     // 0.7.54: STOP only above 20 km/h (was 8), with a double gong
+                        if (camPrevCol === 'green' && (cn === 'amber' || cn === 'red') && spd > 20 && lt && lt.m !== null && lt.m <= STOP_M) {     // 0.7.54: STOP only above 20 km/h (was 8), with a double gong; 0.7.60: and only when the map's next light is within 150 m (a light 600 m ahead turning red must not say stop; the user asked for about 50 m)
                             stopUntil = nowT + 6000;
                             if (gong && settings.get('chimeStop') !== false) Promise.resolve(gong.play('STOP', { double: true })).then((ok) => log.info('STOP: double gong ' + (ok ? 'played' : 'NOT played (' + gong.info() + ')')));
                         }
@@ -642,7 +646,7 @@ function startHud(ctx) {
                     if (still && standCol && nowT - standAt < 4000) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: standCol }; litNearAt = nowT; }   // a long red keeps GO armed
                     else {
                         if (!still) standCol = null;
-                        if (lt && lt.m !== null && !cn) { la = lt; if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }              // the map's light with its metres until the camera reads the colour
+                        if (lt && lt.m !== null && !cn && lt.i !== camSeenIdx) { la = lt; if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }              // the map's light with its metres until the camera reads the colour
                         else if (cn && (spd <= 80 || (lt && lt.m !== null))) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: cn }; litNearAt = nowT; }
                     }
                     if (la) {
@@ -694,7 +698,6 @@ function startHud(ctx) {
                 out.evDrive = ph < 0.5 ? Math.round(ph * 160) : 0; out.evRegen = ph >= 0.5 && ph < 0.75 ? Math.round((ph - 0.5) * 240) : 0;
             }
             out.park = parkView();
-            { const is = indNow.state(Date.now()); out.ind = { left: is.left, right: is.right, showL: settings.get('showIndLeft') !== false, showR: settings.get('showIndRight') !== false }; }   // 0.7.57
             out.bs = bs ? Object.assign(bs.state(), { showL: settings.get('showBsLeft') !== false, showR: settings.get('showBsRight') !== false }) : null;
             return out;
         };
@@ -991,7 +994,7 @@ mgu.run({
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
         /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
-        const PART_SETTING = Object.assign({ tca: ['showTca'], bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], indLeft: ['showIndLeft'], indRight: ['showIndRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
+        const PART_SETTING = Object.assign({ tca: ['showTca'], bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
             gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmGbx: ['showWarmGbx'], warmOil: ['showWarmOil'], warmClt: ['showWarmClt'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
         const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
         const setPart = (id, on) => {
@@ -1183,7 +1186,6 @@ mgu.run({
             m.alerts = SAMPLE_ALERTS; m.zone = Math.floor(Date.now() / 3000) % 2 ? SAMPLE_ZONE : null;   // the alerts and the zone card take turns in their shared place
             if (!m.warmLate || !m.warmLate.length) { m.warm = 'WARMING'; m.warmLate = SAMPLE.warmLate; }   // 0.7.1: the warm-up list shows in the picture even when the car is warm, so it can be found and moved
             m.bs = { left: 1, right: 1, showL: true, showR: true };
-            m.ind = { left: true, right: true, showL: true, showR: true };   // 0.7.57: both arrows show lit in the preview, so they can be placed
             m.tca = { m: 300, limit: 100 };   // the TCA element shows in the preview, so it can be placed   // the blind spot arcs show in the preview, so they can be placed
             m.slip = null; m.misfire = null; m.sportMode = false; m.mode = null;      // the preview shows every part, whatever its modes
             return m;
