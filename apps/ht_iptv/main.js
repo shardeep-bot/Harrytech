@@ -344,6 +344,35 @@ mgu.run({
             let fullOn = true;
             try { fullOn = JSON.parse(fs.readFileSync(FULL_FILE, 'utf8')).on !== false; } catch (e) { /* first run: full screen */ }
             function setFull(on) { fullOn = !!on; try { fs.writeFileSync(FULL_FILE, JSON.stringify({ on: fullOn })); } catch (e) { /* kept for this run */ } }
+            // 0.2.0: the picture's shape on the 1920 x 720 screen: 'fit' (the whole picture, black bars at the sides), 'zoom' (half way: less bar, a little cut off
+            // at the top and bottom), 'fill' (the screen is filled, the picture is cut at the top and bottom). Kept between runs; a button on the player's top row.
+            const SHAPE_FILE = path.join(ctx.dataDir, 'shape.json');
+            let shape = 'fill';
+            try { const m = JSON.parse(fs.readFileSync(SHAPE_FILE, 'utf8')).mode; if (m === 'fit' || m === 'zoom' || m === 'fill') shape = m; } catch (e) { /* first run */ }
+            function setShape(m) { shape = m; try { fs.writeFileSync(SHAPE_FILE, JSON.stringify({ mode: m })); } catch (e) { /* kept for this run */ } }
+            // the player's frame size, from its frame file's header (mgu-render PROTOCOL.md "Video": magic, version, w, h), read once per file
+            let picDim = null, picIno = null;
+            function picSize() {
+                if (picDim && picIno === videoIno) return picDim;
+                try {
+                    const fd = fs.openSync(VIDEO_FILE, 'r'), b = Buffer.alloc(16);
+                    try { fs.readSync(fd, b, 0, 16, 0); } finally { fs.closeSync(fd); }
+                    if (b.readUInt32LE(0) === 0x4656474d) {
+                        const w = b.readUInt32LE(8), h = b.readUInt32LE(12);
+                        if (w >= 16 && h >= 16 && w <= 4096 && h <= 4096) { picDim = { w, h }; picIno = videoIno; return picDim; }
+                    }
+                } catch (e) { /* not there yet */ }
+                return null;
+            }
+            // where the video goes in the area w x h: the renderer keeps the picture's shape inside the rect, so a rect of the shape wanted, centred, does it
+            function videoRect(w, h) {
+                const d = picSize();
+                if (!d || shape === 'fit') return { x: 0, y: 0, w, h };
+                const sFit = Math.min(w / d.w, h / d.h), sFill = Math.max(w / d.w, h / d.h);
+                const s = shape === 'fill' ? sFill : (sFit + sFill) / 2;
+                const rw = d.w * s, rh = d.h * s;
+                return { x: (w - rw) / 2, y: (h - rh) / 2, w: rw, h: rh };
+            }
             const fvWanted = () => fullOn && page === 'player' && ui.isVisible('MAIN') && !ui.isVisible('SETTINGS') && (!ui.hasFocus || ui.hasFocus('MAIN'));
             // while the full view is up the page's own layer is hidden: mgu-render puts a layer on top when its connection
             // makes it, and the page's reconnects (the kit app sent back and forth) put it back over the picture, black,
@@ -939,7 +968,7 @@ mgu.run({
                 const ch = film ? null : playingCh, subject = film || ch;
                 const pic = videoReady() && typeof cv.video === 'function';
                 const allowed = pictureAllowed();
-                if (subject && pic && allowed && pb.state !== 'idle') cv.video(VID, 0, 0, W, fullH);
+                if (subject && pic && allowed && pb.state !== 'idle') { const vr = videoRect(W, fullH); cv.video(VID, vr.x, vr.y, vr.w, vr.h); }
                 // what the picture cannot say: loading, an error, the park rule
                 const mid = fullH / 2;
                 let msg = null, sub = null;
@@ -1001,6 +1030,11 @@ mgu.run({
                     cv.line(cx, cy, cx, cy + d[1] * 7 * k, 3, C.text);
                 });
                 btn(cv, 'p_full', fx, fy, 56, 56, () => { setFull(!fullOn); overlayUntil = Date.now() + 6000; }, 28);
+                // the picture's shape: fit -> zoom -> fill (0.2.0)
+                const sw2 = 104, sx = fx - 14 - sw2;
+                cv.roundRect(sx, fy, sw2, 56, 28, A_('#ffffff', 0.18));
+                cv.text(shape === 'fit' ? 'FIT' : shape === 'zoom' ? 'ZOOM' : 'FILL', sx + sw2 / 2, fy + 36, 22, C.text, Object.assign({ align: 'center' }, B));
+                btn(cv, 'p_shape', sx, fy, sw2, 56, () => { setShape(shape === 'fit' ? 'zoom' : shape === 'zoom' ? 'fill' : 'fit'); overlayUntil = Date.now() + 6000; }, 28);
                 if (film) { drawFilmBar(cv, A, fullH, film, pb); picBtn(); return; }
                 // the bottom: the channel, the programme, the next, the actions
                 const by = fullH - 200;
