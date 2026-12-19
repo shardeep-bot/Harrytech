@@ -22,21 +22,54 @@ const num = (v) => {
 };
 
 function createCamLights(log, codes) {
-    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null };
+    const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], sample: {}, lastReal: null, app: [], cur: null };
     const speedNow = () => st.speed;
     // 0.7.45: red is code 0 (the car sent 0 while approaching and waiting at red lights), amber is 3 (to test), green 2
     const red = () => { const v = num(codes && codes.red && codes.red()); return v === null ? 0 : v; };
     const amber = () => { const v = num(codes && codes.amber && codes.amber()); return v === null ? 3 : v; };
     const green = () => num(codes && codes.green && codes.green()) || 2;
 
-    // 0.7.45: code 0 also comes with no light, but then with quality 15 like 'none' (15); a real light has quality below 15 (the car sent 0 with q10 at 19 and 24 km/h).
-    // So 0 counts as red at any speed while the car is in D with a quality below 15; in P it stays 'no light'
+    // 0.7.46: back to the 0.7.40 rule for red: code 0 counts as red only while the car stands (below 3 km/h) in D. The 0.7.45 try (0 = red at any speed
+    // with quality below 15) gave random reds while driving, so 0 while moving stays 'no light'
     function colourOf(c, q) {
         if (c === null || c === 15) return null;
         if (c === green()) return 'green';
         if (c === amber()) return 'amber';
-        if (c === red()) return c === 0 ? (st.inDrive && (q === null || q < 15) ? 'red' : null) : 'red';
+        if (c === red()) return c === 0 ? (st.inDrive && (st.speed === null || st.speed < 3) ? 'red' : null) : 'red';
         return c === 0 ? null : 'amber';
+    }
+
+
+    // 0.7.46: the approach log. Whenever the map knows a light within 150 m, every camera message is filed under how far the light is
+    // (150 / 100 / 50 / 20 m, then 'stop' once the car stands) as code, quality and the light's position, so one photo of the Diagnostic page
+    // shows what the camera sends while driving up to a real red. The last 4 approaches are kept.
+    function bucket(m) { return st.speed !== null && st.speed < 3 ? 'stop' : m > 100 ? '150' : m > 50 ? '100' : m > 20 ? '50' : '20'; }
+    function record(c, q, v) {
+        try {
+            const A = st.cur; if (!A || st.mapM === null) return;
+            const b = bucket(st.mapM), X = num(v.trafficLightPositionX), Y = num(v.trafficLightPositionY);
+            const tok = c + 'q' + (q === null ? '-' : q) + (X !== null && (X || Y) ? 'x' + Math.round(X) + 'y' + Math.round(Y) : '');
+            const L = A.b[b] = A.b[b] || [];
+            if (L.indexOf(tok) < 0 && L.length < 3) L.push(tok);
+        } catch (e) { /* next */ }
+    }
+    /** the distance (m) to the nearest map light ahead, or null: starts and ends an approach */
+    function map(m) {
+        try {
+            st.mapM = typeof m === 'number' && isFinite(m) && m <= 150 ? m : null;
+            if (st.mapM === null) { st.cur = null; return; }
+            if (st.cur && st.mapM > st.cur.lastM + 40) st.cur = null;              // the next light: a new approach
+            if (!st.cur) {
+                st.cur = { at: new Date().toTimeString().slice(0, 5), b: {}, lastM: st.mapM };
+                st.app.push(st.cur); if (st.app.length > 4) st.app.shift();
+            }
+            st.cur.lastM = st.mapM;
+        } catch (e) { /* next */ }
+    }
+    /** the last approaches, newest last, one string each, for the Diagnostic page */
+    function approaches() {
+        if (!st.app.length) return ['nothing yet (a map light must come within 150 m)'];
+        return st.app.map((A) => A.at + '  ' + ['150', '100', '50', '20', 'stop'].filter((k) => A.b[k]).map((k) => k + (k === 'stop' ? '' : 'm') + ' ' + A.b[k].join(',')).join('  ·  ') || A.at + '  no camera message');
     }
 
     /** one broadcast from the camera */
@@ -45,6 +78,7 @@ function createCamLights(log, codes) {
             if (!v) return;
             const id = num(v.trafficLightID), c = num(v.trafficLightColor), q = num(v.qualityRecognitionTrafficLight), now = Date.now();
             st.n++;
+            record(c, q, v);
             // 0.7.39: every change of the colour code, with the time and the raw message, for the Diagnostic page
             if (c !== st.lastCode) {
                 st.lastCode = c;
@@ -106,7 +140,7 @@ function createCamLights(log, codes) {
     const history = () => (st.hist.length ? st.hist.join('  ·  ') : 'nothing yet');
     /** the raw message of the last real colour (not none) the camera sent */
     const sample = () => (st.lastReal ? 'code ' + st.lastReal + ': ' + st.sample[st.lastReal] : 'no colour seen yet');
-    return { onRaw, speed, now, go, info, history, sample };
+    return { onRaw, speed, now, go, info, history, sample, map, approaches };
 }
 
 module.exports = { createCamLights };

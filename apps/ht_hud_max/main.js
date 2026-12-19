@@ -546,6 +546,7 @@ function startHud(ctx) {
                 const camNow = !d.demo && settings.get('showLightColour') !== false ? camL.now() : null;
                 if (settings.get('showLights') !== false && !d.demo) {
                     const lt = lights.update(pos.fix(), Date.now()), nowT = Date.now();
+                    camL.map(lt && lt.m !== null ? lt.m : null);   // 0.7.46: for the approach log
                     const still = isN(d.speed) && d.speed < 3, spd = isN(d.speed) ? d.speed : 0;
                     // 0.7.38: the light copies what the front camera sees, at any distance: green, amber, red, as a compact light with no metres. Until the camera reads the colour the map's light shows with its metres
                     // (its point is the middle of the junction, 20 to 30 m beyond the stop line). Standing at a light (below 3 km/h) the colour
@@ -864,6 +865,7 @@ function startHud(ctx) {
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
             add('CAMERA RAW', () => camL.sample());
+            for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
             add('GONG', () => (gong ? gong.info() : 'gong off'), () => (gong && /fail|not available/i.test(gong.info()) ? '#FF5A4E' : null));
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
