@@ -12,6 +12,7 @@
       "sdk": "oap-sdk",
       "output": "dist/{id}@{version}.tgz",
       "shared": [
+        "kit_iptv",
         "kit/runtime",
         "kit/platform",
         "kit/localization",
@@ -27,5 +28,12 @@
     "mguHmi": [
       "ID7"
     ]
-  }
+  },
+  "components": [
+    {
+      "id": "ht-iptv",
+      "kind": "tool",
+      "path": "native/ht-iptv"
+    }
+  ]
 }

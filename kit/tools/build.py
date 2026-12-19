@@ -31,6 +31,9 @@ LANGS = ['ar_AE', 'cs_CZ', 'da_DK', 'de_DE', 'el_GR', 'en_GB', 'en_US', 'es_ES',
          'hu_HU', 'id_ID', 'it_IT', 'ja_JP', 'ko_KR', 'nb_NO', 'nl_NL', 'no_NO', 'pl_PL', 'pt_BR', 'pt_PT',
          'ro_RO', 'ru_RU', 'sk_SK', 'sl_SI', 'sv_SE', 'th_TH', 'tr_TR', 'uk_UA', 'vi_VN', 'zh_CN', 'zh_TW']
 
+# apps built with a kit of their own: id -> the kit's folder (its tools/build.py)
+OWN_KIT = {'ht_iptv': 'kit_iptv'}
+
 NATIVE = ['certmgr', 'codings', 'ecu', 'nare_logging', 'necemapaths', 'personalization',
           'smrf-native-cpp', 'someip', 'wscpp-client']
 
@@ -833,6 +836,13 @@ def main():
     args = parser.parse_args()
     ids = args.apps or sorted(d for d in os.listdir(APPS) if os.path.exists(os.path.join(APPS, d, 'app.json')))
     for i in ids:
+        if i in OWN_KIT:
+            # HT IPTV is built with its own kit (kit_iptv: the idrive7-apps kit it was written for), the other apps with this one
+            import subprocess
+            cmd = [sys.executable, os.path.join(ROOT, OWN_KIT[i], 'tools', 'build.py'), '--language', args.language] + (['--preview-only'] if args.preview_only else []) + [i]
+            if subprocess.call(cmd) != 0:
+                sys.exit(1)
+            continue
         build(i, args.language, preview_only=args.preview_only)
 
 
