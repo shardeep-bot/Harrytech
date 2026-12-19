@@ -105,7 +105,7 @@ mgu.run({
             const wantNow = new Set();
             let page = 'home', toast = null, overlayUntil = 0, panel = null, guideFor = null;
             let playingCh = null, zapList = [];
-            const scroll = { fgrid: 0, cats: 0, chans: 0, favs: 0, results: 0, guide: 0, vcats: 0, vgrid: 0, eps: 0 };
+            const scroll = { ed: 0, home: 0, shelves: 0, fgrid: 0, cats: 0, chans: 0, favs: 0, results: 0, guide: 0, vcats: 0, vgrid: 0, eps: 0 };
             // films and series (declared here: the first status poll already reads them)
             let detail = null, playingFilm = null;
             const isFilm = () => !!(st && st.playback && st.playback.kind === 'film');
@@ -142,6 +142,19 @@ mgu.run({
                 else { vfavs.push({ kind, id: it.id, name: it.name, poster: it.poster || '', year: it.year || '', rating: it.rating || '', ext: it.ext || '', hevc: !!it.hevc }); say('Added to favourites'); }
                 try { fs.writeFileSync(VFAV_FILE, JSON.stringify(vfavs)); } catch (e) { log.warn('favourites: ' + e.message); }
             }
+
+            // 0.5.0: what to show: categories switched off here are left out of Live TV, Movies and Series (set once, kept)
+            const HIDE_FILE = path.join(ctx.dataDir, 'hidden.json');
+            let hidden = { live: [], movies: [], series: [] };
+            try { const h = JSON.parse(fs.readFileSync(HIDE_FILE, 'utf8')); ['live', 'movies', 'series'].forEach((k) => { if (Array.isArray(h[k])) hidden[k] = h[k].map(String); }); } catch (e) { /* none yet */ }
+            const isHidden = (kind, id) => hidden[kind].indexOf(String(id)) >= 0;
+            function setHidden(kind, id, off) {
+                const k = String(id), l = hidden[kind].filter((x) => x !== k);
+                if (off) l.push(k);
+                hidden[kind] = l;
+                try { fs.writeFileSync(HIDE_FILE, JSON.stringify(hidden)); } catch (e) { log.warn('hidden: ' + e.message); }
+            }
+            let edKind = 'live', edFrom = 'home';
 
             /* ---------- the service ---------- */
             const signedIn = () => !!(st && st.account);
@@ -184,7 +197,7 @@ mgu.run({
             function orderedCats() {
                 const mine = {};
                 favs.forEach((f) => { mine[String(f.cat)] = true; });
-                const shown = cats.filter((c) => langOK(c.name));
+                const shown = cats.filter((c) => langOK(c.name) && !isHidden('live', c.id));
                 return shown.filter((c) => mine[String(c.id)]).concat(shown.filter((c) => !mine[String(c.id)]));
             }
             let catsPlaced = false;
@@ -462,7 +475,8 @@ mgu.run({
                 const d = pb.duration || playingFilm.duration || 0;
                 if (pb.state === 'ended' || (d && pb.pos > d - 60)) { if (resume[playingFilm.key]) { delete resume[playingFilm.key]; saveResume(true); } return; }
                 if (pb.pos > 30 && (pb.state === 'playing' || pb.state === 'paused')) {
-                    resume[playingFilm.key] = { pos: Math.floor(pb.pos), dur: Math.floor(d), at: Date.now() };
+                    resume[playingFilm.key] = { pos: Math.floor(pb.pos), dur: Math.floor(d), at: Date.now(),
+                        f: { kind: playingFilm.kind, id: playingFilm.id, ext: playingFilm.ext, name: playingFilm.name, duration: playingFilm.duration || d || null, key: playingFilm.key, series: playingFilm.series, poster: playingFilm.poster } };
                     saveResume(pb.state === 'paused');
                 }
             }
@@ -541,7 +555,8 @@ mgu.run({
                 cv.text(kind === 'movies' ? 'Search movies' : 'Search series', spx + 54, A.y + 35, 20, '#7a7a82', M);
                 btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
                 const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, gap = 16, shH = 38 + ph + 50 + 12;
-                const cl = (v.cats || []).filter((c) => langOK(c.name));
+                const cl = (v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id));
+                customisePill(cv, A.right - 154, A.y + 4, 154, 46, kind);
                 if (!cl.length) { cv.text(fit(cv, v.err ? 'Could not load: ' + v.err : 'Loading...', 18, gw, M), x0 + 8, top + 40, 18, v.err ? C.red : C.grey, M); return; }
                 const maxS = Math.max(0, cl.length * shH - (A.bottom - top));
                 scroll.shelves = Math.min(scroll.shelves || 0, maxS);
@@ -594,7 +609,7 @@ mgu.run({
                 cv.text(kind === 'movies' ? 'Search movies' : 'Search series', spx + 54, A.y + 35, 20, '#7a7a82', M);
                 btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
                 glass(cv, x0, top, colW, A.bottom - top, 18, C.rail);
-                const cl = (v.cats || []).filter((c) => langOK(c.name)), visRows = Math.floor((A.bottom - top - 16) / rowH), maxC = Math.max(0, (cl.length - visRows) * rowH);
+                const cl = (v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)), visRows = Math.floor((A.bottom - top - 16) / rowH), maxC = Math.max(0, (cl.length - visRows) * rowH);
                 scroll.vcats = Math.min(scroll.vcats, maxC);
                 if (cl.length && !cl.some((c) => c.id === v.sel)) { v.sel = cl[0].id; scroll.vgrid = 0; }   // the languages changed
                 regions.push({ key: 'vcats', x: x0, y: top, w: colW, h: A.bottom - top, max: maxC });
@@ -857,34 +872,88 @@ mgu.run({
             }
 
             /* ---------- pages ---------- */
+            /** 0.5.0: the home screen as Apple TV's: rows of what is yours, one under the other (swipe a row sideways, the page up and down) */
             function drawHome(cv, A, x0) {
                 topBar(cv, A, x0);
-                const right = A.right, y1 = A.y + 96;
-                if (favs.length) {
-                    section(cv, x0, y1, 'Favourites', right, () => { favTab = 'live'; go('favs'); });
-                    const cw = PLATE.card[0] + 18, fitN = Math.floor((right - x0 + 18) / cw);
-                    const maxS = Math.max(0, (favs.length - fitN) * cw);
-                    cv.clip(x0, y1 + 8, right - x0, PLATE.card[1] + 74);
-                    const first = Math.floor(scroll.favs / cw);
-                    favs.slice(first, first + fitN + 1).forEach((c, i) => card(cv, c, x0 + (first + i) * cw - scroll.favs, y1 + 12, favs));
-                    cv.noclip();
-                    if (favs.length > fitN) {
-                        if (scroll.favs > 0) arrowBtn(cv, 'fav_l', x0 - 4, y1 + 60, -1, () => { scroll.favs = Math.max(0, scroll.favs - cw * (fitN - 1)); });
-                        if (scroll.favs < maxS) arrowBtn(cv, 'fav_r', right - 44, y1 + 60, 1, () => { scroll.favs = Math.min(maxS, scroll.favs + cw * (fitN - 1)); });
-                    }
-                } else {
-                    section(cv, x0, y1, 'Favourites', right, null);
-                    glass(cv, x0, y1 + 12, right - x0, 120, 18);
-                    cv.text('No favourites yet', x0 + 28, y1 + 60, 24, C.text, B);
-                    cv.text('Play a channel, tap the picture, then Favourite. Your favourites and their TV guide show here.', x0 + 28, y1 + 96, 18, C.grey, M);
-                }
-                // the TV guide: the favourites, else the chosen category's first channels
-                const gy = favs.length ? y1 + PLATE.card[1] + 120 : y1 + 182;
-                const src = favs.length ? favs : shownList((lists[catSel] || { channels: [] }).channels);
+                const top = A.y + 66, gw = A.right - x0, gap = 16;
+                const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r && r.f && r.pos > 30 && r.dur && r.pos < r.dur - 60).sort((a, b) => b.at - a.at).slice(0, 12);
+                const fm = vfavs.filter((f) => f.kind === 'movies'), fsr = vfavs.filter((f) => f.kind === 'series');
+                const [pw, ph] = POSTER.shelf, [cw0, ch0] = PLATE.card;
+                const posterItem = (it, kind, x, y, sub, onTap, key) => {
+                    posterAt(cv, kind, it, x, y, POSTER.shelf);
+                    cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
+                    if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
+                    btn(cv, key, x, y, pw, ph + 48, onTap, 12);
+                };
+                const rows = [];
+                if (cont.length) rows.push({ id: 'cont', title: 'Continue watching', n: cont.length, iw: pw, ih: ph + 50, draw: (i, x, y) => {
+                    const r = cont[i], f = r.f, kind = f.kind === 'series' ? 'series' : 'movies';
+                    posterAt(cv, kind, { id: f.series || f.id, poster: f.poster, name: f.name }, x, y, POSTER.shelf);
+                    cv.fillRect(x + 8, y + ph - 12, pw - 16, 4, A_('#000000', 0.6)); cv.fillRect(x + 8, y + ph - 12, Math.max(4, Math.round((pw - 16) * Math.min(1, r.pos / r.dur))), 4, C.accent);
+                    cv.text(fit(cv, f.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
+                    cv.text('Resume ' + hms(r.pos), x, y + ph + 44, 14, C.grey, M);
+                    btn(cv, 'hc_' + f.key, x, y, pw, ph + 48, () => playFilm(f, r.pos), 12);
+                } });
+                if (favs.length) rows.push({ id: 'chan', title: 'Favourite channels', n: favs.length, iw: cw0, ih: ch0 + 70, more: () => { favTab = 'live'; go('favs'); }, draw: (i, x, y) => card(cv, favs[i], x, y, favs) });
+                if (fm.length) rows.push({ id: 'mov', title: 'Favourite movies', n: fm.length, iw: pw, ih: ph + 50, more: () => { favTab = 'movies'; go('favs'); },
+                    draw: (i, x, y) => posterItem(fm[i], 'movies', x, y, [fm[i].year, fm[i].rating ? Number(fm[i].rating).toFixed(1) : null].filter(Boolean).join('  ·  '), () => openDetail('movies', fm[i]), 'hm_' + fm[i].id) });
+                if (fsr.length) rows.push({ id: 'ser', title: 'Favourite series', n: fsr.length, iw: pw, ih: ph + 50, more: () => { favTab = 'series'; go('favs'); },
+                    draw: (i, x, y) => posterItem(fsr[i], 'series', x, y, [fsr[i].year, fsr[i].rating ? Number(fsr[i].rating).toFixed(1) : null].filter(Boolean).join('  ·  '), () => openDetail('series', fsr[i]), 'hs_' + fsr[i].id) });
+                // 0.5.0: the latest films and series, from the first categories shown: what is left of the page after your own rows
+                const latest = (kind) => {
+                    const v = vod[kind]; loadVodCats(kind);
+                    const cl = (v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)).slice(0, 2), seen = {}, all = [];
+                    cl.forEach((c) => { const L = loadVodList(kind, c.id); if (L) vodShown(L.items || []).forEach((it) => { if (!seen[it.id]) { seen[it.id] = 1; all.push(it); } }); });
+                    all.sort((a, b) => (Number(b.added) || 0) - (Number(a.added) || 0) || (Number(b.year) || 0) - (Number(a.year) || 0));
+                    return all.slice(0, 24);
+                };
+                [['movies', 'Latest movies'], ['series', 'Latest series']].forEach((k) => {
+                    const items = latest(k[0]);
+                    if (!items.length) return;
+                    rows.push({ id: 'new_' + k[0], title: k[1], n: items.length, iw: pw, ih: ph + 50, more: () => go(k[0]),
+                        draw: (i, x, y) => posterItem(items[i], k[0], x, y, [items[i].year, items[i].rating ? Number(items[i].rating).toFixed(1) : null, items[i].hevc ? '4K' : null].filter(Boolean).join('  ·  '), () => openDetail(k[0], items[i]), 'hn_' + k[0] + items[i].id) });
+                });
+                // the TV guide under them: the favourites, else the chosen category's first channels
+                const gsrc = favs.length ? favs : shownList((lists[catSel] || { channels: [] }).channels);
                 if (!favs.length) loadList(catSel);
-                section(cv, x0, gy, 'TV Guide', right, () => go('live'));
-                const rows = Math.max(1, Math.floor((A.bottom - gy - 12) / (PLATE.guide[1] + 10)));
-                src.slice(0, rows).forEach((c, i) => guideRow(cv, c, x0, gy + 14 + i * (PLATE.guide[1] + 10), right - x0, src));
+                const gRows = Math.min(4, gsrc.length);
+                rows.push({ id: 'guide', title: 'TV Guide', guide: true, h: gRows * (PLATE.guide[1] + 10), more: () => go('live') });
+                if (!rows.some((r) => r.id !== 'guide')) rows.unshift({ id: 'hint', title: 'Favourites', hint: true, h: 120 });
+                const hOf = (r) => 38 + (r.h || r.ih) + 14;
+                const total = rows.reduce((t, r) => t + hOf(r), 0), maxS = Math.max(0, total - (A.bottom - top));
+                scroll.home = Math.min(scroll.home || 0, maxS);
+                regions.push({ key: 'home', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
+                let y = top - scroll.home;
+                rows.forEach((r) => {
+                    const h = hOf(r), ry = y + 38;
+                    y += h;
+                    if (ry > A.bottom || ry + h < top) return;
+                    cv.clip(x0, top, gw, A.bottom - top);
+                    cv.text(r.title, x0 + 8, ry - 12, 24, C.text, B);
+                    if (r.more) { cv.text(r.guide ? 'view all' : 'See all', A.right - 4, ry - 12, 18, C.accent, Object.assign({ align: 'right' }, B)); btn(cv, 'hmore_' + r.id, A.right - 110, ry - 38, 110, 36, r.more, 12); }
+                    if (r.hint) {
+                        glass(cv, x0, ry, gw, 120, 18);
+                        cv.text('No favourites yet', x0 + 28, ry + 52, 24, C.text, B);
+                        cv.text('Play a channel, tap the picture, then Favourite. Open a film or series and tap Add to favourites.', x0 + 28, ry + 88, 18, C.grey, M);
+                    } else if (r.guide) {
+                        gsrc.slice(0, gRows).forEach((c, i) => guideRow(cv, c, x0, ry + i * (PLATE.guide[1] + 10), gw, gsrc));
+                    }
+                    cv.noclip();
+                    if (r.hint || r.guide) return;
+                    const key = 'hs_row_' + r.id, cw = r.iw + gap, maxX = Math.max(0, r.n * cw - gap - gw);
+                    scroll[key] = Math.min(scroll[key] || 0, maxX);
+                    const cy0 = Math.max(ry, top), cy1 = Math.min(ry + r.ih, A.bottom);
+                    if (cy1 <= cy0) return;
+                    regions.push({ key, axis: 'x', x: x0, y: cy0, w: gw, h: cy1 - cy0, max: maxX });
+                    cv.clip(x0, cy0, gw, cy1 - cy0);
+                    const f0 = Math.floor(scroll[key] / cw);
+                    for (let k = f0; k < Math.min(r.n, f0 + Math.ceil(gw / cw) + 2); k++) r.draw(k, x0 + k * cw - scroll[key], ry);
+                    cv.noclip();
+                    if (maxX > 0) {
+                        if (scroll[key] > 0) arrowBtn(cv, 'hl_' + r.id, x0 - 2, ry + r.ih / 2 - 44, -1, () => { scroll[key] = Math.max(0, scroll[key] - cw * 4); });
+                        if (scroll[key] < maxX) arrowBtn(cv, 'hr_' + r.id, A.right - 46, ry + r.ih / 2 - 44, 1, () => { scroll[key] = Math.min(maxX, scroll[key] + cw * 4); });
+                    }
+                });
             }
             /** 0.3.0: the favourites, a grid that scrolls up and down, three tabs on top: Live TV, Movies, Series */
             function drawFavs(cv, A, x0) {
@@ -936,14 +1005,71 @@ mgu.run({
                 else { cv.line(cx + 4, cy - 8, cx - 5, cy, 3, C.text); cv.line(cx - 5, cy, cx + 4, cy + 8, 3, C.text); }
                 btn(cv, key, x, y, 44, 44, fn, 22);
             }
+            /** the "Customise" pill: opens the page where categories are switched on and off */
+            function customisePill(cv, x, y, w, h, kind) {
+                cv.roundRect(x, y, w, h, h / 2, A_('#ffffff', 0.12));
+                cv.text('Customise', x + w / 2, y + 30, 19, C.text, Object.assign({ align: 'center' }, B));
+                btn(cv, 'custom_' + kind, x, y, w, h, () => { edKind = kind; edFrom = page; if (kind !== 'live') loadVodCats(kind); page = 'mycats'; scroll.ed = 0; }, h / 2);
+            }
+            /** the page that says what to show: every category a switch, per Live TV, Movies, Series */
+            function drawCustomise(cv, A, x0) {
+                cv.roundRect(x0, A.y, 56, 56, 28, A_('#ffffff', 0.12));
+                cv.line(x0 + 33, A.y + 16, x0 + 21, A.y + 28, 3.5, C.text); cv.line(x0 + 21, A.y + 28, x0 + 33, A.y + 40, 3.5, C.text);
+                btn(cv, 'ed_back', x0, A.y, 56, 56, () => { page = edFrom || 'home'; }, 28);
+                cv.text('What to show', x0 + 72, A.y + 40, 32, C.text, B);
+                let tx = x0 + 72 + cv.textWidth('What to show', 32, B) + 36;
+                [['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series']].forEach((t) => {
+                    const w = cv.textWidth(t[1], 20, B) + 52, on = edKind === t[0];
+                    cv.roundRect(tx, A.y + 4, w, 46, 23, on ? C.accent : A_('#ffffff', 0.14));
+                    cv.text(t[1], tx + w / 2, A.y + 34, 20, C.text, Object.assign({ align: 'center' }, B));
+                    btn(cv, 'edtab_' + t[0], tx, A.y + 4, w, 46, () => { edKind = t[0]; scroll.ed = 0; if (t[0] !== 'live') loadVodCats(t[0]); }, 23);
+                    tx += w + 12;
+                });
+                const list = (edKind === 'live' ? cats : (vod[edKind].cats || [])).filter((c) => langOK(c.name));
+                const top = A.y + 70;
+                // all on / all off, top right
+                {
+                    const bs = [['Hide all', () => list.forEach((c) => setHidden(edKind, c.id, true))], ['Show all', () => list.forEach((c) => setHidden(edKind, c.id, false))]];
+                    let bx = A.right;
+                    for (let i = bs.length - 1; i >= 0; i--) {
+                        const w = cv.textWidth(bs[i][0], 18, B) + 40;
+                        bx -= w;
+                        cv.roundRect(bx, A.y + 6, w, 42, 21, A_('#ffffff', 0.12));
+                        cv.text(bs[i][0], bx + w / 2, A.y + 33, 18, C.text, Object.assign({ align: 'center' }, B));
+                        btn(cv, 'ed_all_' + i, bx, A.y + 6, w, 42, bs[i][1], 21);
+                        bx -= 12;
+                    }
+                }
+                if (!list.length) { cv.text(edKind !== 'live' && vod[edKind].err ? 'Could not load: ' + vod[edKind].err : 'Loading...', x0 + 8, top + 40, 18, C.grey, M); return; }
+                const gw = A.right - x0, cols = 3, cwid = Math.floor((gw - 14 * (cols - 1)) / cols), rh = 54;
+                const rowsN = Math.ceil(list.length / cols), maxS = Math.max(0, rowsN * rh - (A.bottom - top));
+                scroll.ed = Math.min(scroll.ed || 0, maxS);
+                regions.push({ key: 'ed', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
+                cv.clip(x0, top, gw, A.bottom - top);
+                const r0 = Math.floor(scroll.ed / rh);
+                for (let r = r0; r < Math.min(rowsN, r0 + Math.ceil((A.bottom - top) / rh) + 1); r++) {
+                    for (let k = 0; k < cols; k++) {
+                        const c = list[r * cols + k];
+                        if (!c) continue;
+                        const x = x0 + k * (cwid + 14), y = top + r * rh - scroll.ed, off = isHidden(edKind, c.id);
+                        cv.roundRect(x, y, cwid, rh - 8, 16, off ? A_('#ffffff', 0.06) : C.accentDim);
+                        cv.circle(x + 28, y + (rh - 8) / 2, 11, off ? A_('#ffffff', 0.2) : C.accent);
+                        if (!off) { cv.line(x + 22, y + (rh - 8) / 2, x + 27, y + (rh - 8) / 2 + 5, 3, C.text); cv.line(x + 27, y + (rh - 8) / 2 + 5, x + 35, y + (rh - 8) / 2 - 5, 3, C.text); }
+                        cv.text(fit(cv, catName(c.name), 19, cwid - 80, off ? M : B), x + 54, y + (rh - 8) / 2 + 7, 19, off ? C.grey : C.text, off ? M : B);
+                        btn(cv, 'edc_' + edKind + c.id, x, y, cwid, rh - 8, () => setHidden(edKind, c.id, !off), 16);
+                    }
+                }
+                cv.noclip();
+            }
             function drawLive(cv, A, x0) {
                 topBar(cv, A, x0);
                 const oc = orderedCats();
+                if (oc.length && !oc.some((c) => c.id === catSel)) { catSel = oc[0].id; scroll.chans = 0; }
                 // 0.4.0: the categories as a row of pills (swipe it sideways), the channels below get the whole width
                 const cy = A.y + 64, chipH = 44, y0 = cy + chipH + 14;
                 if (!cats.length) cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 8, cy + 30, 18, C.grey, M);
                 const chips = oc.map((c) => { const label = fit(cv, catName(c.name), 19, 260, B); return { c, label, w: cv.textWidth(label, 19, B) + 44 }; });
-                const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - x0, maxC = Math.max(0, totalW - viewW);
+                const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - x0 - 170, maxC = Math.max(0, totalW - viewW);
                 if (!catsPlaced && chips.length) {
                     catsPlaced = true;
                     let px = 0; for (const k of chips) { if (k.c.id === catSel) break; px += k.w + 10; }
@@ -963,6 +1089,7 @@ mgu.run({
                     chx += k.w + 10;
                 });
                 cv.noclip();
+                customisePill(cv, A.right - 154, cy, 154, chipH, 'live');
                 // the category's channels: cards in a grid
                 const gx = x0, gw = A.right - gx;
                 loadList(catSel);
@@ -1333,6 +1460,7 @@ mgu.run({
                     const x0 = A.x + 128;
                     if (page === 'signin' || (!signedIn() && page !== 'soon')) drawSignin(cv, A, x0);
                     else if (page === 'home') drawHome(cv, A, x0);
+                    else if (page === 'mycats') drawCustomise(cv, A, x0);
                     else if (page === 'favs') drawFavs(cv, A, x0);
                     else if (page === 'live') drawLive(cv, A, x0);
                     else if (page === 'search') drawSearch(cv, A, x0);
