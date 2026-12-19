@@ -115,11 +115,11 @@ function startHud(ctx) {
                     const txt = fs3.readFileSync(p, 'utf8'), size = Math.round(txt.length / 1024), root = JSON.parse(txt), hits = [], seen = {};
                     // 0.7.49: the 0.7.48 search found the type de.bmw.bodytypes.BodyTypes.ActiveFunctionIndicateDirection (right / left / warning / tip blinking), so
                     // now the places that USE it are listed: any key or value mentioning it, shown as interface.field (names from Harman's own types are skipped)
-                    const re = /IndicateDirection|RICHTUNGSBLINKEN|TIPPBLINKEN|turnsignal|blinker|indicatorstate/i;
+                    const re = /StatusIndicatorWrapper|statusIndicat|ExtendedCCMessage/i;   // 0.7.50: the status type found in 0.7.49 (VehicleTypes.StatusIndicatorWrapper, member statusIndicateDirection): who carries it?
                     let nodes = 0;
                     const add = (np, extra) => {
-                        const label = np.slice(-4).join('.') + (extra ? ' = ' + String(extra).slice(0, 60) : '');
-                        if (!seen[label] && !/harman/i.test(label) && hits.length < 40) { seen[label] = 1; hits.push(label); }
+                        const label = np.slice(-5).join('.') + (extra ? ' = ' + String(extra).slice(-50) : '');
+                        if (!seen[label] && !/harman/i.test(label) && np[0] !== 'datatypes' && hits.length < 40) { seen[label] = 1; hits.push(label); }
                     };
                     const walk = (o, path, depth) => {
                         if (!o || typeof o !== 'object' || depth > 9 || hits.length >= 40 || nodes > 600000) return;
@@ -132,7 +132,7 @@ function startHud(ctx) {
                         });
                     };
                     walk(root, [], 0);
-                    out = size + ' kB read  \u00b7  ' + hits.length + ' places: ' + (hits.length ? hits.slice(0, 5).join('  \u00b7  ') : 'none');
+                    out = size + ' kB read  \u00b7  ' + hits.length + ' places: ' + (hits.length ? hits.slice(0, 4).join('  \u00b7  ') : 'none');
                     hits.forEach((h) => log.info('signal search: ' + h));
                 }
             } catch (e) { out = 'search failed: ' + (e && e.message ? e.message : e); }
