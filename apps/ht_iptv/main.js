@@ -1068,6 +1068,7 @@ mgu.run({
                 // 0.4.0: the categories as a row of pills (swipe it sideways), the channels below get the whole width
                 const cy = A.y + 64, chipH = 44, y0 = cy + chipH + 14;
                 if (!cats.length) cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 8, cy + 30, 18, C.grey, M);
+                customisePill(cv, A.right - 154, cy, 154, chipH, 'live');
                 const chips = oc.map((c) => { const label = fit(cv, catName(c.name), 19, 260, B); return { c, label, w: cv.textWidth(label, 19, B) + 44 }; });
                 const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - x0 - 170, maxC = Math.max(0, totalW - viewW);
                 if (!catsPlaced && chips.length) {
@@ -1084,12 +1085,13 @@ mgu.run({
                     if (chx + k.w > x0 - 40 && chx < A.right + 40) {
                         cv.roundRect(chx, cy, k.w, chipH, chipH / 2, on ? C.accent : A_('#ffffff', 0.12));
                         cv.text(k.label, chx + k.w / 2, cy + 30, 19, C.text, Object.assign({ align: 'center' }, on ? B : M));
-                        btn(cv, 'cat_' + k.c.id, chx, cy, k.w, chipH, () => { catSel = k.c.id; scroll.chans = 0; }, chipH / 2);
+                        // the touch target stops where the row does (a pill running under the Customise button must not take its taps)
+                        const t0 = Math.max(chx, x0), t1 = Math.min(chx + k.w, x0 + viewW);
+                        if (t1 - t0 > 12) btn(cv, 'cat_' + k.c.id, t0, cy, t1 - t0, chipH, () => { catSel = k.c.id; scroll.chans = 0; }, chipH / 2);
                     }
                     chx += k.w + 10;
                 });
                 cv.noclip();
-                customisePill(cv, A.right - 154, cy, 154, chipH, 'live');
                 // the category's channels: cards in a grid
                 const gx = x0, gw = A.right - gx;
                 loadList(catSel);
