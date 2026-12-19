@@ -159,7 +159,17 @@ function startHud(ctx) {
             }
         } catch (e) { /* the settings stay as they are */ }
         const LIGHT_COLOUR_M = 150;   // 0.7.30: the front camera's colour shows for a map light this near
+        // 0.7.51: the turn signal state, CDS2.statusIndicate (wrapper member statusIndicateDirection, found by the SIGNAL SEARCH of 0.7.50): only counted and shown
+        // on the Diagnostic page, with every different value seen, so the right / left / hazard values can be read off before the HUD uses them
+        const ind = live.ind = { n: 0, last: '-', seen: {}, order: [], at: 0 };
+        const onIndicate = (v) => {
+            let txt = ''; try { txt = JSON.stringify(v); } catch (e) { txt = String(v); }
+            ind.n++; ind.at = Date.now(); ind.last = txt.slice(0, 90);
+            if (!ind.seen[txt]) { ind.seen[txt] = 0; ind.order.push(txt); if (ind.order.length > 8) ind.order.shift(); log.info('indicator: ' + txt.slice(0, 200)); }
+            ind.seen[txt]++;
+        };
         const extra = {
+            'de.bmw.infotainment.vehicle.CDS2': { statusIndicate: onIndicate },
             'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy': { RecognitionTrafficLightCamera: (v) => camL.onRaw(v) },
             // 0.7.5 / 0.11.5: the outside temperature, raw x 0.5 - 40 deg C, 255 = none (as Live Data and Car Vitals read it)
             // 0.7.5 / 0.11.5, a test: blind spot, lane change, side collision and the car ahead - names other apps guess, not seen on
@@ -903,6 +913,7 @@ function startHud(ctx) {
             add('LIGHT CAMERA', () => camL.info() + '   ·   GO shown ' + goShownN + 'x   ·   speed cameras shown ' + tcaN + 'x, last ' + tcaLast);
             add('CAMERA CODES', () => camL.history());
             add('CAMERA RAW', () => camL.sample());
+            add('INDICATORS', () => (ind.n ? ind.n + ' messages  \u00b7  now ' + ind.last + '  \u00b7  seen: ' + ind.order.map((k) => k.slice(0, 50) + ' x' + ind.seen[k]).join('  \u00b7  ') : 'nothing from the car yet (switch an indicator on)'));   // 0.7.51
             add('SIGNAL SEARCH', () => signalSearch());   // 0.7.48
             for (let ai = 0; ai < 2; ai++) add(ai ? '' : 'APPROACHES', () => { const a = camL.approaches(), k = a.length - 1 - ai; return k >= 0 ? a[k] : '__skip__'; });   // 0.7.46: newest first
             add('GONG', () => (gong ? gong.info() : 'gong off'), () => (gong && /fail|not available/i.test(gong.info()) ? '#FF5A4E' : null));
