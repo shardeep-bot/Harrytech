@@ -9,6 +9,8 @@ on:
     paths:
       - 'apps/**'
       - 'kit/**'
+      - 'kit_iptv/**'
+      - 'native/**'
       - 'shared/**'
       - 'mgu-repo.json'
   workflow_dispatch:
@@ -51,4 +53,14 @@ jobs:
             NOTES=$(printf '%s %s\n\nCommit: %s' "$TITLE" "$VER" "$(git log -1 --pretty=%s)")
             if [ -n "$DATA" ]; then NOTES=$(printf '%s\n\n%s' "$NOTES" "$DATA"); fi
             gh release create "$TAG" --target "${{ github.sha }}" --title "$TITLE $VER" --notes "$NOTES"
+          done
+          # the tools (native/<id>/component.json) get their release the same way, tagged <id>@<version>: the Store reads a tool's version from its tag
+          for f in native/*/component.json; do
+            [ -f "$f" ] || continue
+            ID=$(python3 -c "import json;print(json.load(open('$f'))['id'])")
+            VER=$(python3 -c "import json;print(json.load(open('$f'))['version'])")
+            TITLE=$(python3 -c "import json;print(json.load(open('$f')).get('title', json.load(open('$f'))['id']))")
+            TAG="$ID@$VER"
+            if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG exists, skipped"; continue; fi
+            gh release create "$TAG" --target "${{ github.sha }}" --title "$TITLE $VER" --notes "$(printf '%s %s\n\nCommit: %s' "$TITLE" "$VER" "$(git log -1 --pretty=%s)")"
           done
