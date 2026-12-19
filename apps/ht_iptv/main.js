@@ -105,7 +105,7 @@ mgu.run({
             const wantNow = new Set();
             let page = 'home', toast = null, overlayUntil = 0, panel = null, guideFor = null;
             let playingCh = null, zapList = [];
-            const scroll = { cats: 0, chans: 0, favs: 0, results: 0, guide: 0, vcats: 0, vgrid: 0, eps: 0 };
+            const scroll = { fgrid: 0, cats: 0, chans: 0, favs: 0, results: 0, guide: 0, vcats: 0, vgrid: 0, eps: 0 };
             // films and series (declared here: the first status poll already reads them)
             let detail = null, playingFilm = null;
             const isFilm = () => !!(st && st.playback && st.playback.kind === 'film');
@@ -129,6 +129,18 @@ mgu.run({
                 if (isFav(c.id)) { favs = favs.filter((x) => x.id !== c.id); say('Removed from favourites'); }
                 else { favs.push({ id: c.id, name: c.name, icon: c.icon || '', cat: c.cat || '' }); say('Added to favourites'); }
                 try { fs.writeFileSync(FAV_FILE, JSON.stringify(favs)); } catch (e) { log.warn('favourites: ' + e.message); }
+            }
+
+            // 0.3.0: favourite films and series (the channels' list above is for channels only), kept with the app's data
+            const VFAV_FILE = path.join(ctx.dataDir, 'favourites_vod.json');
+            let vfavs = [], favTab = 'live';
+            try { vfavs = JSON.parse(fs.readFileSync(VFAV_FILE, 'utf8')).filter((f) => f && f.id != null && (f.kind === 'movies' || f.kind === 'series')); } catch (e) { vfavs = []; }
+            const isVFav = (kind, id) => vfavs.some((f) => f.kind === kind && String(f.id) === String(id));
+            function toggleVFav(kind, it) {
+                if (!it) return;
+                if (isVFav(kind, it.id)) { vfavs = vfavs.filter((f) => !(f.kind === kind && String(f.id) === String(it.id))); say('Removed from favourites'); }
+                else { vfavs.push({ kind, id: it.id, name: it.name, poster: it.poster || '', year: it.year || '', rating: it.rating || '', ext: it.ext || '', hevc: !!it.hevc }); say('Added to favourites'); }
+                try { fs.writeFileSync(VFAV_FILE, JSON.stringify(vfavs)); } catch (e) { log.warn('favourites: ' + e.message); }
             }
 
             /* ---------- the service ---------- */
@@ -473,7 +485,7 @@ mgu.run({
                 return v.lists[cat];
             }
             function openDetail(kind, item) {
-                const d = detail = { kind, item, info: null, error: null, season: null };
+                const d = detail = { kind, item, info: null, error: null, season: null, from: page === 'favs' ? 'favs' : kind };
                 page = 'detail'; scroll.eps = 0;
                 svc.ask({ cmd: kind === 'movies' ? 'film-info' : 'series-info', id: item.id }, 35000).then((r) => {
                     if (detail !== d) return;
@@ -573,7 +585,15 @@ mgu.run({
                 const it = d.item, info = d.info || {}, pw = POSTER.detail[0];
                 cv.roundRect(x0, A.y, 56, 56, 28, A_('#ffffff', 0.12));
                 cv.line(x0 + 33, A.y + 16, x0 + 21, A.y + 28, 3.5, C.text); cv.line(x0 + 21, A.y + 28, x0 + 33, A.y + 40, 3.5, C.text);
-                btn(cv, 'd_back', x0, A.y, 56, 56, () => { page = d.kind; detail = null; }, 28);
+                btn(cv, 'd_back', x0, A.y, 56, 56, () => { page = d.from || d.kind; detail = null; }, 28);
+                {   // 0.3.0: the favourite heart, top right
+                    const on = isVFav(d.kind, it.id), lab = on ? 'In favourites' : 'Add to favourites', fw = cv.textWidth(lab, 19, B) + 72, fx = A.right - fw;
+                    cv.roundRect(fx, A.y, fw, 56, 28, on ? C.accentDim : A_('#ffffff', 0.16));
+                    cv.circle(fx + 28, A.y + 24, 6, on ? C.accent : '#e8e8ec'); cv.circle(fx + 40, A.y + 24, 6, on ? C.accent : '#e8e8ec');
+                    cv.line(fx + 23, A.y + 27, fx + 34, A.y + 39, 4, on ? C.accent : '#e8e8ec'); cv.line(fx + 45, A.y + 27, fx + 34, A.y + 39, 4, on ? C.accent : '#e8e8ec');
+                    cv.text(lab, fx + 58, A.y + 36, 19, on ? C.accent : C.text, B);
+                    btn(cv, 'd_fav', fx, A.y, fw, 56, () => toggleVFav(d.kind, Object.assign({}, it, { poster: it.poster || (d.info && d.info.poster), name: (d.info && d.info.name) || it.name, year: it.year || (d.info && d.info.year), rating: it.rating || (d.info && d.info.rating), ext: it.ext || (d.info && d.info.ext), hevc: it.hevc || (d.info && d.info.hevc) })), 28);
+                }
                 const py = A.y + 72;
                 posterAt(cv, d.kind, { id: it.id, poster: it.poster || info.poster, name: it.name }, x0, py, POSTER.detail);
                 const tx = x0 + pw + 36, tw = A.right - tx;
@@ -682,7 +702,7 @@ mgu.run({
             function rail(cv, A) {
                 const x = A.x, w = 108;
                 cv.roundRect(x, A.y, w, A.h, 28, C.rail);
-                const items = [['home', 'Home'], ['live', 'Live TV'], ['search', 'Search'], ['series', 'Series'], ['movies', 'Movies']];
+                const items = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['search', 'Search'], ['series', 'Series'], ['movies', 'Movies']];
                 const step = Math.min(96, (A.h - 40) / items.length);
                 items.forEach((it, i) => {
                     const cy = A.y + 24 + i * step + step / 2;
@@ -705,6 +725,9 @@ mgu.run({
                 if (kind === 'home') {
                     cv.line(cx - 15, cy + 1, cx, cy - 13, 3.5, col); cv.line(cx, cy - 13, cx + 15, cy + 1, 3.5, col);
                     cv.strokeRoundRect(cx - 11, cy - 2, 22, 17, 3, 3.5, col); cv.fillRect(cx - 3, cy + 6, 6, 9, col);
+                } else if (kind === 'favs') {
+                    cv.circle(cx - 6, cy - 5, 8, col); cv.circle(cx + 6, cy - 5, 8, col);
+                    cv.line(cx - 13, cy - 1, cx, cy + 14, 5, col); cv.line(cx + 13, cy - 1, cx, cy + 14, 5, col);
                 } else if (kind === 'live') {
                     cv.circle(cx, cy - 2, 3.5, col);
                     cv.arc(cx, cy - 2, 9, 12.5, 210, 330, col); cv.arc(cx, cy - 2, 16, 19.5, 210, 330, col);
@@ -781,7 +804,7 @@ mgu.run({
                 topBar(cv, A, x0);
                 const right = A.right, y1 = A.y + 96;
                 if (favs.length) {
-                    section(cv, x0, y1, 'Favourites', right, null);
+                    section(cv, x0, y1, 'Favourites', right, () => { favTab = 'live'; go('favs'); });
                     const cw = PLATE.card[0] + 18, fitN = Math.floor((right - x0 + 18) / cw);
                     const maxS = Math.max(0, (favs.length - fitN) * cw);
                     cv.clip(x0, y1 + 8, right - x0, PLATE.card[1] + 74);
@@ -805,6 +828,48 @@ mgu.run({
                 section(cv, x0, gy, 'TV Guide', right, () => go('live'));
                 const rows = Math.max(1, Math.floor((A.bottom - gy - 12) / (PLATE.guide[1] + 10)));
                 src.slice(0, rows).forEach((c, i) => guideRow(cv, c, x0, gy + 14 + i * (PLATE.guide[1] + 10), right - x0, src));
+            }
+            /** 0.3.0: the favourites, a grid that scrolls up and down, three tabs on top: Live TV, Movies, Series */
+            function drawFavs(cv, A, x0) {
+                cv.text('Favourites', x0 + 8, A.y + 38, 32, C.text, B);
+                const tabs = [['live', 'Live TV', favs.length], ['movies', 'Movies', vfavs.filter((f) => f.kind === 'movies').length], ['series', 'Series', vfavs.filter((f) => f.kind === 'series').length]];
+                let tx = x0 + cv.textWidth('Favourites', 32, B) + 40;
+                tabs.forEach((t) => {
+                    const lab = t[1] + (t[2] ? '  ' + t[2] : ''), w = cv.textWidth(lab, 20, B) + 52, on = favTab === t[0];
+                    cv.roundRect(tx, A.y + 4, w, 46, 23, on ? C.accent : A_('#ffffff', 0.14));
+                    cv.text(lab, tx + w / 2, A.y + 34, 20, C.text, Object.assign({ align: 'center' }, B));
+                    btn(cv, 'ftab_' + t[0], tx, A.y + 4, w, 46, () => { if (favTab !== t[0]) { favTab = t[0]; scroll.fgrid = 0; } }, 23);
+                    tx += w + 12;
+                });
+                const top = A.y + 70, gw = A.right - x0, live = favTab === 'live';
+                const items = live ? favs : vfavs.filter((f) => f.kind === favTab);
+                if (!items.length) {
+                    glass(cv, x0, top, gw, 120, 18);
+                    cv.text('No favourite ' + (live ? 'channels' : favTab === 'movies' ? 'movies' : 'series') + ' yet', x0 + 28, top + 52, 24, C.text, B);
+                    cv.text(live ? 'Play a channel, tap the picture, then Favourite.' : 'Open one and tap Add to favourites.', x0 + 28, top + 88, 18, C.grey, M);
+                    return;
+                }
+                const pw = live ? PLATE.card[0] : POSTER.grid[0], ph = live ? PLATE.card[1] : POSTER.grid[1];
+                const cw = pw + 18, chH = live ? ph + 70 + 18 : ph + 58, cols = Math.max(1, Math.floor((gw + 18) / cw));
+                const maxS = Math.max(0, Math.ceil(items.length / cols) * chH - (A.bottom - top));
+                scroll.fgrid = Math.min(scroll.fgrid, maxS);
+                regions.push({ key: 'fgrid', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
+                cv.clip(x0, top, gw, A.bottom - top);
+                const r0 = Math.floor(scroll.fgrid / chH), rowsV = Math.ceil((A.bottom - top) / chH) + 1;
+                for (let r = r0; r < r0 + rowsV; r++) {
+                    for (let k = 0; k < cols; k++) {
+                        const it = items[r * cols + k];
+                        if (!it) continue;
+                        const x = x0 + k * cw, y = top + r * chH - scroll.fgrid;
+                        if (live) { card(cv, it, x, y, favs); continue; }
+                        posterAt(cv, favTab, it, x, y, POSTER.grid);
+                        cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
+                        const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null].filter(Boolean).join('  ·  ');
+                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
+                        btn(cv, 'ffav_' + favTab + it.id, x, y, pw, ph + 48, () => openDetail(favTab, it), 10);
+                    }
+                }
+                cv.noclip();
             }
             function arrowBtn(cv, key, x, y, dir, fn) {
                 cv.circle(x + 22, y + 22, 22, A_('#000000', 0.7));
@@ -1205,6 +1270,7 @@ mgu.run({
                     const x0 = A.x + 128;
                     if (page === 'signin' || (!signedIn() && page !== 'soon')) drawSignin(cv, A, x0);
                     else if (page === 'home') drawHome(cv, A, x0);
+                    else if (page === 'favs') drawFavs(cv, A, x0);
                     else if (page === 'live') drawLive(cv, A, x0);
                     else if (page === 'search') drawSearch(cv, A, x0);
                     else if (page === 'movies' || page === 'series') drawVod(cv, A, x0, page);
