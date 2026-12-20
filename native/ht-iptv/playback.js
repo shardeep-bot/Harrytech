@@ -287,6 +287,11 @@ function createPlayback(o) {
             c.player.state = ev.state; c.player.fields = ev.fields || 0; c.player.buffered = ev.buffered;
             // 0.1.2: what the player says of the picture (shown, damaged pictures it could not decode, late ones), for the app's Info panel; a jump of damaged pictures is logged
             c.player.shown = ev.shown || 0; c.player.decerr = ev.decerr || 0; c.player.late = ev.late || 0;
+            c.player.corrupt = ev.corrupt || 0; c.player.cflags = ev.cflags || 0; c.player.clast = ev.clast || 0;   // 0.1.3: pictures MSDK flagged corrupted (a player older than 0.2.0 sends none)
+            if (c.player.corrupt - (c.corLogged || 0) >= 25 && now() - (c.corLogAt || 0) > 10000) {
+                c.corLogged = c.player.corrupt; c.corLogAt = now();
+                log('stream ' + id + ': ' + c.player.corrupt + ' corrupted pictures (flags seen 0x' + c.player.cflags.toString(16) + ', last 0x' + c.player.clast.toString(16) + '), ' + c.player.shown + ' shown, ' + c.player.late + ' late');
+            }
             if (c.player.decerr - (c.decLogged || 0) >= 25 && now() - (c.decLogAt || 0) > 10000) {
                 c.decLogged = c.player.decerr; c.decLogAt = now();
                 log('stream ' + id + ': ' + c.player.decerr + ' pictures could not be decoded, ' + c.player.shown + ' shown, ' + c.player.late + ' late (' + (c.player.video ? JSON.stringify(c.player.video).slice(0, 160) : '?') + ')');
@@ -314,7 +319,7 @@ function createPlayback(o) {
             kbytes: c && c.bytes ? Math.round(c.bytes / 1024) : 0,
             video: c && c.player.video ? c.player.video : null, interlaced: !!(c && c.player.interlaced), fields: c ? c.player.fields : 0,
             audioError: c ? c.player.audioError || null : null, buffered: c ? c.player.buffered : null,
-            audioCodec: c ? c.player.audioCodec || null : null, shown: c ? c.player.shown || 0 : 0, decerr: c ? c.player.decerr || 0 : 0, late: c ? c.player.late || 0 : 0,
+            audioCodec: c ? c.player.audioCodec || null : null, shown: c ? c.player.shown || 0 : 0, decerr: c ? c.player.decerr || 0 : 0, corrupt: c ? c.player.corrupt || 0 : 0, cflags: c ? c.player.cflags || 0 : 0, clast: c ? c.player.clast || 0 : 0, late: c ? c.player.late || 0 : 0,
             subs: c && c.player.subs ? Object.assign({ on: prefs.subs }, c.player.subs) : null,
             gain: prefs.gain, even: prefs.even,
         });

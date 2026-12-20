@@ -117,7 +117,9 @@ mgu.run({
             const settingsGet = (k) => settings.get(k);
             // the languages the owner keeps (setting 'langs'): a category in another is not shown anywhere
             const langSet = () => settingsGet('langs') || 'efa';
-            const langOK = (name) => LANGS.kept(name, langSet());
+            // 0.6.4: Hindi / Bollywood / India categories are never filtered out by the language setting (they also sort first in Movies and Series)
+            const isHi = (n) => /hindi|bollywood|india|^[^a-z0-9]*in[^a-z0-9]/i.test(String(n || ''));
+            const langOK = (name) => isHi(name) || LANGS.kept(name, langSet());
 
             /* favourites: the app's data folder */
             const FAV_FILE = path.join(ctx.dataDir, 'favourites.json');
@@ -492,7 +494,8 @@ mgu.run({
                 v.busy = true;
                 svc.ask({ cmd: VC[kind][0] }, 70000).then((r) => {
                     if (r.error && !(r.categories || []).length) { v.err = r.error; v.errAt = Date.now(); return; }
-                    v.cats = r.categories || []; v.err = null;
+                    // 0.6.4: the Hindi categories first (Movies and Series, and so the Home rows), the provider's order kept inside each group
+                    v.cats = (r.categories || []).map((c, i) => ({ c, i, h: isHi(c.name) ? 0 : 1 })).sort((a, b) => a.h - b.h || a.i - b.i).map((x) => x.c); v.err = null;
                     const first = v.cats.filter((c) => langOK(c.name))[0];
                     if (v.sel === null && first) v.sel = first.id;
                 }, (e) => { v.err = e.message; v.errAt = Date.now(); }).then(() => { v.busy = false; });
@@ -1323,7 +1326,12 @@ mgu.run({
                 kv('Received', pb.kbytes ? (pb.kbytes >= 1024 ? (pb.kbytes / 1024).toFixed(1) + ' MB' : pb.kbytes + ' KB') : '-');
                 if (!film) kv('Reconnects', pb.reconnects || 0);
                 kv('Pictures shown', pb.shown != null ? pb.shown : '-');
-                kv('Damaged pictures', pb.decerr != null ? pb.decerr : '-');
+                kv('Failed decodes', pb.decerr != null ? pb.decerr : '-');
+                {   // 0.6.4: the pictures the decoder flagged as built from missing or broken data (the smear); from player 0.2.0
+                    const cf = pb.cflags || 0, names = [];
+                    if (cf & 1) names.push('minor'); if (cf & 2) names.push('major'); if (cf & 16) names.push('ref frame'); if (cf & 32) names.push('ref list'); if (cf & 12) names.push('field');
+                    kv('Corrupted pictures', pb.corrupt != null ? pb.corrupt + (pb.corrupt && names.length ? ' (' + names.join(', ') + ')' : '') : '-');
+                }
                 kv('Late', pb.late != null ? pb.late : '-');
                 const extra = Object.keys(v).filter((k) => ['codec', 'w', 'h', 'fps', 'profile', 'interlaced'].indexOf(k) < 0 && typeof v[k] !== 'object').slice(0, 3);
                 extra.forEach((k) => kv(k, v[k]));
@@ -1332,7 +1340,7 @@ mgu.run({
                 cv.roundRect(px, py, pw2, ph2, 16, A_('#000000', 0.72));
                 rows.forEach((r, i) => {
                     const col = Math.floor(i / nr), ry = py + 28 + (i % nr) * rh, cx = px + 18 + col * 345;
-                    const hot = r[0] === 'Damaged pictures' && Number(r[1]) > 0;
+                    const hot = (r[0] === 'Failed decodes' || r[0] === 'Corrupted pictures') && parseInt(r[1], 10) > 0;
                     cv.text(r[0], cx, ry, 16, '#b0b0b8', M);
                     cv.text(fit(cv, r[1], 16, 170, B), cx + 165, ry, 16, hot ? C.amber : C.text, B);
                 });
