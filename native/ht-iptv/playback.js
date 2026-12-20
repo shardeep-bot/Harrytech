@@ -287,7 +287,7 @@ function createPlayback(o) {
             c.player.state = ev.state; c.player.fields = ev.fields || 0; c.player.buffered = ev.buffered;
             // 0.1.2: what the player says of the picture (shown, damaged pictures it could not decode, late ones), for the app's Info panel; a jump of damaged pictures is logged
             c.player.shown = ev.shown || 0; c.player.decerr = ev.decerr || 0; c.player.late = ev.late || 0;
-            c.player.paff = ev.paff || 0; c.player.lone = ev.lone || 0; c.player.mbaff = ev.mbaff || 0; c.player.fmo = ev.fmo === undefined ? 1 : ev.fmo;   // 0.1.4: picture structure
+            c.player.paff = ev.paff || 0; c.player.lone = ev.lone || 0; c.player.mbaff = ev.mbaff || 0; c.player.fmo = ev.fmo === undefined ? 1 : ev.fmo; c.player.di = ev.di || 0;   // 0.1.4: picture structure
             c.player.corrupt = ev.corrupt || 0; c.player.cflags = ev.cflags || 0; c.player.clast = ev.clast || 0;   // 0.1.3: pictures MSDK flagged corrupted (a player older than 0.2.0 sends none)
             if (c.player.corrupt - (c.corLogged || 0) >= 25 && now() - (c.corLogAt || 0) > 10000) {
                 c.corLogged = c.player.corrupt; c.corLogAt = now();
@@ -320,7 +320,7 @@ function createPlayback(o) {
             kbytes: c && c.bytes ? Math.round(c.bytes / 1024) : 0,
             video: c && c.player.video ? c.player.video : null, interlaced: !!(c && c.player.interlaced), fields: c ? c.player.fields : 0,
             audioError: c ? c.player.audioError || null : null, buffered: c ? c.player.buffered : null,
-            audioCodec: c ? c.player.audioCodec || null : null, shown: c ? c.player.shown || 0 : 0, decerr: c ? c.player.decerr || 0 : 0, paff: c ? c.player.paff || 0 : 0, lone: c ? c.player.lone || 0 : 0, mbaff: c ? c.player.mbaff || 0 : 0, fmo: c ? (c.player.fmo === undefined ? 1 : c.player.fmo) : 1, corrupt: c ? c.player.corrupt || 0 : 0, cflags: c ? c.player.cflags || 0 : 0, clast: c ? c.player.clast || 0 : 0, late: c ? c.player.late || 0 : 0,
+            audioCodec: c ? c.player.audioCodec || null : null, shown: c ? c.player.shown || 0 : 0, decerr: c ? c.player.decerr || 0 : 0, paff: c ? c.player.paff || 0 : 0, di: c ? c.player.di || 0 : 0, lone: c ? c.player.lone || 0 : 0, mbaff: c ? c.player.mbaff || 0 : 0, fmo: c ? (c.player.fmo === undefined ? 1 : c.player.fmo) : 1, corrupt: c ? c.player.corrupt || 0 : 0, cflags: c ? c.player.cflags || 0 : 0, clast: c ? c.player.clast || 0 : 0, late: c ? c.player.late || 0 : 0,
             subs: c && c.player.subs ? Object.assign({ on: prefs.subs }, c.player.subs) : null,
             gain: prefs.gain, even: prefs.even,
         });
