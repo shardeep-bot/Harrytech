@@ -588,7 +588,7 @@ mgu.run({
                 const spx = x0 + 250, spw = Math.min(460, A.right - spx);
                 cv.roundRect(spx, A.y + 4, spw, 46, 23, C.pill);
                 icon(cv, 'search', spx + 28, A.y + 27, C.grey);
-                cv.text(kind === 'movies' ? 'Search movies' : 'Search series', spx + 54, A.y + 35, 20, '#7a7a82', M);
+                cv.text('Search channels, movies, series', spx + 54, A.y + 35, 20, '#7a7a82', M);
                 btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
                 const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, gap = 16, shH = 38 + ph + 50 + 12;
                 const cl = byOrder(kind, v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id));
@@ -642,7 +642,7 @@ mgu.run({
                 const spx = x0 + colW + 18, spw = Math.min(460, A.right - spx);
                 cv.roundRect(spx, A.y + 4, spw, 46, 23, C.pill);
                 icon(cv, 'search', spx + 28, A.y + 27, C.grey);
-                cv.text(kind === 'movies' ? 'Search movies' : 'Search series', spx + 54, A.y + 35, 20, '#7a7a82', M);
+                cv.text('Search channels, movies, series', spx + 54, A.y + 35, 20, '#7a7a82', M);
                 btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
                 glass(cv, x0, top, colW, A.bottom - top, 18, C.rail);
                 const cl = byOrder(kind, v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)), visRows = Math.floor((A.bottom - top - 16) / rowH), maxC = Math.max(0, (cl.length - visRows) * rowH);
@@ -810,7 +810,7 @@ mgu.run({
             function rail(cv, A) {
                 const x = A.x, w = 108;
                 cv.roundRect(x, A.y, w, A.h, 28, C.rail);
-                const items = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['search', 'Search'], ['series', 'Series'], ['movies', 'Movies']];
+                const items = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['series', 'Series'], ['movies', 'Movies']];
                 const step = Math.min(96, (A.h - 40) / items.length);
                 items.forEach((it, i) => {
                     const cy = A.y + 24 + i * step + step / 2;
@@ -823,8 +823,10 @@ mgu.run({
                 });
             }
             let soonWhat = '';
+            let liveView = 'shelves';   // 0.7.2: Live TV as shelves (a row of channels per category), "See all" opens the category as a grid
             function go(p) {
                 panel = null;
+                if (p === 'live' && page === 'live') liveView = 'shelves';
                 if (p === 'series' || p === 'movies') { loadVodCats(p); if (page === p) vod[p].view = 'shelves'; }
                 page = p;
                 if (p === 'search') { search.kb = search.kb || new KB.Keyboard('abc'); }
@@ -848,16 +850,16 @@ mgu.run({
                     cv.strokeRoundRect(cx - 16, cy - 13, 32, 27, 4, 3.5, col); cv.line(cx - 8, cy - 13, cx - 8, cy + 14, 3, col); cv.line(cx + 8, cy - 13, cx + 8, cy + 14, 3, col);
                 }
             }
-            function topBar(cv, A, x0) {
+            function topBar(cv, A, x0, reserve) {
                 const y = A.y, h = 52;
                 // 0.4.0: no title pill (UHF's named the playlist; the car's header names the app): the search first
-                const sx = x0, sw = Math.min(560, A.right - sx - 10);
+                const sx = x0, sw = Math.min(560, A.right - sx - 10 - (reserve || 0));
                 cv.roundRect(sx, y, sw, h, h / 2, C.pill);
                 icon(cv, 'search', sx + 30, y + h / 2, C.grey);
-                cv.text('Search channels', sx + 56, y + h / 2 + 8, 22, '#7a7a82', M);
+                cv.text('Search channels, movies, series', sx + 56, y + h / 2 + 8, 22, '#7a7a82', M);
                 btn(cv, 'top_search', sx, y, sw, h, () => go('search'), h / 2);
                 if (playing() && (playingCh || playingFilm) && page !== 'player') {
-                    const bx = sx + sw + 18, bw = A.right - bx;
+                    const bx = sx + sw + 18, bw = A.right - bx - (reserve || 0);
                     if (bw > 220) {
                         cv.roundRect(bx, y, bw, h, h / 2, C.accentDim);
                         cv.circle(bx + 24, y + h / 2, 6, C.accent);
@@ -1160,7 +1162,45 @@ mgu.run({
                 }
                 cv.noclip();
             }
+            function drawLiveShelves(cv, A, x0) {
+                topBar(cv, A, x0, 170);
+                customisePill(cv, A.right - 154, A.y, 154, 52, 'live');
+                const oc = orderedCats(), top = A.y + 66, gw = A.right - x0, cw = PLATE.card[0] + 16, cardH = PLATE.card[1] + 70, shH = 38 + cardH + 22;
+                if (!oc.length) { cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 8, top + 40, 18, C.grey, M); return; }
+                const maxS = Math.max(0, oc.length * shH - (A.bottom - top));
+                scroll.lshelves = Math.min(scroll.lshelves || 0, maxS);
+                regions.push({ key: 'lshelves', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
+                const i0 = Math.floor(scroll.lshelves / shH);
+                for (let i = i0; i < Math.min(oc.length, i0 + Math.ceil((A.bottom - top) / shH) + 1); i++) {
+                    const c = oc[i], y = top + i * shH - scroll.lshelves;
+                    cv.clip(x0, top, gw, A.bottom - top);
+                    cv.text(fit(cv, catName(c.name), 28, gw - 260, B), x0 + 8, y + 28, 28, C.text, B);
+                    cv.text('See all  >', A.right - 4, y + 28, 19, C.accent, Object.assign({ align: 'right' }, B));
+                    btn(cv, 'lsh_all_' + c.id, A.right - 130, y, 130, 36, () => { catSel = c.id; liveView = 'grid'; scroll.chans = 0; catsPlaced = false; }, 12);
+                    cv.noclip();
+                    if (y + 36 >= A.bottom || y + shH <= top) continue;
+                    loadList(c.id);
+                    const L = lists[c.id], items = chOK(shownList(L ? L.channels : []));
+                    const key = 'lsh_' + c.id, maxX = Math.max(0, items.length * cw - 16 - gw);
+                    scroll[key] = Math.min(scroll[key] || 0, maxX);
+                    const ry = y + 42, cy0 = Math.max(ry, top), cy1 = Math.min(ry + cardH, A.bottom);
+                    if (!L || (L.loading && !items.length)) { cv.text('Loading...', x0 + 8, ry + 40, 18, C.grey, M); continue; }
+                    if (L.error && !items.length) { cv.text(fit(cv, 'Could not load: ' + L.error, 17, gw, M), x0 + 8, ry + 40, 17, C.red, M); continue; }
+                    if (!items.length) { cv.text('No channel the head unit can play here.', x0 + 8, ry + 40, 17, C.grey, M); continue; }
+                    regions.push({ key, axis: 'x', x: x0, y: cy0, w: gw, h: Math.max(0, cy1 - cy0), max: maxX });
+                    if (cy1 <= cy0) continue;
+                    cv.clip(x0, cy0, gw, cy1 - cy0);
+                    const f0 = Math.floor(scroll[key] / cw);
+                    for (let k = f0; k < Math.min(items.length, f0 + Math.ceil(gw / cw) + 2); k++) card(cv, items[k], x0 + k * cw - scroll[key], ry, items);
+                    cv.noclip();
+                    if (maxX > 0) {
+                        if (scroll[key] > 0) arrowBtn(cv, 'lshl_' + c.id, x0 - 2, ry + cardH / 2 - 22, -1, () => { scroll[key] = Math.max(0, scroll[key] - cw * 3); });
+                        if (scroll[key] < maxX) arrowBtn(cv, 'lshr_' + c.id, A.right - 46, ry + cardH / 2 - 22, 1, () => { scroll[key] = Math.min(maxX, scroll[key] + cw * 3); });
+                    }
+                }
+            }
             function drawLive(cv, A, x0) {
+                if (liveView === 'shelves') { drawLiveShelves(cv, A, x0); return; }
                 topBar(cv, A, x0);
                 const oc = orderedCats();
                 if (oc.length && !oc.some((c) => c.id === catSel)) { catSel = oc[0].id; scroll.chans = 0; }
@@ -1168,24 +1208,30 @@ mgu.run({
                 const cy = A.y + 64, chipH = 44, y0 = cy + chipH + 14;
                 if (!cats.length) cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 8, cy + 30, 18, C.grey, M);
                 customisePill(cv, A.right - 154, cy, 154, chipH, 'live');
+                // back to the shelves
+                cv.roundRect(x0, cy, 124, chipH, chipH / 2, A_('#ffffff', 0.12));
+                cv.line(x0 + 28, cy + 14, x0 + 20, cy + chipH / 2, 3, C.text); cv.line(x0 + 20, cy + chipH / 2, x0 + 28, cy + chipH - 14, 3, C.text);
+                cv.text('Live TV', x0 + 76, cy + 30, 19, C.text, Object.assign({ align: 'center' }, B));
+                btn(cv, 'live_back', x0, cy, 124, chipH, () => { liveView = 'shelves'; }, chipH / 2);
+                const px0 = x0 + 136;
                 const chips = oc.map((c) => { const label = fit(cv, catName(c.name), 19, 260, B); return { c, label, w: cv.textWidth(label, 19, B) + 44 }; });
-                const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - x0 - 170, maxC = Math.max(0, totalW - viewW);
+                const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - px0 - 170, maxC = Math.max(0, totalW - viewW);
                 if (!catsPlaced && chips.length) {
                     catsPlaced = true;
                     let px = 0; for (const k of chips) { if (k.c.id === catSel) break; px += k.w + 10; }
                     scroll.cats = Math.max(0, Math.min(maxC, px - 60));
                 }
                 scroll.cats = Math.min(scroll.cats, maxC);
-                regions.push({ key: 'cats', axis: 'x', x: x0, y: cy, w: viewW, h: chipH, max: maxC });
-                cv.clip(x0, cy - 2, viewW, chipH + 4);
-                let chx = x0 - scroll.cats;
+                regions.push({ key: 'cats', axis: 'x', x: px0, y: cy, w: viewW, h: chipH, max: maxC });
+                cv.clip(px0, cy - 2, viewW, chipH + 4);
+                let chx = px0 - scroll.cats;
                 chips.forEach((k) => {
                     const on = k.c.id === catSel;
-                    if (chx + k.w > x0 - 40 && chx < A.right + 40) {
+                    if (chx + k.w > px0 - 40 && chx < A.right + 40) {
                         cv.roundRect(chx, cy, k.w, chipH, chipH / 2, on ? C.accent : A_('#ffffff', 0.12));
                         cv.text(k.label, chx + k.w / 2, cy + 30, 19, C.text, Object.assign({ align: 'center' }, on ? B : M));
                         // the touch target stops where the row does (a pill running under the Customise button must not take its taps)
-                        const t0 = Math.max(chx, x0), t1 = Math.min(chx + k.w, x0 + viewW);
+                        const t0 = Math.max(chx, px0), t1 = Math.min(chx + k.w, px0 + viewW);
                         if (t1 - t0 > 12) btn(cv, 'cat_' + k.c.id, t0, cy, t1 - t0, chipH, () => { catSel = k.c.id; scroll.chans = 0; }, chipH / 2);
                     }
                     chx += k.w + 10;
@@ -1349,6 +1395,7 @@ mgu.run({
                 const kv = (a, b) => rows.push([a, String(b)]);
                 kv('Video', (v.codec ? String(v.codec).toUpperCase() : '?') + ' ' + (v.w || '?') + 'x' + (v.h || '?') + (v.fps ? ' ' + Math.round(v.fps * 10) / 10 + ' fps' : '') + (v.profile ? ' ' + v.profile : ''));
                 kv('Interlaced', pb.interlaced || v.interlaced ? 'yes' + (pb.fields ? ' (' + pb.fields + ' fields)' : '') : 'no');
+                if (pb.fmo === 0) kv('Structure', pb.mbaff ? 'MBAFF frames' : 'field pairs (PAFF): ' + (pb.paff || 0) + ' joined, ' + (pb.lone || 0) + ' single');
                 if (pb.audioCodec) kv('Audio', String(pb.audioCodec).toUpperCase());
                 if (!film) kv('Profile', (pb.profile || '?') + (pb.lowered ? ' (lowered)' : ''));
                 kv('Buffer', pb.buffered != null ? Number(pb.buffered).toFixed(1) + ' s' : '-');
