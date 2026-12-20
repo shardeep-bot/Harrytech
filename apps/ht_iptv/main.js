@@ -104,7 +104,7 @@ mgu.run({
             const now = {};                                         // stream id -> { now, next } (from the service)
             const wantNow = new Set();
             let page = 'home', toast = null, overlayUntil = 0, panel = null, guideFor = null;
-            let playingCh = null, zapList = [], playFrom = 'home';
+            let playingCh = null, zapList = [], playFrom = 'home', nerd = false;
             const scroll = { edc: 0, ed: 0, home: 0, shelves: 0, fgrid: 0, cats: 0, chans: 0, favs: 0, results: 0, guide: 0, vcats: 0, vgrid: 0, eps: 0 };
             // films and series (declared here: the first status poll already reads them)
             let detail = null, playingFilm = null;
@@ -537,6 +537,15 @@ mgu.run({
                 cv.roundRect(x, y, size[0], size[1], 10, '#2c2c30');
                 cv.text(fit(cv, short(it.name || ''), 15, size[0] - 16, B), x + size[0] / 2, y + size[1] / 2 + 6, 15, C.grey, Object.assign({ align: 'center' }, B));
             }
+            /** 0.6.2: a heart on a poster's top right corner: a tap adds / removes the film or series as a favourite (registered before the poster's own tap) */
+            function posterHeart(cv, kind, it, x, y, pw) {
+                const on = isVFav(kind, it.id), hx = x + pw - 42, hy = y + 6, cx = hx + 18, cy = hy + 17, hc = on ? C.accent : '#ffffff';
+                cv.circle(cx, cy + 1, 18, A_('#000000', 0.55));
+                cv.circle(cx - 4.5, cy - 2, 5.5, hc); cv.circle(cx + 4.5, cy - 2, 5.5, hc);
+                cv.line(cx - 9, cy, cx, cy + 9, 5.5, hc); cv.line(cx + 9, cy, cx, cy + 9, 5.5, hc);
+                if (!on) { cv.circle(cx - 4.5, cy - 2, 2.6, '#202024'); cv.circle(cx + 4.5, cy - 2, 2.6, '#202024'); }
+                btn(cv, 'pheart_' + kind + it.id, hx - 6, hy - 6, 48, 48, () => toggleVFav(kind, it), 20);
+            }
             /** text cut into lines that fit w, at most n (the last one ends with ...) */
             function wrapText(cv, text, size, w, o, n) {
                 const words = String(text || '').replace(/\s+/g, ' ').trim().split(' '), out = [];
@@ -588,7 +597,7 @@ mgu.run({
                     const f0 = Math.floor(scroll[key] / cw);
                     for (let k = f0; k < Math.min(items.length, f0 + Math.ceil(gw / cw) + 2); k++) {
                         const it = items[k], x = x0 + k * cw - scroll[key];
-                        posterAt(cv, kind, it, x, ry, POSTER.shelf);
+                        posterAt(cv, kind, it, x, ry, POSTER.shelf); posterHeart(cv, kind, it, x, ry, pw);
                         const rk = kind === 'movies' && resume['movie:' + it.id];
                         if (rk && rk.dur) { cv.fillRect(x + 8, ry + ph - 12, pw - 16, 4, A_('#000000', 0.6)); cv.fillRect(x + 8, ry + ph - 12, Math.max(4, Math.round((pw - 16) * Math.min(1, rk.pos / rk.dur))), 4, C.accent); }
                         cv.text(fit(cv, it.name, 16, pw, B), x, ry + ph + 24, 16, C.text, B);
@@ -646,7 +655,7 @@ mgu.run({
                         const it = items[r * cols + k];
                         if (!it) continue;
                         const x = gx + k * cw, y = top + r * chH - scroll.vgrid;
-                        posterAt(cv, kind, it, x, y, POSTER.grid);
+                        posterAt(cv, kind, it, x, y, POSTER.grid); posterHeart(cv, kind, it, x, y, pw);
                         const rk = kind === 'movies' && resume['movie:' + it.id];
                         if (rk && rk.dur) { cv.fillRect(x, y + ph - 6, pw, 6, A_('#000000', 0.6)); cv.fillRect(x, y + ph - 6, Math.max(4, Math.round(pw * Math.min(1, rk.pos / rk.dur))), 6, C.accent); }
                         cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
@@ -766,11 +775,11 @@ mgu.run({
                 cv.text(hms(scrub ? scrub.pos : pos), tx, barY + 32, 17, '#c8c8cc', M);
                 const held = pb.state === 'paused' || pb.state === 'ended' || pb.state === 'error';
                 const acts = [['-30', () => skip(-30)], ['-10', () => skip(-10)], [held ? 'Play' : 'Pause', () => filmCmd(held ? 'film-resume' : 'film-pause')],
-                    ['+10', () => skip(10)], ['+30', () => skip(30)], ['Stop', () => stopPlay()]];
+                    ['+10', () => skip(10)], ['+30', () => skip(30)], ['Info', () => { nerd = !nerd; }, nerd], ['Stop', () => stopPlay()]];
                 const w = 116, gap = 14;
                 let ax = tx;
                 acts.forEach((a) => {
-                    const main = a[0] === 'Play' || a[0] === 'Pause';
+                    const main = a[0] === 'Play' || a[0] === 'Pause' || a[2] === true;
                     cv.roundRect(ax, by + 112, w, 50, 25, main ? C.accent : A_('#ffffff', 0.2));
                     cv.text(a[0], ax + w / 2, by + 144, 19, C.text, Object.assign({ align: 'center' }, B));
                     btn(cv, 'fact_' + a[0], ax, by + 112, w, 50, () => { a[1](); overlayUntil = Date.now() + 6000; }, 25);
@@ -893,7 +902,7 @@ mgu.run({
                 const fm = vfavs.filter((f) => f.kind === 'movies'), fsr = vfavs.filter((f) => f.kind === 'series');
                 const [pw, ph] = POSTER.shelf, [cw0, ch0] = PLATE.card;
                 const posterItem = (it, kind, x, y, sub, onTap, key) => {
-                    posterAt(cv, kind, it, x, y, POSTER.shelf);
+                    posterAt(cv, kind, it, x, y, POSTER.shelf); posterHeart(cv, kind, it, x, y, pw);
                     cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
                     if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
                     btn(cv, key, x, y, pw, ph + 48, onTap, 12);
@@ -1001,7 +1010,7 @@ mgu.run({
                         if (!it) continue;
                         const x = x0 + k * cw, y = top + r * chH - scroll.fgrid;
                         if (live) { card(cv, it, x, y, favs); continue; }
-                        posterAt(cv, favTab, it, x, y, POSTER.shelf);
+                        posterAt(cv, favTab, it, x, y, POSTER.shelf); posterHeart(cv, favTab, it, x, y, pw);
                         cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
                         const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null].filter(Boolean).join('  ·  ');
                         if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
@@ -1256,7 +1265,7 @@ mgu.run({
                 const f0 = Math.floor(scroll.results / rowH);
                 list.slice(f0, f0 + vis + 2).forEach((it, i) => {
                     const yy = ry + (f0 + i) * rowH - scroll.results;
-                    posterAt(cv, kind, it, rx, yy, POSTER.result);
+                    posterAt(cv, kind, it, rx, yy, POSTER.result); posterHeart(cv, kind, it, rx, yy, pw);
                     glass(cv, rx + pw + 10, yy, rw - pw - 10, ph, 14);
                     cv.text(fit(cv, it.name, 20, rw - pw - 50, B), rx + pw + 30, yy + 40, 20, C.text, B);
                     const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null, it.hevc ? '4K / HEVC' : null].filter(Boolean).join('  ·  ');
@@ -1302,6 +1311,32 @@ mgu.run({
                 }
                 return { kind, it: { id: fid, name: f.name, poster: f.poster || '', ext: f.ext || '' } };
             }
+            /** the stream's facts, to see why a picture is bad: what it is, what the decoder says of it */
+            function drawInfoPanel(cv, A, by, pb, film) {
+                const v = pb.video || {}, rows = [];
+                const kv = (a, b) => rows.push([a, String(b)]);
+                kv('Video', (v.codec ? String(v.codec).toUpperCase() : '?') + ' ' + (v.w || '?') + 'x' + (v.h || '?') + (v.fps ? ' ' + Math.round(v.fps * 10) / 10 + ' fps' : '') + (v.profile ? ' ' + v.profile : ''));
+                kv('Interlaced', pb.interlaced || v.interlaced ? 'yes' + (pb.fields ? ' (' + pb.fields + ' fields)' : '') : 'no');
+                if (pb.audioCodec) kv('Audio', String(pb.audioCodec).toUpperCase());
+                if (!film) kv('Profile', (pb.profile || '?') + (pb.lowered ? ' (lowered)' : ''));
+                kv('Buffer', pb.buffered != null ? Number(pb.buffered).toFixed(1) + ' s' : '-');
+                kv('Received', pb.kbytes ? (pb.kbytes >= 1024 ? (pb.kbytes / 1024).toFixed(1) + ' MB' : pb.kbytes + ' KB') : '-');
+                if (!film) kv('Reconnects', pb.reconnects || 0);
+                kv('Pictures shown', pb.shown != null ? pb.shown : '-');
+                kv('Damaged pictures', pb.decerr != null ? pb.decerr : '-');
+                kv('Late', pb.late != null ? pb.late : '-');
+                const extra = Object.keys(v).filter((k) => ['codec', 'w', 'h', 'fps', 'profile', 'interlaced'].indexOf(k) < 0 && typeof v[k] !== 'object').slice(0, 3);
+                extra.forEach((k) => kv(k, v[k]));
+                // 0.6.3: a "stats for nerds" overlay on the picture's top left, on while Info is lit, also when the controls are hidden
+                const nr = Math.ceil(rows.length / 2), rh = 25, pw2 = 700, ph2 = 22 + nr * rh, px = A.x + 70, py = A.y + 4;
+                cv.roundRect(px, py, pw2, ph2, 16, A_('#000000', 0.72));
+                rows.forEach((r, i) => {
+                    const col = Math.floor(i / nr), ry = py + 28 + (i % nr) * rh, cx = px + 18 + col * 345;
+                    const hot = r[0] === 'Damaged pictures' && Number(r[1]) > 0;
+                    cv.text(r[0], cx, ry, 16, '#b0b0b8', M);
+                    cv.text(fit(cv, r[1], 16, 170, B), cx + 165, ry, 16, hot ? C.amber : C.text, B);
+                });
+            }
             function drawPlayer(cv, A, fullH) {
                 cv.fillRect(0, 0, W, fullH, '#000000');
                 const pb = (st && st.playback) || {};
@@ -1330,6 +1365,7 @@ mgu.run({
                         st.log.slice(-4).forEach((l, i) => cv.text(fit(cv, String(l), 15, W - 240, M), W / 2, mid + 70 + i * 22, 15, '#8a8a92', Object.assign({ align: 'center' }, M)));
                     }
                 }
+                if (nerd && subject) drawInfoPanel(cv, A, 0, pb, film);
                 // the controls (the arrow among them) only after a tap: the picture, or the message, stays clean otherwise
                 const show = Date.now() < overlayUntil || panel;
                 // why there is no sound, or no picture, said over the picture
@@ -1382,14 +1418,14 @@ mgu.run({
                 cv.text(short(ch.name).toUpperCase(), tx, by + 26, 17, '#d2d2d6', B);
                 cv.text(fit(cv, n && n.now ? n.now.title : short(ch.name), 36, 820, B), tx, by + 68, 36, C.text, B);
                 if (n && n.now) cv.text(hhmm(n.now.start) + ' - ' + hhmm(n.now.stop), tx, by + 98, 18, '#c8c8cc', M);
-                const pw = A.right - 4 * 150 - A.x - 30;
+                const pw = A.right - 5 * 150 - A.x - 30;
                 cv.roundRect(A.x, by + 130, pw, 6, 3, A_('#ffffff', 0.3));
                 if (n && n.now) {
                     const f = Math.max(0, Math.min(1, (Date.now() / 1000 - n.now.start) / Math.max(1, n.now.stop - n.now.start)));
                     cv.roundRect(A.x, by + 130, Math.max(6, Math.round(pw * f)), 6, 3, C.accent);
                 }
                 if (n && n.next) cv.text(fit(cv, 'Next   ' + hhmm(n.next.start) + '   ' + n.next.title, 19, pw, M), A.x, by + 172, 19, '#dcdce0', M);
-                const acts = [['Stop', () => stopPlay(), false], ['Guide', () => { panel = panel === 'guide' ? null : 'guide'; loadGuide(ch.id); }, panel === 'guide'],
+                const acts = [['Stop', () => stopPlay(), false], ['Info', () => { nerd = !nerd; }, nerd], ['Guide', () => { panel = panel === 'guide' ? null : 'guide'; loadGuide(ch.id); }, panel === 'guide'],
                     ['Channels', () => { panel = panel === 'channels' ? null : 'channels'; }, panel === 'channels'], ['Favourite', () => toggleFav(ch), isFav(ch.id)]];
                 let ax = A.right;
                 acts.forEach((a) => {

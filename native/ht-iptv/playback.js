@@ -285,6 +285,12 @@ function createPlayback(o) {
         else if (ev.ev === 'tick') {
             const s = ev.state === 'starting' ? 'loading' : ev.state;
             c.player.state = ev.state; c.player.fields = ev.fields || 0; c.player.buffered = ev.buffered;
+            // 0.1.2: what the player says of the picture (shown, damaged pictures it could not decode, late ones), for the app's Info panel; a jump of damaged pictures is logged
+            c.player.shown = ev.shown || 0; c.player.decerr = ev.decerr || 0; c.player.late = ev.late || 0;
+            if (c.player.decerr - (c.decLogged || 0) >= 25 && now() - (c.decLogAt || 0) > 10000) {
+                c.decLogged = c.player.decerr; c.decLogAt = now();
+                log('stream ' + id + ': ' + c.player.decerr + ' pictures could not be decoded, ' + c.player.shown + ' shown, ' + c.player.late + ' late (' + (c.player.video ? JSON.stringify(c.player.video).slice(0, 160) : '?') + ')');
+            }
             if (ev.fields > 0) c.player.interlaced = true;
             if (s === 'playing' || s === 'buffering') {
                 if (st.state !== s) set(s);
@@ -308,6 +314,7 @@ function createPlayback(o) {
             kbytes: c && c.bytes ? Math.round(c.bytes / 1024) : 0,
             video: c && c.player.video ? c.player.video : null, interlaced: !!(c && c.player.interlaced), fields: c ? c.player.fields : 0,
             audioError: c ? c.player.audioError || null : null, buffered: c ? c.player.buffered : null,
+            audioCodec: c ? c.player.audioCodec || null : null, shown: c ? c.player.shown || 0 : 0, decerr: c ? c.player.decerr || 0 : 0, late: c ? c.player.late || 0 : 0,
             subs: c && c.player.subs ? Object.assign({ on: prefs.subs }, c.player.subs) : null,
             gain: prefs.gain, even: prefs.even,
         });
