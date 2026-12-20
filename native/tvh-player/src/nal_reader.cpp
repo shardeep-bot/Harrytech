@@ -4,6 +4,9 @@
 
 namespace woc {
 
+std::atomic<unsigned long long> g_paff_pairs(0), g_lone_fields(0), g_frames(0);
+std::atomic<int> g_mbaff(0), g_frame_mbs_only(1);
+
 namespace {
 
 /* Exp-Golomb reader over a NAL unit's payload that skips emulation
@@ -30,6 +33,28 @@ struct Bits {
             left = 8;
         }
         return (byte >> --left) & 1;
+    }
+
+    bool u(int n, uint32_t *v)
+    {
+        uint32_t x = 0;
+        for (int i = 0; i < n; i++) {
+            int b = bit();
+            if (b < 0)
+                return false;
+            x = x << 1 | (uint32_t)b;
+        }
+        *v = x;
+        return true;
+    }
+
+    bool se(int32_t *v)
+    {
+        uint32_t k;
+        if (!ue(&k))
+            return false;
+        *v = (k & 1) ? (int32_t)((k + 1) / 2) : -(int32_t)(k / 2);
+        return true;
     }
 
     bool ue(uint32_t *v)
@@ -101,8 +126,11 @@ void NalReader::push(const uint8_t *data, size_t len, bool end_of_au, const Sink
 
     /* The previous access unit is complete as soon as the NAL unit in
      * progress is known to start the next one. */
-    if (in_nal_ && au_vcl_ && buf_.size() - nal_start >= 2 && first_of_au(buf_.data() + nal_start, 2))
-        emit(sink);
+    if (in_nal_ && au_vcl_ && buf_.size() - nal_start >= 2 && first_of_au(buf_.data() + nal_start, 2)) {
+        const unsigned t0 = buf_[nal_start] & 0x1f;
+        if (frame_mbs_only_ || !(t0 == 1 || t0 == 2 || t0 == 5))
+            emit(sink);   /* an interlaced stream's slice is decided when it is whole (a second field joins the access unit) */
+    }
 
     /* Keep the NAL unit in progress; before the first start code only the
      * last two bytes, which may begin one. */
@@ -136,10 +164,27 @@ void NalReader::end_nal(const uint8_t *nal, size_t len, const Sink &sink)
     if (len == 0)
         return;
 
-    if (first_of_au(nal, len) && au_vcl_)
-        emit(sink);
-
     unsigned type = nal[0] & 0x1f;
+    if (type == 7)
+        parse_sps(nal, len);
+    bool second_field = false;
+    int sl_field = 0;
+    uint32_t sl_first = 1, sl_fn = 0;
+    const bool is_slice = type == 1 || type == 2 || type == 5;
+    if (is_slice && !frame_mbs_only_ && slice_info(nal, len, &sl_first, &sl_field, &sl_fn) && sl_first == 0 && sl_field != 0 && au_vcl_ &&
+        (au_field_ == 1 || au_field_ == 2) && sl_field != au_field_ && sl_fn == au_frame_num_)
+        second_field = true;   /* the other field of the access unit's frame: it stays in it */
+    if (first_of_au(nal, len) && au_vcl_ && !second_field)
+        emit(sink);
+    if (is_slice && !frame_mbs_only_ && sl_first == 0) {
+        if (second_field) {
+            au_field_ = 3;
+            g_paff_pairs++;
+        } else if (!au_vcl_) {
+            au_field_ = sl_field;
+            au_frame_num_ = sl_fn;
+        }
+    }
     bool b = false;
     if (type == 1 || type == 2 || type == 5) {
         /* The slice header starts with first_mb_in_slice and slice_type. */
@@ -157,10 +202,106 @@ void NalReader::end_nal(const uint8_t *nal, size_t len, const Sink &sink)
     au_b_ = au_b_ || b;
 }
 
+/* The SPS fields that say how a slice header reads: log2_max_frame_num, frame_mbs_only, mb_adaptive_frame_field, separate colour planes. */
+void NalReader::parse_sps(const uint8_t *nal, size_t len)
+{
+    Bits b(nal + 1, len - 1);
+    uint32_t profile, tmp, chroma = 1;
+    if (!b.u(8, &profile) || !b.u(8, &tmp) || !b.u(8, &tmp) || !b.ue(&tmp))
+        return;
+    bool sep = false;
+    switch (profile) {
+    case 100: case 110: case 122: case 244: case 44: case 83: case 86: case 118: case 128: case 138: case 139: case 134: case 135: {
+        if (!b.ue(&chroma))
+            return;
+        if (chroma == 3) {
+            uint32_t f;
+            if (!b.u(1, &f))
+                return;
+            sep = f != 0;
+        }
+        uint32_t flag;
+        if (!b.ue(&tmp) || !b.ue(&tmp) || !b.u(1, &flag) || !b.u(1, &flag))
+            return;
+        if (flag) {   /* scaling lists: read past them */
+            const int n = chroma != 3 ? 8 : 12;
+            for (int i = 0; i < n; i++) {
+                uint32_t present;
+                if (!b.u(1, &present))
+                    return;
+                if (!present)
+                    continue;
+                int32_t last = 8, next = 8;
+                const int size = i < 6 ? 16 : 64;
+                for (int j = 0; j < size; j++) {
+                    if (next != 0) {
+                        int32_t delta;
+                        if (!b.se(&delta))
+                            return;
+                        next = (last + delta + 256) % 256;
+                    }
+                    last = next == 0 ? last : next;
+                }
+            }
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    uint32_t log2fn, poc_type;
+    if (!b.ue(&log2fn) || !b.ue(&poc_type))
+        return;
+    if (poc_type == 0) {
+        if (!b.ue(&tmp))
+            return;
+    } else if (poc_type == 1) {
+        uint32_t f, n;
+        int32_t sv;
+        if (!b.u(1, &f) || !b.se(&sv) || !b.se(&sv) || !b.ue(&n) || n > 255)
+            return;
+        for (uint32_t i = 0; i < n; i++)
+            if (!b.se(&sv))
+                return;
+    }
+    uint32_t fmo, mbaff = 0, gaps;
+    if (!b.ue(&tmp) || !b.u(1, &gaps) || !b.ue(&tmp) || !b.ue(&tmp) || !b.u(1, &fmo))
+        return;
+    if (!fmo && !b.u(1, &mbaff))
+        return;
+    log2_max_fn_ = log2fn + 4;
+    frame_mbs_only_ = fmo != 0;
+    sep_colour_ = sep;
+    g_frame_mbs_only = frame_mbs_only_ ? 1 : 0;
+    g_mbaff = mbaff ? 1 : 0;
+}
+
+bool NalReader::slice_info(const uint8_t *nal, size_t len, uint32_t *first_mb, int *field, uint32_t *frame_num)
+{
+    Bits b(nal + 1, len - 1);
+    uint32_t tmp, fp = 0, bf = 0;
+    if (!b.ue(first_mb) || !b.ue(&tmp) || !b.ue(&tmp))
+        return false;
+    if (sep_colour_ && !b.u(2, &tmp))
+        return false;
+    if (!b.u((int) log2_max_fn_, frame_num))
+        return false;
+    if (!frame_mbs_only_) {
+        if (!b.u(1, &fp))
+            return false;
+        if (fp && !b.u(1, &bf))
+            return false;
+    }
+    *field = fp ? (bf ? 2 : 1) : 0;
+    return true;
+}
+
 void NalReader::emit(const Sink &sink)
 {
+    if (au_field_ == 1 || au_field_ == 2) g_lone_fields++; else if (au_field_ == 0) g_frames++;
     AccessUnit au = {au_.data(), au_.size(), au_sps_, au_idr_, au_b_};
     sink(au);
+    au_field_ = 0;
     au_.clear();
     au_vcl_ = au_sps_ = au_idr_ = au_b_ = false;
 }

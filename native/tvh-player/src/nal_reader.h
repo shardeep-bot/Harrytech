@@ -23,6 +23,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <atomic>
 #include <functional>
 #include <vector>
 
@@ -35,6 +36,10 @@ struct AccessUnit {
     bool idr;              /* holds an IDR slice */
     bool b;                /* holds a B slice (slice_type 1 or 6) */
 };
+
+/* ht-iptv 0.2.1: what the stream's pictures are: field pairs joined into one access unit (PAFF), fields left alone, MBAFF frames */
+extern std::atomic<unsigned long long> g_paff_pairs, g_lone_fields, g_frames;
+extern std::atomic<int> g_mbaff, g_frame_mbs_only;
 
 class NalReader {
 public:
@@ -57,6 +62,9 @@ public:
 private:
     void end_nal(const uint8_t *nal, size_t len, const Sink &sink);
     void emit(const Sink &sink);
+    void parse_sps(const uint8_t *nal, size_t len);
+    /* a slice's picture structure: 0 frame, 1 top field, 2 bottom field (needs the SPS); false if the header is unreadable */
+    bool slice_info(const uint8_t *nal, size_t len, uint32_t *first_mb, int *field, uint32_t *frame_num);
 
     std::vector<uint8_t> buf_;    /* the NAL unit in progress, or bytes before the first start code */
     size_t scan_ = 0;             /* first position of buf_ not yet ruled out as a start code */
@@ -64,6 +72,12 @@ private:
 
     std::vector<uint8_t> au_;     /* access unit being assembled */
     bool au_vcl_ = false, au_sps_ = false, au_idr_ = false, au_b_ = false;
+    /* ht-iptv 0.2.1: field pictures. The two fields of a frame are ONE access unit for the decoder (MFX_BITSTREAM_COMPLETE_FRAME
+     * means a whole frame or a field pair): a second field (the other parity, the same frame_num) joins the first one's. */
+    bool frame_mbs_only_ = true, sep_colour_ = false;
+    unsigned log2_max_fn_ = 4;
+    int au_field_ = 0;            /* the access unit's first slice: 0 frame, 1 top field, 2 bottom field; 3 = both fields are in */
+    uint32_t au_frame_num_ = 0;
 };
 
 }  // namespace woc

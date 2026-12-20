@@ -83,6 +83,7 @@ extern "C" {
 }
 
 #include "decoder_msdk.h"
+#include "nal_reader.h"
 #include "mgvf.h"
 #include "mfx/mfxvideo.h"
 
@@ -928,10 +929,11 @@ void tick_thread() {
         const double t = g_clock.started() ? g_clock.now() - first_pts() : 0;
         const double pos = g_clock.started() ? g_clock.now() : g_start;
         event("{\"ev\":\"tick\",\"t\":%.3f,\"pos\":%.3f,\"state\":\"%s\",\"shown\":%llu,\"late\":%llu,\"decerr\":%llu,\"aplayed\":%llu,"
-              "\"alate\":%llu,\"aunread\":%llu,\"axrun\":%llu,\"adev\":%d,\"buffered\":%.2f,\"kbytes\":%llu,\"fields\":%llu,\"subs\":%llu,\"subshown\":%llu,\"limited\":%llu,\"gain\":%.1f,\"even\":%d,\"corrupt\":%llu,\"cflags\":%u,\"clast\":%u}",
+              "\"alate\":%llu,\"aunread\":%llu,\"axrun\":%llu,\"adev\":%d,\"buffered\":%.2f,\"kbytes\":%llu,\"fields\":%llu,\"subs\":%llu,\"subshown\":%llu,\"limited\":%llu,\"gain\":%.1f,\"even\":%d,\"corrupt\":%llu,\"cflags\":%u,\"clast\":%u,\"paff\":%llu,\"lone\":%llu,\"mbaff\":%d,\"fmo\":%d}",
               t < 0 ? 0 : t, pos < 0 ? 0 : pos, state(), s_shown.load(), s_late.load(), s_decerr.load(), s_aplayed.load(), s_alate.load(),
               s_aunread.load(), s_axrun.load(), s_adev_ms.load(), std::max(g_vq.span(), g_aq.span()), s_bytes.load() / 1024, s_fields.load(), s_subpages.load(), s_subshown.load(),
-              s_limited.load(), g_gain_cdb.load() / 100.0, g_even.load() ? 1 : 0, s_corrupt.load(), (unsigned) s_cflags.load(), (unsigned) s_cflags_last.load());
+              s_limited.load(), g_gain_cdb.load() / 100.0, g_even.load() ? 1 : 0, s_corrupt.load(), (unsigned) s_cflags.load(), (unsigned) s_cflags_last.load(),
+              (unsigned long long) woc::g_paff_pairs.load(), (unsigned long long) woc::g_lone_fields.load(), woc::g_mbaff.load(), woc::g_frame_mbs_only.load());
     }
 }
 
