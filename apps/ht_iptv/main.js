@@ -176,7 +176,7 @@ mgu.run({
                 order[kind] = ids;
                 try { fs.writeFileSync(ORDER_FILE, JSON.stringify(order)); } catch (e) { log.warn('order: ' + e.message); }
             }
-            let edKind = 'live', edFrom = 'home', edMode = 'cats', edCat = null;
+            let edKind = 'live', edFrom = 'home', edMode = 'cats', edCat = null, edSel = null, edFollow = false;
 
             /* ---------- the service ---------- */
             const signedIn = () => !!(st && st.account);
@@ -1129,6 +1129,45 @@ mgu.run({
                 if (!list.length) {
                     const L = chMode && edCat !== null ? lists[edCat] : null;
                     cv.text(chMode ? (L && L.error ? 'Could not load: ' + L.error : L && !L.loading ? 'No channels here.' : 'Loading the channels...') : (edKind !== 'live' && vod[edKind].err ? 'Could not load: ' + vod[edKind].err : 'Loading...'), x0 + 8, top + 40, 18, C.grey, M);
+                    return;
+                }
+                if (!chMode) {
+                    // 0.7.3: the order as one list: tap a row to select it, then the big arrows at the side move it
+                    const lw = A.right - x0 - 130, rh2 = 60, rx = A.right - 112;
+                    if (edSel === null || !list.some((c) => String(c.id) === String(edSel))) edSel = list[0].id;
+                    const si = list.findIndex((c) => String(c.id) === String(edSel));
+                    const maxS2 = Math.max(0, list.length * rh2 - (A.bottom - top));
+                    if (edFollow) { edFollow = false; const ry = si * rh2; if (ry < (scroll.ed || 0)) scroll.ed = ry; else if (ry + rh2 > (scroll.ed || 0) + A.bottom - top) scroll.ed = ry + rh2 - (A.bottom - top); }
+                    scroll.ed = Math.max(0, Math.min(scroll.ed || 0, maxS2));
+                    regions.push({ key: 'ed', x: x0, y: top, w: lw, h: A.bottom - top, max: maxS2 });
+                    // the arrows first: they win the tap
+                    const mv = (d) => () => { moveCat(edKind, list, edSel, d); edFollow = true; };
+                    [[-1, top + 8, 'Up'], [1, top + 8 + 124, 'Down']].forEach((a) => {
+                        const can = a[0] < 0 ? si > 0 : si < list.length - 1, ay = a[1], cx2 = rx + 52;
+                        cv.roundRect(rx, ay, 104, 112, 26, can ? C.accent : A_('#ffffff', 0.08));
+                        const d = a[0], cyy = ay + 44, col = can ? C.text : A_('#ffffff', 0.3);
+                        cv.line(cx2 - 20, cyy - 8 * d, cx2, cyy + 10 * d, 6, col); cv.line(cx2 + 20, cyy - 8 * d, cx2, cyy + 10 * d, 6, col);
+                        cv.text(a[2], cx2, ay + 96, 18, col, Object.assign({ align: 'center' }, B));
+                        if (can) btn(cv, 'edmv_' + a[2], rx, ay, 104, 112, mv(a[0]), 26);
+                    });
+                    cv.text('Tap a name,', rx + 52, top + 270, 15, C.grey, Object.assign({ align: 'center' }, M));
+                    cv.text('then move it', rx + 52, top + 292, 15, C.grey, Object.assign({ align: 'center' }, M));
+                    cv.clip(x0, top, lw, A.bottom - top);
+                    const r0b = Math.floor(scroll.ed / rh2);
+                    for (let i = r0b; i < Math.min(list.length, r0b + Math.ceil((A.bottom - top) / rh2) + 1); i++) {
+                        const c = list[i], y = top + i * rh2 - scroll.ed, off = offOf(c), sel = i === si, hh = rh2 - 8;
+                        cv.roundRect(x0, y, lw, hh, 16, sel ? C.accentDim : A_('#ffffff', 0.07));
+                        if (sel) cv.strokeRoundRect(x0, y, lw, hh, 16, 3, C.accent);
+                        cv.text(String(i + 1), x0 + 34, y + hh / 2 + 7, 19, C.grey, Object.assign({ align: 'center' }, M));
+                        cv.text(fit(cv, catName(c.name), 21, lw - 250, off ? M : B), x0 + 70, y + hh / 2 + 8, 21, off ? C.grey : C.text, off ? M : B);
+                        // show / hide switch on the right of the row (registered first, wins its own taps)
+                        const tw = 120, tx = x0 + lw - tw - 10, ty = y + 7;
+                        cv.roundRect(tx, ty, tw, hh - 14, (hh - 14) / 2, off ? A_('#ffffff', 0.12) : C.accent);
+                        cv.text(off ? 'Hidden' : 'Shown', tx + tw / 2, ty + (hh - 14) / 2 + 7, 17, C.text, Object.assign({ align: 'center' }, B));
+                        btn(cv, 'edt_' + edKind + c.id, tx, y, tw + 10, hh, () => setOff(c, !off), 20);
+                        btn(cv, 'edsel_' + edKind + c.id, x0, y, lw - tw - 10, hh, () => { edSel = c.id; }, 16);
+                    }
+                    cv.noclip();
                     return;
                 }
                 const gw = A.right - x0, cols = 3, cwid = Math.floor((gw - 14 * (cols - 1)) / cols), rh = 54;
