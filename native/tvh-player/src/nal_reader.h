@@ -39,7 +39,7 @@ struct AccessUnit {
 
 /* ht-iptv 0.2.1: what the stream's pictures are: field pairs joined into one access unit (PAFF), fields left alone, MBAFF frames */
 extern std::atomic<unsigned long long> g_paff_pairs, g_lone_fields, g_frames;
-extern std::atomic<int> g_mbaff, g_frame_mbs_only;
+extern std::atomic<int> g_mbaff, g_frame_mbs_only, g_deint;
 
 class NalReader {
 public:

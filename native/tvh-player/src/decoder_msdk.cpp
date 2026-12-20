@@ -12,6 +12,19 @@
 #include "nal_reader.h"
 
 #include "mfx/mfxvideo.h"
+
+/* 0.2.2: the vendored headers are trimmed; VPP's "do use" list is Intel's public ABI (mfxExtVPPDoUse, MFX_EXTBUFF_VPP_DOUSE / _DEINTERLACING) */
+#ifndef MFX_EXTBUFF_VPP_DOUSE
+#define MFX_EXTBUFF_VPP_DOUSE MFX_MAKEFOURCC('D', 'U', 'S', 'E')
+#define MFX_EXTBUFF_VPP_DEINTERLACING MFX_MAKEFOURCC('V', 'P', 'D', 'I')
+extern "C" {
+typedef struct {
+    mfxExtBuffer Header;
+    mfxU32 NumAlg;
+    mfxU32 *AlgList;
+} mfxExtVPPDoUse;
+}
+#endif
 int hevc_plugin(mfxSession s, void *plugin);   /* probe.cpp: the unit's HEVC decoder plugin into a session */
 
 #include <errno.h>
@@ -166,7 +179,11 @@ struct Decoder::State {
     bool running = false;
     mfxVideoParam dec, vpp;
     mfxExtOpaqueSurfaceAlloc dec_opaque, vpp_opaque;
-    mfxExtBuffer *dec_ext[1], *vpp_ext[1];
+    mfxExtBuffer *dec_ext[1], *vpp_ext[2];
+    mfxExtVPPDoUse dou;                          /* 0.2.2: deinterlacing in VPP, for an interlaced stream */
+    mfxU32 dou_alg[1];
+    bool no_deint = false;                       /* VPP refused deinterlacing: configured again without */
+    bool deint = false;
     std::vector<mfxFrameSurface1> pool;          /* decoder output = VPP input; MSDK owns the memory */
     std::vector<mfxFrameSurface1 *> pool_ptrs;
     /* amn-iptv 0.3.6: video-memory surfaces from our own libva allocator (the 10-bit tries) */
@@ -442,6 +459,23 @@ bool Decoder::State::configure(const mfxVideoParam &hdr, int variant)
         vpp.vpp.In.FrameRateExtD = out.FrameRateExtD = 1;
     }
 
+    /* 0.2.2: an interlaced stream (frames of two fields) is deinterlaced by VPP: without it the two fields show as combing on motion */
+    deint = !no_deint && !g_frame_mbs_only.load();
+    g_deint = 0;
+    if (deint) {
+        memset(&dou, 0, sizeof dou);
+        dou.Header.BufferId = MFX_EXTBUFF_VPP_DOUSE;
+        dou.Header.BufferSz = sizeof dou;
+        dou_alg[0] = MFX_EXTBUFF_VPP_DEINTERLACING;
+        dou.NumAlg = 1;
+        dou.AlgList = dou_alg;
+        vpp_ext[0] = &dou.Header;
+        vpp.ExtParam = vpp_ext;
+        vpp.NumExtParam = 1;
+        if (!(vpp.vpp.In.PicStruct & 0x06))
+            vpp.vpp.In.PicStruct = 0x02;   /* top field first */
+    }
+
     /* Decoder output surfaces are VPP input surfaces, so one pool serves both
      * and has to cover both components' suggested counts. */
     mfxFrameAllocRequest dec_req, vpp_req[2];
@@ -491,16 +525,28 @@ bool Decoder::State::configure(const mfxVideoParam &hdr, int variant)
     vpp_opaque.Header = dec_opaque.Header;
     vpp_opaque.In = dec_opaque.Out;
     dec_ext[0] = &dec_opaque.Header;
-    vpp_ext[0] = &vpp_opaque.Header;
     dec.ExtParam = video ? nullptr : dec_ext;
     dec.NumExtParam = video ? 0 : 1;
-    vpp.ExtParam = video ? nullptr : vpp_ext;
-    vpp.NumExtParam = video ? 0 : 1;
+    {
+        int nv = 0;
+        if (!video) vpp_ext[nv++] = &vpp_opaque.Header;
+        if (deint) vpp_ext[nv++] = &dou.Header;
+        vpp.ExtParam = nv ? vpp_ext : nullptr;
+        vpp.NumExtParam = (mfxU16) nv;
+    }
 
     sts = MFXVideoDECODE_Init(session, &dec);
     if (sts < MFX_ERR_NONE)
         return fail(mfx_error("MFXVideoDECODE_Init", sts) + poolDesc + (va_error.empty() ? "" : "; " + va_error));
     sts = MFXVideoVPP_Init(session, &vpp);
+    if (sts < MFX_ERR_NONE && deint) {
+        /* this machine's VPP will not deinterlace: as before, without */
+        MFXVideoDECODE_Close(session);
+        no_deint = true;
+        deint = false;
+        return configure(hdr, variant);
+    }
+    if (sts >= MFX_ERR_NONE) g_deint = deint ? 1 : 0;
     if (sts < MFX_ERR_NONE) {
         MFXVideoDECODE_Close(session);
         return fail(mfx_error("MFXVideoVPP_Init", sts) + poolDesc);

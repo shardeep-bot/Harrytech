@@ -5,7 +5,7 @@
 namespace woc {
 
 std::atomic<unsigned long long> g_paff_pairs(0), g_lone_fields(0), g_frames(0);
-std::atomic<int> g_mbaff(0), g_frame_mbs_only(1);
+std::atomic<int> g_mbaff(0), g_frame_mbs_only(1), g_deint(0);
 
 namespace {
 
@@ -128,8 +128,16 @@ void NalReader::push(const uint8_t *data, size_t len, bool end_of_au, const Sink
      * progress is known to start the next one. */
     if (in_nal_ && au_vcl_ && buf_.size() - nal_start >= 2 && first_of_au(buf_.data() + nal_start, 2)) {
         const unsigned t0 = buf_[nal_start] & 0x1f;
-        if (frame_mbs_only_ || !(t0 == 1 || t0 == 2 || t0 == 5))
-            emit(sink);   /* an interlaced stream's slice is decided when it is whole (a second field joins the access unit) */
+        if (frame_mbs_only_ || !(t0 == 1 || t0 == 2 || t0 == 5)) {
+            emit(sink);
+        } else if (buf_.size() - nal_start >= 24) {
+            /* an interlaced stream: the slice header (read from what has arrived) says whether this is a whole frame (the previous
+             * access unit is complete now, as ever) or a field (decided when it is whole: a second field joins the access unit) */
+            uint32_t f0, fn;
+            int fld;
+            if (slice_info(buf_.data() + nal_start, buf_.size() - nal_start, &f0, &fld, &fn) && fld == 0)
+                emit(sink);
+        }
     }
 
     /* Keep the NAL unit in progress; before the first start code only the

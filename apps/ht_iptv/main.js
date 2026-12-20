@@ -51,7 +51,7 @@ const C = {
     accent: '#2f7df6', accentDim: '#0f2340',      // 0.4.0: the apps' one accent, BMW M blue (was UHF's orange)
     navy: '#1e2c3e', navyText: '#bfcadb', green: '#30d158', amber: '#ff9f0a', red: '#ff453a',
 };
-const PLATE = { card: [236, 112], guide: [150, 70], player: [190, 104] };
+const PLATE = { card: [264, 126], guide: [150, 70], player: [190, 104] };
 const LOGO_SLOTS = 40, LOGO_ID0 = 200;   // mgu-render: 64 pictures per app at most, the kit's own among them
 const POSTER = { shelf: [200, 300], grid: [200, 300], detail: [200, 300], player: [72, 108], result: [64, 96] };
 /** 1:02:03 or 42:05 */
@@ -823,10 +823,10 @@ mgu.run({
                 });
             }
             let soonWhat = '';
-            let liveView = 'shelves';   // 0.7.2: Live TV as shelves (a row of channels per category), "See all" opens the category as a grid
+            let liveView = 'grid';   // 0.7.2: Live TV as shelves (a row of channels per category), "See all" opens the category as a grid
             function go(p) {
                 panel = null;
-                if (p === 'live' && page === 'live') liveView = 'shelves';
+                
                 if (p === 'series' || p === 'movies') { loadVodCats(p); if (page === p) vod[p].view = 'shelves'; }
                 page = p;
                 if (p === 'search') { search.kb = search.kb || new KB.Keyboard('abc'); }
@@ -1247,12 +1247,7 @@ mgu.run({
                 const cy = A.y + 64, chipH = 44, y0 = cy + chipH + 14;
                 if (!cats.length) cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 8, cy + 30, 18, C.grey, M);
                 customisePill(cv, A.right - 154, cy, 154, chipH, 'live');
-                // back to the shelves
-                cv.roundRect(x0, cy, 124, chipH, chipH / 2, A_('#ffffff', 0.12));
-                cv.line(x0 + 28, cy + 14, x0 + 20, cy + chipH / 2, 3, C.text); cv.line(x0 + 20, cy + chipH / 2, x0 + 28, cy + chipH - 14, 3, C.text);
-                cv.text('Live TV', x0 + 76, cy + 30, 19, C.text, Object.assign({ align: 'center' }, B));
-                btn(cv, 'live_back', x0, cy, 124, chipH, () => { liveView = 'shelves'; }, chipH / 2);
-                const px0 = x0 + 136;
+                const px0 = x0;
                 const chips = oc.map((c) => { const label = fit(cv, catName(c.name), 19, 260, B); return { c, label, w: cv.textWidth(label, 19, B) + 44 }; });
                 const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - px0 - 170, maxC = Math.max(0, totalW - viewW);
                 if (!catsPlaced && chips.length) {
@@ -1434,7 +1429,7 @@ mgu.run({
                 const kv = (a, b) => rows.push([a, String(b)]);
                 kv('Video', (v.codec ? String(v.codec).toUpperCase() : '?') + ' ' + (v.w || '?') + 'x' + (v.h || '?') + (v.fps ? ' ' + Math.round(v.fps * 10) / 10 + ' fps' : '') + (v.profile ? ' ' + v.profile : ''));
                 kv('Interlaced', pb.interlaced || v.interlaced ? 'yes' + (pb.fields ? ' (' + pb.fields + ' fields)' : '') : 'no');
-                if (pb.fmo === 0) kv('Structure', pb.mbaff ? 'MBAFF frames' : 'field pairs (PAFF): ' + (pb.paff || 0) + ' joined, ' + (pb.lone || 0) + ' single');
+                if (pb.fmo === 0) kv('Structure', (pb.mbaff ? 'MBAFF' : pb.paff ? 'field pairs ' + pb.paff : 'interlaced frames') + (pb.di ? ', deinterlaced' : ', not deinterlaced'));
                 if (pb.audioCodec) kv('Audio', String(pb.audioCodec).toUpperCase());
                 if (!film) kv('Profile', (pb.profile || '?') + (pb.lowered ? ' (lowered)' : ''));
                 kv('Buffer', pb.buffered != null ? Number(pb.buffered).toFixed(1) + ' s' : '-');
