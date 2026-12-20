@@ -850,7 +850,14 @@ mgu.run({
                 progress(cv, x, y + ph - 4, pw, n);
                 cv.text(fit(cv, n && n.now ? n.now.title : short(c.name), 19, pw - 30, B), x + 16, y + ph + 30, 19, C.text, B);
                 cv.text(fit(cv, short(c.name), 16, pw - 30, M), x + 16, y + ph + 56, 16, C.grey, M);
-                if (list !== favs && isFav(c.id)) { cv.circle(x + pw - 20, y + 20, 9, C.bg); cv.circle(x + pw - 20, y + 20, 6, C.accent); }
+                // 0.6.1: a heart on every channel card: a tap adds or removes the favourite (registered first, so it wins the tap over the card)
+                const hx = x + pw - 48, hy = y + 6, on = isFav(c.id);
+                cv.circle(hx + 20, hy + 20, 20, A_('#000000', 0.55));
+                const hcx = hx + 20, hcy = hy + 19, hc = on ? C.accent : '#ffffff';
+                cv.circle(hcx - 5, hcy - 3, 6, hc); cv.circle(hcx + 5, hcy - 3, 6, hc);
+                cv.line(hcx - 10, hcy - 1, hcx, hcy + 10, 6, hc); cv.line(hcx + 10, hcy - 1, hcx, hcy + 10, 6, hc);
+                if (!on) { cv.circle(hcx - 5, hcy - 3, 3, '#202024'); cv.circle(hcx + 5, hcy - 3, 3, '#202024'); }
+                btn(cv, 'cardfav_' + c.id, hx - 4, hy - 4, 48, 48, () => toggleFav(c), 22);
                 btn(cv, 'card_' + c.id, x, y, pw, ph + 70, () => play(c, list), 18);
             }
             /** a TV guide row: the plate, the bar tinted by the logo's colour (what has played lighter), the next in navy */
