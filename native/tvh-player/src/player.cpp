@@ -258,7 +258,8 @@ void starved() {
 
 /* ---------- stats ---------- */
 std::atomic<unsigned long long> s_fields(0), s_shown(0), s_late(0), s_decerr(0), s_vpk(0), s_apk(0), s_aplayed(0), s_alate(0),
-    s_aunread(0), s_axrun(0), s_aerr(0), s_bytes(0), s_limited(0);
+    s_aunread(0), s_axrun(0), s_aerr(0), s_bytes(0), s_limited(0), s_corrupt(0);
+std::atomic<unsigned> s_cflags(0), s_cflags_last(0);   /* ht-iptv 0.2.0: pictures MSDK flagged corrupted (missing / broken references), the flags seen, the last flags */
 std::atomic<int> s_adev_ms(-1);
 double g_first_pts = NAN;   /* the stream's first timestamp: positions are counted from it */
 std::mutex g_first_mu;
@@ -532,6 +533,11 @@ void video_thread() {
         const int64_t ms = isnan(pts) ? -1 : (int64_t) ((pts - first_pts() + kPtsOffset) * 1000.0);
         const bool ok = dec.feed(p.data.data(), p.data.size(), [&](const woc::VideoFrame &f) {
             if (f.picstruct & 0x06) s_fields++;   /* MFX_PICSTRUCT_FIELD_TFF | FIELD_BFF: interlaced */
+            if (f.corrupted) {   /* counted and told, shown as before (ht-iptv 0.2.0: to see whether the smeared pictures carry this flag) */
+                const unsigned long long n = ++s_corrupt;
+                s_cflags |= f.corrupted; s_cflags_last = f.corrupted;
+                if (n <= 3 || n % 100 == 0) fprintf(stderr, "tvh-player: corrupted picture %llu (MSDK flags 0x%x, pts %lld ms)\n", n, (unsigned) f.corrupted, (long long) f.pts_ms);
+            }
             const double fp = f.pts_ms < 0 ? g_clock.now() : f.pts_ms / 1000.0 - kPtsOffset + first_pts();
             show(fp, &f);
         }, &err, true, picture, ms);
@@ -922,10 +928,10 @@ void tick_thread() {
         const double t = g_clock.started() ? g_clock.now() - first_pts() : 0;
         const double pos = g_clock.started() ? g_clock.now() : g_start;
         event("{\"ev\":\"tick\",\"t\":%.3f,\"pos\":%.3f,\"state\":\"%s\",\"shown\":%llu,\"late\":%llu,\"decerr\":%llu,\"aplayed\":%llu,"
-              "\"alate\":%llu,\"aunread\":%llu,\"axrun\":%llu,\"adev\":%d,\"buffered\":%.2f,\"kbytes\":%llu,\"fields\":%llu,\"subs\":%llu,\"subshown\":%llu,\"limited\":%llu,\"gain\":%.1f,\"even\":%d}",
+              "\"alate\":%llu,\"aunread\":%llu,\"axrun\":%llu,\"adev\":%d,\"buffered\":%.2f,\"kbytes\":%llu,\"fields\":%llu,\"subs\":%llu,\"subshown\":%llu,\"limited\":%llu,\"gain\":%.1f,\"even\":%d,\"corrupt\":%llu,\"cflags\":%u,\"clast\":%u}",
               t < 0 ? 0 : t, pos < 0 ? 0 : pos, state(), s_shown.load(), s_late.load(), s_decerr.load(), s_aplayed.load(), s_alate.load(),
               s_aunread.load(), s_axrun.load(), s_adev_ms.load(), std::max(g_vq.span(), g_aq.span()), s_bytes.load() / 1024, s_fields.load(), s_subpages.load(), s_subshown.load(),
-              s_limited.load(), g_gain_cdb.load() / 100.0, g_even.load() ? 1 : 0);
+              s_limited.load(), g_gain_cdb.load() / 100.0, g_even.load() ? 1 : 0, s_corrupt.load(), (unsigned) s_cflags.load(), (unsigned) s_cflags_last.load());
     }
 }
 
