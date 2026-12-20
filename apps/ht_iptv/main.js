@@ -53,7 +53,7 @@ const C = {
 };
 const PLATE = { card: [236, 112], guide: [150, 70], player: [190, 104] };
 const LOGO_SLOTS = 40, LOGO_ID0 = 200;   // mgu-render: 64 pictures per app at most, the kit's own among them
-const POSTER = { shelf: [140, 210], grid: [176, 264], detail: [200, 300], player: [72, 108], result: [64, 96] };
+const POSTER = { shelf: [200, 300], grid: [200, 300], detail: [200, 300], player: [72, 108], result: [64, 96] };
 /** 1:02:03 or 42:05 */
 const hms = (t) => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return (h ? h + ':' + ('0' + m).slice(-2) : m) + ':' + ('0' + x).slice(-2); };
 /** 1 h 42 min, or 42 min */
@@ -583,8 +583,8 @@ mgu.run({
                 for (let i = i0; i < Math.min(cl.length, i0 + Math.ceil((A.bottom - top) / shH) + 1); i++) {
                     const c = cl[i], y = top + i * shH - scroll.shelves;
                     cv.clip(x0, top, gw, A.bottom - top);
-                    cv.text(fit(cv, catName(c.name), 24, gw - 200, B), x0 + 8, y + 26, 24, C.text, B);
-                    cv.text('See all', A.right - 4, y + 26, 18, C.accent, Object.assign({ align: 'right' }, B));
+                    cv.text(fit(cv, catName(c.name), 28, gw - 260, B), x0 + 8, y + 28, 28, C.text, B);
+                    cv.text('See all  >', A.right - 4, y + 28, 19, C.accent, Object.assign({ align: 'right' }, B));
                     btn(cv, 'sh_all_' + c.id, A.right - 110, y, 110, 36, () => { v.sel = c.id; v.view = 'grid'; scroll.vgrid = 0; }, 12);
                     cv.noclip();
                     if (y + 36 >= A.bottom || y + shH <= top) continue;
