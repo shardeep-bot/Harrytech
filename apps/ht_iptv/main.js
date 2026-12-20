@@ -104,8 +104,8 @@ mgu.run({
             const now = {};                                         // stream id -> { now, next } (from the service)
             const wantNow = new Set();
             let page = 'home', toast = null, overlayUntil = 0, panel = null, guideFor = null;
-            let playingCh = null, zapList = [];
-            const scroll = { ed: 0, home: 0, shelves: 0, fgrid: 0, cats: 0, chans: 0, favs: 0, results: 0, guide: 0, vcats: 0, vgrid: 0, eps: 0 };
+            let playingCh = null, zapList = [], playFrom = 'home';
+            const scroll = { edc: 0, ed: 0, home: 0, shelves: 0, fgrid: 0, cats: 0, chans: 0, favs: 0, results: 0, guide: 0, vcats: 0, vgrid: 0, eps: 0 };
             // films and series (declared here: the first status poll already reads them)
             let detail = null, playingFilm = null;
             const isFilm = () => !!(st && st.playback && st.playback.kind === 'film');
@@ -145,8 +145,8 @@ mgu.run({
 
             // 0.5.0: what to show: categories switched off here are left out of Live TV, Movies and Series (set once, kept)
             const HIDE_FILE = path.join(ctx.dataDir, 'hidden.json');
-            let hidden = { live: [], movies: [], series: [] };
-            try { const h = JSON.parse(fs.readFileSync(HIDE_FILE, 'utf8')); ['live', 'movies', 'series'].forEach((k) => { if (Array.isArray(h[k])) hidden[k] = h[k].map(String); }); } catch (e) { /* none yet */ }
+            let hidden = { live: [], movies: [], series: [], ch: [] };
+            try { const h = JSON.parse(fs.readFileSync(HIDE_FILE, 'utf8')); ['live', 'movies', 'series', 'ch'].forEach((k) => { if (Array.isArray(h[k])) hidden[k] = h[k].map(String); }); } catch (e) { /* none yet */ }
             const isHidden = (kind, id) => hidden[kind].indexOf(String(id)) >= 0;
             function setHidden(kind, id, off) {
                 const k = String(id), l = hidden[kind].filter((x) => x !== k);
@@ -154,7 +154,10 @@ mgu.run({
                 hidden[kind] = l;
                 try { fs.writeFileSync(HIDE_FILE, JSON.stringify(hidden)); } catch (e) { log.warn('hidden: ' + e.message); }
             }
-            let edKind = 'live', edFrom = 'home';
+            // 0.6.0: single channels can be switched off as well (left out of the Live TV page and the channel list while playing)
+            const isChHidden = (id) => hidden.ch.indexOf(String(id)) >= 0;
+            const chOK = (list) => list.filter((c) => !isChHidden(c.id));
+            let edKind = 'live', edFrom = 'home', edMode = 'cats', edCat = null;
 
             /* ---------- the service ---------- */
             const signedIn = () => !!(st && st.account);
@@ -272,15 +275,17 @@ mgu.run({
                 playingCh = { id: c.id, name: c.name, icon: c.icon || '', cat: c.cat || '' };
                 playingFilm = null;
                 if (list) zapList = list;
+                if (page !== 'player') playFrom = page;   // 0.6.0: the page the channel was started from, where the arrow and Stop return
                 page = 'player'; panel = null; overlayUntil = Date.now() + 6000;
                 svc.ask({ cmd: 'play', id: c.id, name: c.name }).then(poll, (e) => say(e.message));
             }
+            const backPage = () => (playFrom === 'detail' && !detail) || !playFrom || playFrom === 'player' ? 'home' : playFrom;   // 0.6.0
             function stopPlay() {
                 trackResume(); saveResume(true);
                 svc.ask({ cmd: 'stop' }).then(poll, () => {});
                 const wasFilm = !!playingFilm;
                 playingCh = null; playingFilm = null;
-                if (page === 'player') page = wasFilm && detail ? 'detail' : 'home';
+                if (page === 'player') page = backPage();
             }
             function zap(dir) {
                 if (isFilm()) { skip(dir * 30); return; }   // a film: the steering wheel's skip moves 30 s
@@ -503,7 +508,7 @@ mgu.run({
                 return v.lists[cat];
             }
             function openDetail(kind, item) {
-                const d = detail = { kind, item, info: null, error: null, season: null, from: page === 'favs' ? 'favs' : kind };
+                const d = detail = { kind, item, info: null, error: null, season: null, from: (page === 'favs' || page === 'home' || page === 'search') ? page : kind };
                 page = 'detail'; scroll.eps = 0;
                 svc.ask({ cmd: kind === 'movies' ? 'film-info' : 'series-info', id: item.id }, 35000).then((r) => {
                     if (detail !== d) return;
@@ -513,6 +518,7 @@ mgu.run({
             }
             function playFilm(f, start) {
                 playingFilm = f; playingCh = null; panel = null;
+                if (page !== 'player') playFrom = page;
                 page = 'player'; overlayUntil = Date.now() + 6000;
                 svc.ask({ cmd: 'film-play', kind: f.kind, id: f.id, ext: f.ext, name: f.name, start: Math.floor(start || 0), duration: f.duration || 0 }).then(poll, (e) => say(e.message));
             }
@@ -914,7 +920,7 @@ mgu.run({
                         draw: (i, x, y) => posterItem(items[i], k[0], x, y, [items[i].year, items[i].rating ? Number(items[i].rating).toFixed(1) : null, items[i].hevc ? '4K' : null].filter(Boolean).join('  ·  '), () => openDetail(k[0], items[i]), 'hn_' + k[0] + items[i].id) });
                 });
                 // the TV guide under them: the favourites, else the chosen category's first channels
-                const gsrc = favs.length ? favs : shownList((lists[catSel] || { channels: [] }).channels);
+                const gsrc = favs.length ? favs : chOK(shownList((lists[catSel] || { channels: [] }).channels));
                 if (!favs.length) loadList(catSel);
                 const gRows = Math.min(4, gsrc.length);
                 rows.push({ id: 'guide', title: 'TV Guide', guide: true, h: gRows * (PLATE.guide[1] + 10), more: () => go('live') });
@@ -1025,11 +1031,52 @@ mgu.run({
                     btn(cv, 'edtab_' + t[0], tx, A.y + 4, w, 46, () => { edKind = t[0]; scroll.ed = 0; if (t[0] !== 'live') loadVodCats(t[0]); }, 23);
                     tx += w + 12;
                 });
-                const list = (edKind === 'live' ? cats : (vod[edKind].cats || [])).filter((c) => langOK(c.name));
-                const top = A.y + 70;
+                const chMode = edKind === 'live' && edMode === 'chans';
+                let top = A.y + 70;
+                // Live TV: switch between whole categories and single channels
+                if (edKind === 'live') {
+                    let mx = x0;
+                    [['cats', 'Categories'], ['chans', 'Channels']].forEach((m) => {
+                        const w = cv.textWidth(m[1], 19, B) + 44, on = edMode === m[0];
+                        cv.roundRect(mx, top, w, 42, 21, on ? C.accentDim : A_('#ffffff', 0.1));
+                        cv.text(m[1], mx + w / 2, top + 29, 19, on ? C.accent : C.text, Object.assign({ align: 'center' }, B));
+                        btn(cv, 'edmode_' + m[0], mx, top, w, 42, () => { edMode = m[0]; scroll.ed = 0; }, 21);
+                        mx += w + 12;
+                    });
+                    top += 52;
+                }
+                const catList = (edKind === 'live' ? cats : (vod[edKind].cats || [])).filter((c) => langOK(c.name));
+                let list = catList;
+                if (chMode) {
+                    if (!catList.some((c) => c.id === edCat)) edCat = catList.length ? catList[0].id : null;
+                    // the category to pick channels from: a swipeable row of pills
+                    const chips = catList.map((c) => { const label = fit(cv, catName(c.name), 18, 240, B); return { c, label, w: cv.textWidth(label, 18, B) + 36 }; });
+                    const totalW = chips.reduce((t, k) => t + k.w + 8, 0), viewW = A.right - x0, maxC = Math.max(0, totalW - viewW);
+                    scroll.edc = Math.min(scroll.edc || 0, maxC);
+                    regions.push({ key: 'edc', axis: 'x', x: x0, y: top, w: viewW, h: 42, max: maxC });
+                    cv.clip(x0, top - 2, viewW, 46);
+                    let chx = x0 - scroll.edc;
+                    chips.forEach((k) => {
+                        const on = k.c.id === edCat;
+                        if (chx + k.w > x0 - 40 && chx < A.right + 40) {
+                            cv.roundRect(chx, top, k.w, 42, 21, on ? C.accent : A_('#ffffff', 0.1));
+                            cv.text(k.label, chx + k.w / 2, top + 28, 18, C.text, Object.assign({ align: 'center' }, B));
+                            const t0 = Math.max(chx, x0), t1 = Math.min(chx + k.w, A.right);
+                            if (t1 - t0 > 12) btn(cv, 'edcat_' + k.c.id, t0, top, t1 - t0, 42, () => { edCat = k.c.id; scroll.ed = 0; }, 21);
+                        }
+                        chx += k.w + 8;
+                    });
+                    cv.noclip();
+                    top += 54;
+                    if (edCat !== null) loadList(edCat);
+                    const L = edCat !== null ? lists[edCat] : null;
+                    list = L ? shownList(L.channels) : [];
+                }
+                const offOf = (c) => chMode ? isChHidden(c.id) : isHidden(edKind, c.id);
+                const setOff = (c, v) => { if (chMode) setHidden('ch', c.id, v); else setHidden(edKind, c.id, v); };
                 // all on / all off, top right
                 {
-                    const bs = [['Hide all', () => list.forEach((c) => setHidden(edKind, c.id, true))], ['Show all', () => list.forEach((c) => setHidden(edKind, c.id, false))]];
+                    const bs = [['Hide all', () => list.forEach((c) => setOff(c, true))], ['Show all', () => list.forEach((c) => setOff(c, false))]];
                     let bx = A.right;
                     for (let i = bs.length - 1; i >= 0; i--) {
                         const w = cv.textWidth(bs[i][0], 18, B) + 40;
@@ -1040,7 +1087,11 @@ mgu.run({
                         bx -= 12;
                     }
                 }
-                if (!list.length) { cv.text(edKind !== 'live' && vod[edKind].err ? 'Could not load: ' + vod[edKind].err : 'Loading...', x0 + 8, top + 40, 18, C.grey, M); return; }
+                if (!list.length) {
+                    const L = chMode && edCat !== null ? lists[edCat] : null;
+                    cv.text(chMode ? (L && L.error ? 'Could not load: ' + L.error : L && !L.loading ? 'No channels here.' : 'Loading the channels...') : (edKind !== 'live' && vod[edKind].err ? 'Could not load: ' + vod[edKind].err : 'Loading...'), x0 + 8, top + 40, 18, C.grey, M);
+                    return;
+                }
                 const gw = A.right - x0, cols = 3, cwid = Math.floor((gw - 14 * (cols - 1)) / cols), rh = 54;
                 const rowsN = Math.ceil(list.length / cols), maxS = Math.max(0, rowsN * rh - (A.bottom - top));
                 scroll.ed = Math.min(scroll.ed || 0, maxS);
@@ -1051,12 +1102,12 @@ mgu.run({
                     for (let k = 0; k < cols; k++) {
                         const c = list[r * cols + k];
                         if (!c) continue;
-                        const x = x0 + k * (cwid + 14), y = top + r * rh - scroll.ed, off = isHidden(edKind, c.id);
+                        const x = x0 + k * (cwid + 14), y = top + r * rh - scroll.ed, off = offOf(c);
                         cv.roundRect(x, y, cwid, rh - 8, 16, off ? A_('#ffffff', 0.06) : C.accentDim);
                         cv.circle(x + 28, y + (rh - 8) / 2, 11, off ? A_('#ffffff', 0.2) : C.accent);
                         if (!off) { cv.line(x + 22, y + (rh - 8) / 2, x + 27, y + (rh - 8) / 2 + 5, 3, C.text); cv.line(x + 27, y + (rh - 8) / 2 + 5, x + 35, y + (rh - 8) / 2 - 5, 3, C.text); }
-                        cv.text(fit(cv, catName(c.name), 19, cwid - 80, off ? M : B), x + 54, y + (rh - 8) / 2 + 7, 19, off ? C.grey : C.text, off ? M : B);
-                        btn(cv, 'edc_' + edKind + c.id, x, y, cwid, rh - 8, () => setHidden(edKind, c.id, !off), 16);
+                        cv.text(fit(cv, chMode ? short(c.name) : catName(c.name), 19, cwid - 80, off ? M : B), x + 54, y + (rh - 8) / 2 + 7, 19, off ? C.grey : C.text, off ? M : B);
+                        btn(cv, 'edc_' + (chMode ? 'ch' : edKind) + c.id, x, y, cwid, rh - 8, () => setOff(c, !off), 16);
                     }
                 }
                 cv.noclip();
@@ -1095,7 +1146,7 @@ mgu.run({
                 // the category's channels: cards in a grid
                 const gx = x0, gw = A.right - gx;
                 loadList(catSel);
-                const L = lists[catSel], list = shownList(L ? L.channels : []);
+                const L = lists[catSel], list = chOK(shownList(L ? L.channels : []));
                 const cw = PLATE.card[0] + 16, chH = PLATE.card[1] + 70 + 16, cols = Math.max(1, Math.floor((gw + 16) / cw));
                 const rowsV = Math.ceil((A.bottom - y0) / chH) + 1, maxS = Math.max(0, Math.ceil(list.length / cols) * chH - (A.bottom - y0));
                 scroll.chans = Math.min(scroll.chans, maxS);
@@ -1226,6 +1277,24 @@ mgu.run({
                     });
                 });
             }
+            /** a heart: filled when it is a favourite */
+            function heartBtn(cv, key, x, y, on, fn) {
+                cv.roundRect(x, y, 56, 56, 28, on ? C.accent : A_('#ffffff', 0.2));
+                const cx = x + 28, cy = y + 26, col = '#ffffff';
+                cv.circle(cx - 7, cy - 4, 8, col); cv.circle(cx + 7, cy - 4, 8, col);
+                cv.line(cx - 14, cy - 1, cx, cy + 14, 8, col); cv.line(cx + 14, cy - 1, cx, cy + 14, 8, col);
+                if (!on) { cv.circle(cx - 7, cy - 4, 4.5, A_('#2a2a2e', 1)); cv.circle(cx + 7, cy - 4, 4.5, A_('#2a2a2e', 1)); }
+                btn(cv, key, x, y, 56, 56, () => { fn(); overlayUntil = Date.now() + 6000; }, 28);
+            }
+            /** the playing film or series as a favourite item: the open detail page's item, or what the film itself carries */
+            function filmFavItem(f) {
+                const kind = f.kind === 'series' ? 'series' : 'movies', fid = kind === 'series' ? f.series : f.id;
+                if (detail && detail.kind === kind && detail.item && String(detail.item.id) === String(fid)) {
+                    const it = detail.item, inf = detail.info || {};
+                    return { kind, it: Object.assign({}, it, { poster: it.poster || inf.poster || f.poster, name: inf.name || it.name, year: it.year || inf.year, rating: it.rating || inf.rating, ext: it.ext || inf.ext, hevc: it.hevc || inf.hevc }) };
+                }
+                return { kind, it: { id: fid, name: f.name, poster: f.poster || '', ext: f.ext || '' } };
+            }
             function drawPlayer(cv, A, fullH) {
                 cv.fillRect(0, 0, W, fullH, '#000000');
                 const pb = (st && st.playback) || {};
@@ -1274,7 +1343,7 @@ mgu.run({
                 const backArrow = () => {
                     cv.roundRect(A.x, A.y, 56, 56, 28, A_('#ffffff', 0.18));
                     cv.line(A.x + 33, A.y + 16, A.x + 21, A.y + 28, 3.5, C.text); cv.line(A.x + 21, A.y + 28, A.x + 33, A.y + 40, 3.5, C.text);
-                    btn(cv, 'p_back', A.x, A.y, 56, 56, () => { page = (film || playingFilm) && detail ? 'detail' : 'home'; panel = null; }, 28);
+                    btn(cv, 'p_back', A.x, A.y, 56, 56, () => { page = backPage(); panel = null; }, 28);
                 };
                 if (!show || !subject) { if (show) backArrow(); picBtn(); return; }
                 // the top: back, LIVE
@@ -1290,12 +1359,18 @@ mgu.run({
                 cv.roundRect(sx, fy, sw2, 56, 28, A_('#ffffff', 0.18));
                 cv.text(shape === 'orig' ? 'ORIGINAL' : shape === 'fit' ? 'FIT' : shape === 'zoom' ? 'ZOOM' : 'FILL', sx + sw2 / 2, fy + 36, 22, C.text, Object.assign({ align: 'center' }, B));
                 btn(cv, 'p_shape', sx, fy, sw2, 56, () => { setShape(shape === 'orig' ? 'fit' : shape === 'fit' ? 'zoom' : shape === 'zoom' ? 'fill' : 'orig'); overlayUntil = Date.now() + 6000; }, 28);
-                if (film) { drawFilmBar(cv, A, fullH, film, pb); picBtn(); return; }
+                if (film) {
+                    drawFilmBar(cv, A, fullH, film, pb);
+                    const fi = filmFavItem(film);
+                    heartBtn(cv, 'p_heart', A.x, fullH - 200 - 74, isVFav(fi.kind, fi.it.id), () => toggleVFav(fi.kind, fi.it));
+                    picBtn(); return;
+                }
                 // the bottom: the channel, the programme, the next, the actions
                 const by = fullH - 200;
                 cv.gradientRect(0, by - 60, W, fullH - by + 60, [[0, A_('#000000', 0)], [0.45, A_('#000000', 0.7)], [1, A_('#000000', 0.88)]]);
                 const n = nowOf(ch.id);
                 plate(cv, ch, A.x, by, PLATE.player, 18);
+                heartBtn(cv, 'p_heart', A.x, by - 74, isFav(ch.id), () => toggleFav(ch));
                 const tx = A.x + PLATE.player[0] + 26;
                 cv.text(short(ch.name).toUpperCase(), tx, by + 26, 17, '#d2d2d6', B);
                 cv.text(fit(cv, n && n.now ? n.now.title : short(ch.name), 36, 820, B), tx, by + 68, 36, C.text, B);
