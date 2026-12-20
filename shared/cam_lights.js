@@ -22,9 +22,22 @@ const num = (v) => {
     return isFinite(n) ? n : null;
 };
 
-function createCamLights(log, codes) {
+function createCamLights(log, codes, dataDir) {
     const st = { lights: {}, seen: {}, n: 0, last: null, armedAt: 0, armedId: null, goAt: 0, goN: 0, speed: null, inDrive: false, lastCode: undefined, hist: [], odd: [], oddSig: '', ring: [], marks: [], flick: {}, unk: {}, sample: {}, lastReal: null, app: [], cur: null, zSince: 0, zLast: 0, redAt: 0, redL: null, greenAt: 0, greenL: null, turn: 'none' };
     const speedNow = () => st.speed;
+    // 1.0.4: every non-standard light event goes to its own file (light_events.log, kept over updates, 300 KB then the older half is kept as .1) for later analysis: any code
+    // that is not red 0 / green 2 / none 15, a status / arrow / direction set, a light flipping red <-> green twice within 4 s, and the flashing amber the app shows.
+    // Reds and greens as such are not logged. Each entry has the last 12 camera messages (seconds before the event, code, quality, light id, position).
+    const EVT_FILE = dataDir ? require('path').join(dataDir, 'light_events.log') : null;
+    function evt(kind, extra) {
+        if (!EVT_FILE) return;
+        try {
+            const fs = require('fs'), now = Date.now();
+            try { if (fs.statSync(EVT_FILE).size > 300000) fs.renameSync(EVT_FILE, EVT_FILE + '.1'); } catch (e0) { /* none yet */ }
+            const tail = st.ring.slice(-12).map((m) => '+' + ((m.t - now) / 1000).toFixed(1) + 's c' + m.c + ' q' + m.q + ' id' + m.id + ' x' + m.x + ' y' + m.y + (m.s ? ' s' + m.s : '')).join(' | ');
+            fs.appendFileSync(EVT_FILE, new Date(now).toISOString() + ' (' + hhmmss(now) + ') ' + kind + '  speed ' + (st.speed === null ? '?' : Math.round(st.speed)) + ' km/h  ' + extra + '\n    last messages: ' + tail + '\n');
+        } catch (e) { /* next */ }
+    }
     // 0.7.45: red is code 0 (the car sent 0 while approaching and waiting at red lights), amber is 3 (to test), green 2
     const red = () => { const v = num(codes && codes.red && codes.red()); return v === null ? 0 : v; };
     const amber = () => { const v = num(codes && codes.amber && codes.amber()); return v === null ? 3 : v; };
@@ -105,6 +118,7 @@ function createCamLights(log, codes) {
                     const sig = id + '|' + c + '|' + stt + '|' + arw + '|' + dr;
                     if (sig !== st.oddSig) {
                         st.oddSig = sig;
+                        evt('ODD', 'code ' + c + ' status ' + stt + ' arrow ' + arw + ' dir ' + dr + ' light ' + id + ' q ' + q + '  raw ' + JSON.stringify(v).slice(0, 220));
                         st.odd.push(hhmmss(Date.now()) + ' code ' + c + (q !== null ? ' q' + q : '') + (stt ? ' status ' + stt : '') + (arw ? ' arrow ' + arw : '') + (dr ? ' dir ' + dr : '') + ' light ' + id + ' x' + num(v.trafficLightPositionX) + ' y' + num(v.trafficLightPositionY) + (speedNow() !== null ? ' @' + Math.round(speedNow()) + 'km/h' : ''));
                         if (st.odd.length > 14) st.odd.shift();
                     }
@@ -133,17 +147,14 @@ function createCamLights(log, codes) {
             // 0.7.62: FLASHING AMBER. A flashing amber is sent as the same light alternating code 0 and code 2 about once a second (photo 12:53: 0 q10, 2 q6, 0 q10, 2 q6 ... while slowing
             // from 63 to 38 km/h; the arrow values seen on some reds are the light's own type, not amber). A light that changes between red and green 3 times within 4 s, the last
             // change less than 1.5 s ago, is shown as amber while it keeps doing that.
-            let colE = col;
+            const colE = col;   // 1.0.4: the flashing-amber rule is gone, the colour is what the camera sent
             try {
                 const F = st.flick[key] = st.flick[key] || { c: null, ts: [] };
                 if ((col === 'red' || col === 'green')) {
                     if (F.c !== null && F.c !== col) F.ts.push(now);
+                    if (F.ts.length >= 2 && (!F.flipLogAt || now - F.flipLogAt > 5000)) { F.flipLogAt = now; evt('FLIP', 'light ' + key + ' changed red <-> green ' + F.ts.length + 'x in 4 s, now ' + col); }
                     F.c = col;
                     while (F.ts.length && now - F.ts[0] > 4000) F.ts.shift();
-                }
-                if (F.ts.length >= 3 && now - F.ts[F.ts.length - 1] < 1500 && (col === 'red' || col === 'green')) {
-                    colE = 'amber';
-                    if (!st.flashLogAt || now - st.flashLogAt > 5000) { st.flashLogAt = now; log.info('traffic light camera: flashing amber (light ' + key + ' changed red/green ' + F.ts.length + 'x in 4 s)'); }
                 }
             } catch (e4) { /* next */ }
             const px = num(v.trafficLightPositionX);

@@ -141,7 +141,7 @@ function startHud(ctx) {
             return out;
         };
         // 0.7.26: the colour of the traffic light ahead, from the car's own front camera (KAFAS), and a BMW gong
-        const camL = createCamLights(log, { red: () => settings.get('camRedCode'), amber: () => settings.get('camAmberCode'), green: () => settings.get('camGreenCode') });
+        const camL = createCamLights(log, { red: () => settings.get('camRedCode'), amber: () => settings.get('camAmberCode'), green: () => settings.get('camGreenCode') }, ctx && ctx.dataDir);
         // 0.7.63: MARK AMBER button state and its touch handler, here in startHud's scope next to camL (0.7.61/62 kept them in start(), where camL does not exist: the tap threw and nothing was saved)
         const AMBER_BTN = { x: 900, y: 44, w: 230, h: 38 };
         let amberTapAt = 0, amberTaps = 0, lastDiagTap = 'none yet';
@@ -638,22 +638,18 @@ function startHud(ctx) {
                     // (its point is the middle of the junction, 20 to 30 m beyond the stop line). Standing at a light (below 3 km/h) the colour
                     // stays on with no metres; with no map light the camera's light shows alone up to 80 km/h (above that its lane signals
                     // looked like traffic lights on the motorway)
-                    const cn = camNow ? camNow.col : null;
-                    // 0.7.60: once the camera has shown a colour for a mapped light, that light's metres never come back (after the stop line the camera loses the light, the map's
-                    // point is still 20 to 30 m ahead, and it showed "20 m" again after crossing); forgotten 30 s after the camera last saw it
-                    if (cn && lt && lt.i !== undefined && lt.m !== null) { camSeenIdx = lt.i; camSeenAt = nowT; } else if (camSeenIdx !== null && nowT - camSeenAt > 30000) camSeenIdx = null;
-                    if (cn && cn !== camPrevCol) {
-                        // 0.7.62: the STOP warning (sign and double gong) is removed completely (asked for: it was not reliable)
-                        if ((camPrevCol === 'red' || camPrevCol === 'amber') && cn === 'green') flashUntil = nowT + 4000;     // the switch to green blinks
-                    }
-                    if (cn) { camPrevCol = cn; camPrevAt = nowT; } else if (nowT - camPrevAt > 15000) camPrevCol = null;
+                    // 1.0.4 (redesign): while the car moves the HUD shows only the metres to the map's light, no camera colour at all. Once the car stands (below 3 km/h) it shows
+                    // the latest colour the camera read for the light ahead (kept while standing, forgotten 3 minutes after the camera last read one). Red turning to green gives
+                    // the GO symbol and the gong as before; the amber detection is gone.
+                    const cn = still && camNow ? camNow.col : null;
+                    if (cn && cn !== camPrevCol && camPrevCol === 'red' && cn === 'green') flashUntil = nowT + 4000;     // the switch to green blinks
+                    if (cn) { camPrevCol = cn; camPrevAt = nowT; } else if (!still || nowT - camPrevAt > 180000) camPrevCol = null;
                     if (still && cn) { standCol = cn; standAt = nowT; }
                     let la = null;
-                    if (still && standCol && nowT - standAt < 4000) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: standCol }; litNearAt = nowT; }   // a long red keeps GO armed
+                    if (still && standCol && nowT - standAt < 180000) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: standCol }; litNearAt = nowT; }   // the latest colour stays while standing
                     else {
                         if (!still) standCol = null;
-                        if (lt && lt.m !== null && !cn && lt.i !== camSeenIdx) { la = lt; if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }              // the map's light with its metres until the camera reads the colour
-                        else if (cn && (spd <= 80 || (lt && lt.m !== null))) { la = { kind: 'light', raw: 'trafficLight', m: null, limit: null, colour: cn }; litNearAt = nowT; }
+                        if (!still && lt && lt.m !== null) { la = lt; if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }   // driving: the metres to the light
                     }
                     if (la) {
                         if (nowT < stopUntil && la.colour !== 'green' && !still) la.stop = true;   // no STOP once the car stands
