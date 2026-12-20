@@ -159,6 +159,23 @@ mgu.run({
             // 0.6.0: single channels can be switched off as well (left out of the Live TV page and the channel list while playing)
             const isChHidden = (id) => hidden.ch.indexOf(String(id)) >= 0;
             const chOK = (list) => list.filter((c) => !isChHidden(c.id));
+            // 0.7.0: the order of the categories, set in Customise (up / down), kept per Live TV, Movies, Series; what is not listed follows in the provider's order
+            const ORDER_FILE = path.join(ctx.dataDir, 'order.json');
+            let order = { live: [], movies: [], series: [] };
+            try { const o = JSON.parse(fs.readFileSync(ORDER_FILE, 'utf8')); ['live', 'movies', 'series'].forEach((k) => { if (Array.isArray(o[k])) order[k] = o[k].map(String); }); } catch (e) { /* none yet */ }
+            function byOrder(kind, list) {
+                const o = order[kind];
+                if (!o || !o.length) return list;
+                const pos = {}; o.forEach((id, i) => { pos[id] = i; });
+                return list.map((c, i) => ({ c, i, p: pos[String(c.id)] !== undefined ? pos[String(c.id)] : 1e6 })).sort((a, b) => a.p - b.p || a.i - b.i).map((x) => x.c);
+            }
+            function moveCat(kind, list, id, dir) {
+                const ids = list.map((c) => String(c.id)), i = ids.indexOf(String(id)), j = i + dir;
+                if (i < 0 || j < 0 || j >= ids.length) return;
+                const t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+                order[kind] = ids;
+                try { fs.writeFileSync(ORDER_FILE, JSON.stringify(order)); } catch (e) { log.warn('order: ' + e.message); }
+            }
             let edKind = 'live', edFrom = 'home', edMode = 'cats', edCat = null;
 
             /* ---------- the service ---------- */
@@ -202,7 +219,8 @@ mgu.run({
             function orderedCats() {
                 const mine = {};
                 favs.forEach((f) => { mine[String(f.cat)] = true; });
-                const shown = cats.filter((c) => langOK(c.name) && !isHidden('live', c.id));
+                const shown = byOrder('live', cats).filter((c) => langOK(c.name) && !isHidden('live', c.id));
+                if (order.live.length) return shown;   // your own order rules
                 return shown.filter((c) => mine[String(c.id)]).concat(shown.filter((c) => !mine[String(c.id)]));
             }
             let catsPlaced = false;
@@ -573,7 +591,7 @@ mgu.run({
                 cv.text(kind === 'movies' ? 'Search movies' : 'Search series', spx + 54, A.y + 35, 20, '#7a7a82', M);
                 btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
                 const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, gap = 16, shH = 38 + ph + 50 + 12;
-                const cl = (v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id));
+                const cl = byOrder(kind, v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id));
                 customisePill(cv, A.right - 154, A.y + 4, 154, 46, kind);
                 if (!cl.length) { cv.text(fit(cv, v.err ? 'Could not load: ' + v.err : 'Loading...', 18, gw, M), x0 + 8, top + 40, 18, v.err ? C.red : C.grey, M); return; }
                 const maxS = Math.max(0, cl.length * shH - (A.bottom - top));
@@ -627,7 +645,7 @@ mgu.run({
                 cv.text(kind === 'movies' ? 'Search movies' : 'Search series', spx + 54, A.y + 35, 20, '#7a7a82', M);
                 btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
                 glass(cv, x0, top, colW, A.bottom - top, 18, C.rail);
-                const cl = (v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)), visRows = Math.floor((A.bottom - top - 16) / rowH), maxC = Math.max(0, (cl.length - visRows) * rowH);
+                const cl = byOrder(kind, v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)), visRows = Math.floor((A.bottom - top - 16) / rowH), maxC = Math.max(0, (cl.length - visRows) * rowH);
                 scroll.vcats = Math.min(scroll.vcats, maxC);
                 if (cl.length && !cl.some((c) => c.id === v.sel)) { v.sel = cl[0].id; scroll.vgrid = 0; }   // the languages changed
                 regions.push({ key: 'vcats', x: x0, y: top, w: colW, h: A.bottom - top, max: maxC });
@@ -927,7 +945,7 @@ mgu.run({
                 // 0.5.0: the latest films and series, from the first categories shown: what is left of the page after your own rows
                 const latest = (kind) => {
                     const v = vod[kind]; loadVodCats(kind);
-                    const cl = (v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)).slice(0, 2), seen = {}, all = [];
+                    const cl = byOrder(kind, v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)).slice(0, 2), seen = {}, all = [];
                     cl.forEach((c) => { const L = loadVodList(kind, c.id); if (L) vodShown(L.items || []).forEach((it) => { if (!seen[it.id]) { seen[it.id] = 1; all.push(it); } }); });
                     all.sort((a, b) => (Number(b.added) || 0) - (Number(a.added) || 0) || (Number(b.year) || 0) - (Number(a.year) || 0));
                     return all.slice(0, 24);
@@ -1064,7 +1082,7 @@ mgu.run({
                     });
                     top += 52;
                 }
-                const catList = (edKind === 'live' ? cats : (vod[edKind].cats || [])).filter((c) => langOK(c.name));
+                const catList = byOrder(edKind, edKind === 'live' ? cats : (vod[edKind].cats || [])).filter((c) => langOK(c.name));
                 let list = catList;
                 if (chMode) {
                     if (!catList.some((c) => c.id === edCat)) edCat = catList.length ? catList[0].id : null;
@@ -1125,7 +1143,18 @@ mgu.run({
                         cv.roundRect(x, y, cwid, rh - 8, 16, off ? A_('#ffffff', 0.06) : C.accentDim);
                         cv.circle(x + 28, y + (rh - 8) / 2, 11, off ? A_('#ffffff', 0.2) : C.accent);
                         if (!off) { cv.line(x + 22, y + (rh - 8) / 2, x + 27, y + (rh - 8) / 2 + 5, 3, C.text); cv.line(x + 27, y + (rh - 8) / 2 + 5, x + 35, y + (rh - 8) / 2 - 5, 3, C.text); }
-                        cv.text(fit(cv, chMode ? short(c.name) : catName(c.name), 19, cwid - 80, off ? M : B), x + 54, y + (rh - 8) / 2 + 7, 19, off ? C.grey : C.text, off ? M : B);
+                        const ar = chMode ? 0 : 96;   // room for the up / down arrows
+                        cv.text(fit(cv, chMode ? short(c.name) : catName(c.name), 19, cwid - 80 - ar, off ? M : B), x + 54, y + (rh - 8) / 2 + 7, 19, off ? C.grey : C.text, off ? M : B);
+                        if (!chMode) {
+                            // the arrows are registered before the tile, so they win the tap; up = earlier in the feed
+                            const ay = y + (rh - 8) / 2;
+                            [[-1, x + cwid - 92], [1, x + cwid - 46]].forEach((a) => {
+                                cv.circle(a[1] + 20, ay, 19, A_('#ffffff', 0.14));
+                                const cx2 = a[1] + 20, d = a[0] < 0 ? -1 : 1;   // a chevron: up (d -1) or down (d 1)
+                                cv.line(cx2 - 8, ay - 3 * d, cx2, ay + 5 * d, 3, C.text); cv.line(cx2 + 8, ay - 3 * d, cx2, ay + 5 * d, 3, C.text);
+                                btn(cv, 'edmv_' + edKind + c.id + '_' + a[0], a[1] - 2, y, 44, rh - 8, () => moveCat(edKind, catList, c.id, a[0]), 18);
+                            });
+                        }
                         btn(cv, 'edc_' + (chMode ? 'ch' : edKind) + c.id, x, y, cwid, rh - 8, () => setOff(c, !off), 16);
                     }
                 }
