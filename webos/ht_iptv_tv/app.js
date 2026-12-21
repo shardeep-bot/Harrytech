@@ -15,7 +15,9 @@
     let acc = S.get('acc', null);                 // { server, user, password }
     let favs = S.get('favs', { ch: [], movie: [], series: [] });
     let resume = S.get('resume', {});             // key -> { pos, dur, at, item }
-    let opts = S.get('opts', { live: 'hls', hindi: true });
+    let opts = S.get('opts', {});
+    opts = Object.assign({ live: 'ts', hindi: true, hide4k: false, hide3d: false, statsOn: false, langs: {} }, opts);
+    let catPref = S.get('catpref', { live: { order: [], hidden: {} }, movie: { order: [], hidden: {} }, series: { order: [], hidden: {} } });
 
     /* ---------- helpers ---------- */
     function h(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -127,8 +129,34 @@
         });
         return best;
     }
-    function firstFocus() { const l = focusables().filter((e) => !e.classList.contains('rb')); setFocus(l[0] || focusables()[0] || null); }
-    function onClick(el, fn) { el.classList.add('f'); el._ok = fn; return el; }
+    function firstFocus() { const l = focusables().filter((e) => !e.classList.contains('rb') && !e.classList.contains('top')); setFocus(l[0] || focusables()[0] || null); }
+    function onClick(el, fn) {
+        el.classList.add('f'); el._ok = fn;
+        el.addEventListener('click', (e) => { e.stopPropagation(); setFocus(el); if (el._ok) el._ok(); });   // Magic Remote pointer
+        el.addEventListener('mouseenter', () => { if (el !== cur) setFocus(el); });
+        return el;
+    }
+    const prefixOf = (n) => { const m = /^\s*([A-Za-z]{2,3})\s*[|:\-\/]/.exec(String(n || '')); return m ? m[1].toUpperCase() : ''; };
+    /* the categories as the person wants them: hidden ones, countries, 4K and 3D filters applied, own order first */
+    function shapeCats(kind, cats, all) {
+        const cp = catPref[kind] || { order: [], hidden: {} };
+        let l = cats.filter((c) => {
+            if (all) return true;
+            if (cp.hidden[c.id]) return false;
+            if (opts.hide4k && /\b(4k|uhd|2160)/i.test(c.name)) return false;
+            if (opts.hide3d && /\b3d\b/i.test(c.name)) return false;
+            const p = prefixOf(c.name); if (p && opts.langs[p] === false) return false;
+            return true;
+        });
+        l = hindiFirst(l, (c) => c.name);
+        if (cp.order.length) {
+            const rank = {}; cp.order.forEach((id, i) => { rank[id] = i; });
+            const known = l.filter((c) => rank[c.id] !== undefined).sort((a, b) => rank[a.id] - rank[b.id]);
+            const rest = l.filter((c) => rank[c.id] === undefined);
+            l = known.concat(rest);
+        }
+        return l;
+    }
 
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
@@ -163,28 +191,34 @@
         const b = onClick(h('div', 'btn', 'Try again'), () => open(here.view, here.arg)); main.appendChild(b); setFocus(b);
     }
 
+    function pageHead(title, kind) {
+        const hd = h('div', 'phead'); hd.appendChild(h('h1', '', title));
+        const b = onClick(h('div', 'btn alt top', 'Customise'), () => open('custom', { kind: kind }, true)); hd.appendChild(b);
+        main.appendChild(hd);
+    }
     function chCard(item, list, idx) {
         const c = onClick(h('div', 'card ch'), () => playLive(list, idx));
         const lg = h('div', 'lg');
         if (item.icon) { const im = h('img'); im.src = item.icon; im.onerror = () => im.remove(); lg.appendChild(im); }
         c.appendChild(lg); c.appendChild(h('div', 'nm', item.name));
-        if (heartOn('ch', item.id)) c.appendChild(h('div', 'heart', '♥'));
+        const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh);
         c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); redrawHeart(c, 'ch', item.id); };
+        hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
         return c;
     }
     function poCard(item) {
         const c = onClick(h('div', 'card po'), () => openTitle(item));
         const im = h('div', 'im'); if (item.poster) im.style.backgroundImage = 'url("' + item.poster.replace(/"/g, '%22') + '")';
         c.appendChild(im);
-        if (heartOn(item.kind, item.id)) im.appendChild(h('div', 'heart', '♥'));
+        const hh = h('div', 'heart' + (heartOn(item.kind, item.id) ? ' on' : ''), heartOn(item.kind, item.id) ? '♥' : '♡'); im.appendChild(hh);
+        hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
         c.appendChild(h('div', 'tt', item.name)); c.appendChild(h('div', 'ye', item.year || ' '));
         c._fav = () => { toggleFav(item.kind, { id: item.id, name: item.name, poster: item.poster, year: item.year, ext: item.ext, kind: item.kind }); redrawHeart(c, item.kind, item.id); };
         return c;
     }
     function redrawHeart(c, kind, id) {
-        const host = c.classList.contains('po') ? c.firstChild : c, old = host.querySelector('.heart');
-        if (old) old.remove();
-        if (heartOn(kind, id)) host.appendChild(h('div', 'heart', '♥'));
+        const host = c.classList.contains('po') ? c.firstChild : c, hh = host.querySelector('.heart');
+        if (hh) { const on = heartOn(kind, id); hh.className = 'heart' + (on ? ' on' : ''); hh.textContent = on ? '♥' : '♡'; }
     }
     function openTitle(item) { open(item.kind === 'series' ? 'series-detail' : 'film-detail', item, true); }
 
@@ -228,9 +262,10 @@
             rows.forEach((r) => { const s = h('div', 'shelf'); s.appendChild(h('h2', '', r[0])); const row = h('div', 'row'); r[1].forEach((c) => row.appendChild(c)); s.appendChild(row); sv.appendChild(s); });
         },
         async live(arg) {
-            main.appendChild(h('h1', '', 'Live TV'));
-            const cats = hindiFirst(await liveCats(), (c) => c.name);
-            if (!cats.length) { main.appendChild(h('div', 'msg', 'The server has no live categories.')); return; }
+            pageHead('Live TV', 'live');
+            const cats = shapeCats('live', await liveCats());
+            if (!cats.length) { main.appendChild(h('div', 'msg', 'No live categories to show. Check Customise or Settings > Countries.')); return; }
+            main.appendChild(h('div', 'hint', 'Red button or the heart marks a favourite'));
             const sel = (arg && arg.cat) || (cats[0] && cats[0].id);
             const pills = h('div', 'pills'); main.appendChild(pills);
             let selEl = null;
@@ -290,6 +325,44 @@
                 return w;
             });
         },
+        async custom(arg) {
+            const kind = arg.kind, title = kind === 'live' ? 'Live TV' : kind === 'movie' ? 'Movies' : 'Series';
+            main.appendChild(h('h1', '', 'Customise ' + title));
+            main.appendChild(h('div', 'sub', 'Move a row with the arrows, or hide it. Press Back when you are done.'));
+            const all = await (kind === 'live' ? liveCats() : kind === 'movie' ? filmCats() : seriesCats());
+            const cp = catPref[kind] = catPref[kind] || { order: [], hidden: {} };
+            let list = shapeCats(kind, all, true);
+            const box = h('div', 'cust'); main.appendChild(box);
+            const save = () => { cp.order = list.map((c) => c.id); S.set('catpref', catPref); };
+            function draw(focusKey) {
+                clear(box); let target = null;
+                list.forEach((c, i) => {
+                    const row = h('div', 'crow'); row.appendChild(h('span', 'cn' + (cp.hidden[c.id] ? ' off' : ''), c.name));
+                    const up = onClick(h('div', 'cb', '▲'), () => { if (i > 0) { const t = list[i - 1]; list[i - 1] = list[i]; list[i] = t; save(); draw(c.id + ':u'); } });
+                    const dn = onClick(h('div', 'cb', '▼'), () => { if (i < list.length - 1) { const t = list[i + 1]; list[i + 1] = list[i]; list[i] = t; save(); draw(c.id + ':d'); } });
+                    const tg = onClick(h('div', 'cb wide', cp.hidden[c.id] ? 'Hidden' : 'Shown'), () => { if (cp.hidden[c.id]) delete cp.hidden[c.id]; else cp.hidden[c.id] = true; save(); draw(c.id + ':t'); });
+                    row.appendChild(up); row.appendChild(dn); row.appendChild(tg); box.appendChild(row);
+                    if (focusKey === c.id + ':u') target = up; if (focusKey === c.id + ':d') target = dn; if (focusKey === c.id + ':t') target = tg;
+                });
+                if (!target) target = box.querySelector('.cb'); if (target) setFocus(target);
+            }
+            draw(null);
+        },
+        async langs() {
+            main.appendChild(h('h1', '', 'Countries and languages'));
+            main.appendChild(h('div', 'sub', 'Hide the categories of a country or language everywhere. The code is the start of the category name, like IN or UK.'));
+            const lists = await Promise.all([liveCats(), filmCats(), seriesCats()]);
+            const cnt = {}; lists.forEach((l) => l.forEach((c) => { const p = prefixOf(c.name); if (p) cnt[p] = (cnt[p] || 0) + 1; }));
+            const keys = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+            if (!keys.length) { main.appendChild(h('div', 'msg', 'Your categories have no country codes.')); return; }
+            const box = h('div', 'cust'); main.appendChild(box);
+            keys.forEach((k) => {
+                const row = h('div', 'crow'); row.appendChild(h('span', 'cn', k + '   (' + cnt[k] + ' categories)'));
+                const tg = onClick(h('div', 'cb wide', opts.langs[k] === false ? 'Hidden' : 'Shown'), () => { if (opts.langs[k] === false) delete opts.langs[k]; else opts.langs[k] = false; S.set('opts', opts); tg.textContent = opts.langs[k] === false ? 'Hidden' : 'Shown'; });
+                row.appendChild(tg); box.appendChild(row);
+            });
+            const f = box.querySelector('.f'); if (f) setFocus(f);
+        },
         favs() {
             main.appendChild(h('h1', '', 'Favourites'));
             const sv = h('div', 'shelves'); main.appendChild(sv); let any = false;
@@ -327,8 +400,16 @@
         settings() {
             main.appendChild(h('h1', '', 'Settings'));
             const row = (label, get, fn) => { const b = onClick(h('div', 'btn alt', label + ': ' + get()), () => { fn(); S.set('opts', opts); b.textContent = label + ': ' + get(); }); main.appendChild(b); main.appendChild(h('br')); return b; };
-            row('Live stream format', () => (opts.live === 'hls' ? 'HLS (m3u8)' : 'Transport stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
+            row('Live quality', () => (opts.live === 'hls' ? 'HLS (m3u8, often lower quality)' : 'Original stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
+            row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
+            row('Hide 3D categories', () => (opts.hide3d ? 'yes' : 'no'), () => { opts.hide3d = !opts.hide3d; });
+            row('Stream stats always on', () => (opts.statsOn ? 'on' : 'off'), () => { opts.statsOn = !opts.statsOn; });
+            main.appendChild(onClick(h('div', 'btn alt', 'Countries and languages'), () => open('langs', null, true)));
+            main.appendChild(onClick(h('div', 'btn alt', 'Customise Live TV'), () => open('custom', { kind: 'live' }, true)));
+            main.appendChild(onClick(h('div', 'btn alt', 'Customise Movies'), () => open('custom', { kind: 'movie' }, true)));
+            main.appendChild(onClick(h('div', 'btn alt', 'Customise Series'), () => open('custom', { kind: 'series' }, true)));
+            main.appendChild(h('br'));
             main.appendChild(h('div', 'sub', ' ')).style.height = '16px';
             main.appendChild(h('div', 'sub', acc ? 'Signed in to ' + acc.server.replace(/^https?:\/\//, '') + ' as ' + acc.user : ''));
             main.appendChild(h('br'));
@@ -339,8 +420,9 @@
     };
 
     async function shelves(kind, arg) {
-        main.appendChild(h('h1', '', kind === 'movie' ? 'Movies' : 'Series'));
-        const cats = hindiFirst(await (kind === 'movie' ? filmCats() : seriesCats()), (c) => c.name);
+        pageHead(kind === 'movie' ? 'Movies' : 'Series', kind);
+        const cats = shapeCats(kind, await (kind === 'movie' ? filmCats() : seriesCats()));
+        if (!cats.length) { main.appendChild(h('div', 'msg', 'No categories to show. Check Customise or Settings > Countries.')); return; }
         const sv = h('div', 'shelves'); main.appendChild(sv);
         let loaded = 0;
         const holders = cats.map((c) => { const s = h('div', 'shelf'); const hd = h('div', 'sh'); hd.appendChild(h('h2', '', c.name));
@@ -372,26 +454,48 @@
     /* ---------- player ---------- */
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
     let P = null, barTimer = null, saveTimer = null, infoTimer = null;
-    function showBar() { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => pbar.classList.add('hidden'), 5000); drawBar(); }
+    function showBar(keep) { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => { pbar.classList.add('hidden'); if (P) P.bf = false; }, keep ? 9000 : 5000); drawBar(); }
+    function pbuttons() {
+        if (!P) return [];
+        const fav = P.type === 'live' ? heartOn('ch', P.list[P.idx].id) : false;
+        const favB = { t: (P.type === 'live' ? (fav ? '♥ Favourite' : '♡ Favourite') : '♥ Favourite'), go() { favNow(); } };
+        const stB = { t: 'Stats', go() { toggleInfo(); } };
+        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, stB];
+        return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
+            { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, stB];
+    }
+    function favNow() {
+        if (!P) return;
+        if (P.type === 'live') { const it = P.list[P.idx]; toggleFav('ch', { id: it.id, name: it.name, icon: it.icon }); }
+        else { const m = P.mk, k = m.kind === 'episode' ? 'series' : 'movie', id = m.kind === 'episode' ? m.seriesId : m.id;
+            toggleFav(k, { id: id, name: m.kind === 'episode' ? m.name.replace(/ - S\d+E.*$/, '') : m.name, poster: m.poster, year: m.year, ext: m.ext, kind: k }); }
+    }
     function drawBar() {
         if (!P) return;
         clear(pbar); pbar.appendChild(h('div', 't', P.title));
-        if (P.type === 'live') {
-            pbar.appendChild(h('div', 's', P.epg || ''));
-            pbar.appendChild(h('div', 'k', 'Up / Down: change channel     Info: stream details     Red: favourite     Back: stop'));
-        } else {
+        if (P.type === 'live') pbar.appendChild(h('div', 's', P.epg || ''));
+        else {
             const d = vid.duration || 0, t = vid.currentTime || 0;
             pbar.appendChild(h('div', 's', mmss(t) + (d ? ' / ' + mmss(d) : '') + (vid.paused ? '   (paused)' : '')));
             const bar = h('div', 'bar'), i = h('i'); i.style.width = d ? Math.min(100, t / d * 100) + '%' : '0'; bar.appendChild(i); pbar.appendChild(bar);
-            pbar.appendChild(h('div', 'k', 'OK: pause     Left / Right: 10 seconds     Info: stream details     Back: stop'));
         }
+        const row = h('div', 'pbtns'); P.btns = pbuttons();
+        if (P.bi >= P.btns.length) P.bi = 0;
+        P.btns.forEach((b, i) => {
+            const e = h('div', 'pb' + (P.bf && i === P.bi ? ' focus' : ''), b.t);
+            e.addEventListener('click', (ev) => { ev.stopPropagation(); P.bi = i; b.go(); showBar(true); });
+            row.appendChild(e);
+        });
+        pbar.appendChild(row);
+        pbar.appendChild(h('div', 'k', P.type === 'live' ? 'Up / Down: change channel     Left / Right: buttons     Info: stats     Red: favourite     Back: stop'
+            : 'Left / Right: 10 seconds     Down: buttons     OK: pause     Info: stats     Back: stop'));
     }
     function stat() {
         if (pinfo.classList.contains('hidden')) return;
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
-        const rows = [['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
-            ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')]];
+        const rows = [['Format', P && P.src ? (/\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
+            ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
     function toggleInfo() {
@@ -403,7 +507,8 @@
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
     }
     function openPlayer(p) {
-        stopPlayer(true); P = p; $('player').classList.remove('hidden'); showBar();
+        stopPlayer(true); P = p; P.bf = false; P.bi = 0; $('player').classList.remove('hidden'); showBar();
+        if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo();
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
     }
     async function playLive(list, idx) {
@@ -434,7 +539,7 @@
     }
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
     vid.addEventListener('playing', () => pmsg.classList.add('hidden'));
-    vid.addEventListener('waiting', () => { if (P) { pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });
+    vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });
     vid.addEventListener('timeupdate', () => { if (P && P.type === 'file' && !pbar.classList.contains('hidden')) drawBar(); });
     vid.addEventListener('ended', () => {
         if (!P || P.type !== 'file') return;
@@ -446,6 +551,8 @@
         if (P.type === 'live' && P.tried === 0) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
         pmsg.textContent = P.type === 'live' ? 'This channel will not play. Press up or down for another one.' : 'This title will not play on the TV (' + P.mk.ext + ').'; pmsg.classList.remove('hidden'); showBar();
     });
+    $('player').addEventListener('mousemove', () => { if (P) showBar(P.bf); });
+    $('player').addEventListener('click', () => { if (P) showBar(); });
     function zap(d) {
         if (!P || P.type !== 'live') return;
         const n = P.idx + d; if (n < 0 || n >= P.list.length) return; playLive(P.list, n);
@@ -459,10 +566,19 @@
             e.preventDefault();
             if (k === K.BACK || k === K.ESC || k === K.BS || k === K.STOP) { stopPlayer(); return; }
             if (k === K.INFO) { toggleInfo(); return; }
-            if (k === K.RED && P.type === 'live') { const it = P.list[P.idx]; toggleFav('ch', { id: it.id, name: it.name, icon: it.icon }); return; }
+            if (k === K.RED) { favNow(); showBar(); return; }
+            const barUp = !pbar.classList.contains('hidden');
+            if (P.bf && barUp) {                                       // on the buttons
+                if (k === K.LEFT) { P.bi = (P.bi + P.btns.length - 1) % P.btns.length; showBar(true); return; }
+                if (k === K.RIGHT) { P.bi = (P.bi + 1) % P.btns.length; showBar(true); return; }
+                if (k === K.OK) { const b = P.btns[P.bi]; if (b) b.go(); showBar(true); return; }
+                if (k === K.UP || k === K.DOWN) { P.bf = false; if (P.type === 'live') { zap(k === K.UP ? -1 : 1); } showBar(); return; }
+            }
             if (k === K.UP || k === K.CHUP) { P.type === 'live' ? zap(-1) : showBar(); return; }
-            if (k === K.DOWN || k === K.CHDN) { P.type === 'live' ? zap(1) : showBar(); return; }
-            if (P.type === 'file') {
+            if (k === K.DOWN || k === K.CHDN) { if (P.type === 'live') zap(1); else { P.bf = true; P.bi = 0; showBar(true); } return; }
+            if (P.type === 'live') {
+                if (k === K.LEFT || k === K.RIGHT || k === K.OK) { P.bf = true; P.bi = k === K.LEFT ? 0 : k === K.RIGHT ? 1 : 2; showBar(true); return; }
+            } else {
                 if (k === K.LEFT || k === K.RW) { vid.currentTime = Math.max(0, vid.currentTime - 10); showBar(); return; }
                 if (k === K.RIGHT || k === K.FF) { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); showBar(); return; }
                 if (k === K.OK || k === K.PLAY || k === K.PAUSE) { if (k === K.PAUSE || (k === K.OK && !vid.paused)) vid.pause(); else vid.play(); showBar(); return; }
