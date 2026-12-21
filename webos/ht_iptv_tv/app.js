@@ -16,7 +16,7 @@
     let favs = S.get('favs', { ch: [], movie: [], series: [] });
     let resume = S.get('resume', {});             // key -> { pos, dur, at, item }
     let opts = S.get('opts', {});
-    opts = Object.assign({ live: 'ts', hindi: true, hide4k: false, hide3d: false, statsOn: false, langs: {} }, opts);
+    opts = Object.assign({ fit: 'cover', live: 'ts', hindi: true, hide4k: false, hide3d: false, statsOn: false, langs: {} }, opts);
     let catPref = S.get('catpref', { live: { order: [], hidden: {} }, movie: { order: [], hidden: {} }, series: { order: [], hidden: {} } });
 
     /* ---------- helpers ---------- */
@@ -400,6 +400,7 @@
         settings() {
             main.appendChild(h('h1', '', 'Settings'));
             const row = (label, get, fn) => { const b = onClick(h('div', 'btn alt', label + ': ' + get()), () => { fn(); S.set('opts', opts); b.textContent = label + ': ' + get(); }); main.appendChild(b); main.appendChild(h('br')); return b; };
+            row('Picture size', fitName, () => { cycleFit(); });
             row('Live quality', () => (opts.live === 'hls' ? 'HLS (m3u8, often lower quality)' : 'Original stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
@@ -452,6 +453,10 @@
     }
 
     /* ---------- player ---------- */
+    const FITS = [['cover', 'Fill (crops the edges)'], ['contain', 'Fit (black bars)'], ['fill', 'Stretch']];
+    const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
+    function applyFit() { $('video').style.objectFit = opts.fit; }
+    function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
     let P = null, barTimer = null, saveTimer = null, infoTimer = null;
     function showBar(keep) { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => { pbar.classList.add('hidden'); if (P) P.bf = false; }, keep ? 9000 : 5000); drawBar(); }
@@ -460,9 +465,10 @@
         const fav = P.type === 'live' ? heartOn('ch', P.list[P.idx].id) : false;
         const favB = { t: (P.type === 'live' ? (fav ? '♥ Favourite' : '♡ Favourite') : '♥ Favourite'), go() { favNow(); } };
         const stB = { t: 'Stats', go() { toggleInfo(); } };
-        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, stB];
+        const fitB = { t: 'Picture', go() { cycleFit(); } };
+        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB];
         return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
-            { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, stB];
+            { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB];
     }
     function favNow() {
         if (!P) return;
@@ -487,7 +493,7 @@
             row.appendChild(e);
         });
         pbar.appendChild(row);
-        pbar.appendChild(h('div', 'k', P.type === 'live' ? 'Up / Down: change channel     Left / Right: buttons     Info: stats     Red: favourite     Back: stop'
+        pbar.appendChild(h('div', 'k', P.type === 'live' ? 'Up / Down: change channel     Left / Right: buttons     Info: stats     Red: favourite     Green: picture size     Back: stop'
             : 'Left / Right: 10 seconds     Down: buttons     OK: pause     Info: stats     Back: stop'));
     }
     function stat() {
@@ -567,6 +573,7 @@
             if (k === K.BACK || k === K.ESC || k === K.BS || k === K.STOP) { stopPlayer(); return; }
             if (k === K.INFO) { toggleInfo(); return; }
             if (k === K.RED) { favNow(); showBar(); return; }
+            if (k === 404) { cycleFit(); showBar(); return; }   // green
             const barUp = !pbar.classList.contains('hidden');
             if (P.bf && barUp) {                                       // on the buttons
                 if (k === K.LEFT) { P.bi = (P.bi + P.btns.length - 1) % P.btns.length; showBar(true); return; }
@@ -598,5 +605,6 @@
     setInterval(() => { if (P && P.type === 'file' && !vid.paused) saveResume(); }, 15000);
 
     /* ---------- start ---------- */
+    applyFit();
     if (acc && acc.server) open('home'); else open('login');
 })();
