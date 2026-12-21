@@ -1442,6 +1442,7 @@ mgu.run({
                     if (cf & 1) names.push('minor'); if (cf & 2) names.push('major'); if (cf & 16) names.push('ref frame'); if (cf & 32) names.push('ref list'); if (cf & 12) names.push('field');
                     kv('Corrupted pictures', pb.corrupt != null ? pb.corrupt + (pb.corrupt && names.length ? ' (' + names.join(', ') + ')' : '') : '-');
                 }
+                if (!film) kv('Lost packets', pb.tsLost != null ? pb.tsLost + (pb.tsHeals ? ', restarted ' + pb.tsHeals + 'x' : '') : '-');   // 0.7.5: stream packets that never arrived (service 0.1.6)
                 kv('Late', pb.late != null ? pb.late : '-');
                 const extra = Object.keys(v).filter((k) => ['codec', 'w', 'h', 'fps', 'profile', 'interlaced'].indexOf(k) < 0 && typeof v[k] !== 'object').slice(0, 3);
                 extra.forEach((k) => kv(k, v[k]));
@@ -1450,7 +1451,7 @@ mgu.run({
                 cv.roundRect(px, py, pw2, ph2, 16, A_('#000000', 0.72));
                 rows.forEach((r, i) => {
                     const col = Math.floor(i / nr), ry = py + 28 + (i % nr) * rh, cx = px + 18 + col * 345;
-                    const hot = (r[0] === 'Failed decodes' || r[0] === 'Corrupted pictures') && parseInt(r[1], 10) > 0;
+                    const hot = (r[0] === 'Failed decodes' || r[0] === 'Corrupted pictures' || r[0] === 'Lost packets') && parseInt(r[1], 10) > 0;
                     cv.text(r[0], cx, ry, 16, '#b0b0b8', M);
                     cv.text(fit(cv, r[1], 16, 170, B), cx + 165, ry, 16, hot ? C.amber : C.text, B);
                 });

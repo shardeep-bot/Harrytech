@@ -52,6 +52,7 @@ const FIRST_DATA_MS = 15000;       // ... before its first bytes (the server tun
 const ASCII = { 'ș': 's', 'ş': 's', 'Ș': 'S', 'Ş': 'S', 'ț': 't', 'ţ': 't', 'Ț': 'T', 'Ţ': 'T', '„': '"', '“': '"', '”': '"', '«': '"', '»': '"',
     '‘': "'", '’': "'", '‚': "'", '–': '-', '—': '-', '…': '...', ' ': ' ', 'ß': 'ss', 'æ': 'ae', 'Æ': 'AE', 'ø': 'o', 'Ø': 'O',
     'œ': 'oe', 'Œ': 'OE', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D' };
+const { createTsMon } = require('./tsmon');
 function ascii(s) {
     return String(s == null ? '' : s).replace(/[\s\S]/g, (ch) => (ASCII[ch] !== undefined ? ASCII[ch] : ch)).normalize('NFD').replace(/[̀-ͯ]/g, '')
         .replace(/[^\x20-\x7e]/g, '');
@@ -90,6 +91,7 @@ function createPlayback(o) {
     async function open(c, why) {
         const id = ++ids;
         c.id = id; c.stream = null; c.player = { state: 'starting', fields: 0, interlaced: false }; c.played = false;
+        c.ts = createTsMon();   // 0.1.6: counts packets lost on the way (a jump in the stream's counters)
         c.openedAt = now(); c.answered = false;
         set('loading'); phase('stream');
         log('stream ' + id + ': ' + c.ch.name + ' with ' + c.profile + (why ? ' (' + why + ')' : ''));
@@ -121,6 +123,16 @@ function createPlayback(o) {
             if (cur !== c || c.id !== id) return;
             c.bytes += d.length;
             c.lastData = now(); c.gotData = true;
+            try {
+                c.ts.feed(d, now());
+                // 0.1.6: packets lost again and again: the picture built on them stays broken until the next full picture, so the stream is opened again (not more than once in 30 s)
+                if (c.ts.recent(now(), 5000) >= 2 && now() - (c.healAt || 0) > 30000) {
+                    c.healAt = now(); c.heals = (c.heals || 0) + 1;
+                    log('stream ' + id + ': ' + c.ts.m.lost + ' packets lost so far (' + c.ts.m.jumps + ' gaps): opened again for a clean picture');
+                    ended('packets lost in the stream', 'heal');
+                    return;
+                }
+            } catch (e) { /* the count must never stop the picture */ }
             if (!sink.data(id, d)) {
                 // held back by the player's pipe, not by the server: the watch below waits
                 res.pause(); c.held = true;
@@ -316,7 +328,7 @@ function createPlayback(o) {
         const c = cur;
         return Object.assign({}, st, {
             channel: c ? c.ch : null, profile: c ? c.profile : null, setting: prefs.profile, adaptive: prefs.adaptive, ladder: ladder(),
-            lowered: !!(c && c.profile !== ladder()[0]), badProfiles: c && c.bad ? Object.keys(c.bad) : [], reconnects: c ? c.reconnects : 0, since: c ? c.startedAt : null,
+            lowered: !!(c && c.profile !== ladder()[0]), badProfiles: c && c.bad ? Object.keys(c.bad) : [], reconnects: c ? c.reconnects : 0, tsLost: c && c.ts ? c.ts.m.lost : 0, tsGaps: c && c.ts ? c.ts.m.jumps : 0, tsHeals: c ? c.heals || 0 : 0, since: c ? c.startedAt : null,
             kbytes: c && c.bytes ? Math.round(c.bytes / 1024) : 0,
             video: c && c.player.video ? c.player.video : null, interlaced: !!(c && c.player.interlaced), fields: c ? c.player.fields : 0,
             audioError: c ? c.player.audioError || null : null, buffered: c ? c.player.buffered : null,
