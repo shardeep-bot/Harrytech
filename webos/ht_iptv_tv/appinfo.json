@@ -1,6 +1,6 @@
 {
   "id": "com.harrytech.iptv",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "vendor": "Harrytech",
   "type": "web",
   "main": "index.html",

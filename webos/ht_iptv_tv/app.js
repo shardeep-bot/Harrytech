@@ -162,11 +162,20 @@
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'home';
     const RAIL = [['home', 'Home'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['favs', 'Favourites'], ['search', 'Search'], ['settings', 'Settings']];
+    const IC = {
+        home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+        live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
+        movies: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4l-2 5M13 4l-2 5M18 4l-2 5"/>',
+        series: '<rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 4h14v13M9 12l3 2-3 2z"/>',
+        favs: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+        search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
+        settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
+    };
     function drawRail() {
         clear(rail);
         const lg = h('div', 'logo'); lg.innerHTML = 'HT <b>IPTV</b>'; rail.appendChild(lg);
         RAIL.forEach((r) => {
-            const b = h('div', 'rb' + (r[0] === railKey ? ' on' : ''), r[1]);
+            const b = h('div', 'rb' + (r[0] === railKey ? ' on' : '')); b.innerHTML = '<svg viewBox="0 0 24 24">' + IC[r[0]] + '</svg>'; b.appendChild(h('span', '', r[1]));
             onClick(b, () => { stack = []; open(r[0]); });
             rail.appendChild(b);
         });
@@ -176,7 +185,7 @@
         here = { view: view, arg: arg };
         if (RAIL.some((r) => r[0] === view)) railKey = view;
         drawRail();
-        clear(main);
+        clear(main); main.className = view === 'login' ? 'loginmain' : '';
         const fn = VIEWS[view];
         Promise.resolve(fn(arg)).then(() => { if (!cur || !document.body.contains(cur) || !cur.offsetParent) firstFocus(); }).catch((e) => fail(e));
     }
@@ -198,9 +207,12 @@
     }
     function chCard(item, list, idx) {
         const c = onClick(h('div', 'card ch'), () => playLive(list, idx));
+        let hue = 0; for (let q = 0; q < item.name.length; q++) hue = (hue * 31 + item.name.charCodeAt(q)) % 360;
+        c.style.background = 'linear-gradient(145deg, hsl(' + hue + ',48%,24%), hsl(' + ((hue + 50) % 360) + ',52%,13%))';
         const lg = h('div', 'lg');
-        if (item.icon) { const im = h('img'); im.src = item.icon; im.onerror = () => im.remove(); lg.appendChild(im); }
-        c.appendChild(lg); c.appendChild(h('div', 'nm', item.name));
+        const ini = h('span', 'ini', (item.name.replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
+        if (item.icon) { const im = h('img'); im.src = item.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
+        c.appendChild(lg); c.appendChild(h('div', 'nm', item.name)); c.appendChild(h('div', 'live', 'LIVE'));
         const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh);
         c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); redrawHeart(c, 'ch', item.id); };
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
@@ -250,16 +262,41 @@
             main.appendChild(go); setFocus(a);
         },
         async home() {
-            main.appendChild(h('h1', '', 'Home'));
-            const rows = [];
-            const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
-            if (cont.length) rows.push(['Continue watching', cont.map((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; return c; })]);
-            if (favs.ch.length) rows.push(['Favourite channels', favs.ch.map((x, i) => chCard(x, favs.ch, i))]);
-            if (favs.movie.length) rows.push(['Favourite movies', favs.movie.map((x) => poCard(x))]);
-            if (favs.series.length) rows.push(['Favourite series', favs.series.map((x) => poCard(x))]);
-            if (!rows.length) { main.appendChild(h('div', 'msg', 'Pick Live TV, Movies or Series on the left. Press the red button on a channel or title to add it to your favourites.')); return; }
+            const heroHost = h('div'); main.appendChild(heroHost);
             const sv = h('div', 'shelves'); main.appendChild(sv);
-            rows.forEach((r) => { const s = h('div', 'shelf'); s.appendChild(h('h2', '', r[0])); const row = h('div', 'row'); r[1].forEach((c) => row.appendChild(c)); s.appendChild(row); sv.appendChild(s); });
+            function shelf(title, cards) { const sh = h('div', 'shelf'); sh.appendChild(h('h2', '', title)); const row = h('div', 'row'); cards.forEach((c) => row.appendChild(c)); sh.appendChild(row); return sh; }
+            const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
+            if (cont.length) sv.appendChild(shelf('Continue watching', cont.map((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; return c; })));
+            if (favs.ch.length) sv.appendChild(shelf('Your channels', favs.ch.map((x, i) => chCard(x, favs.ch, i))));
+            if (favs.movie.length) sv.appendChild(shelf('Your movies', favs.movie.map((x) => poCard(x))));
+            if (favs.series.length) sv.appendChild(shelf('Your series', favs.series.map((x) => poCard(x))));
+            const first = sv.querySelector('.f'); if (first) setFocus(first);
+            // the rest loads while it is on screen: a big featured title, then films and series from the first categories
+            let films = [], shows = [];
+            try {
+                const mc = shapeCats('movie', await filmCats()), sc = shapeCats('series', await seriesCats());
+                if (here && here.view !== 'home') return;
+                if (mc[0]) films = (await filmsIn(mc[0].id)).slice(0, 16);
+                if (sc[0]) shows = (await seriesIn(sc[0].id)).slice(0, 16);
+                if (here && here.view !== 'home') return;
+                if (films[1]) sv.appendChild(shelf('Movies: ' + mc[0].name, films.map((x) => poCard(x))));
+                if (shows[0]) sv.appendChild(shelf('Series: ' + sc[0].name, shows.map((x) => poCard(x))));
+                if (mc[1]) { const l2 = (await filmsIn(mc[1].id)).slice(0, 16); if (here && here.view !== 'home') return; if (l2[0]) sv.appendChild(shelf('Movies: ' + mc[1].name, l2.map((x) => poCard(x)))); }
+            } catch (e) { if (e.auth) { fail(e); return; } }
+            const hi = cont.length ? Object.assign({}, cont[0].item, { kind: cont[0].item.kind === 'episode' ? 'series' : cont[0].item.kind, id: cont[0].item.kind === 'episode' ? cont[0].item.seriesId : cont[0].item.id }) : (films[0] || shows[0]);
+            if (hi) {
+                const hero = h('div', 'hero'); const url = hi.poster ? 'url("' + hi.poster.replace(/"/g, '%22') + '")' : '';
+                const hb = h('div', 'hb'); hb.style.backgroundImage = url; hero.appendChild(hb); hero.appendChild(h('div', 'hs'));
+                const hp = h('div', 'hp'); hp.style.backgroundImage = url; hero.appendChild(hp);
+                const ht = h('div', 'ht'); ht.appendChild(h('div', 'tag', cont.length ? 'CONTINUE WATCHING' : 'FEATURED'));
+                ht.appendChild(h('h3', '', hi.name)); ht.appendChild(h('div', 'meta', (hi.kind === 'series' ? 'Series' : 'Movie') + (hi.year ? '   ·   ' + hi.year : '')));
+                ht.appendChild(onClick(h('div', 'btn', cont.length ? 'Resume' : 'Watch now'), () => (cont.length ? playResume(cont[0]) : openTitle(hi))));
+                ht.appendChild(onClick(h('div', 'btn alt', 'More info'), () => openTitle(hi)));
+                hero.appendChild(ht); heroHost.appendChild(hero);
+                sv.style.height = 'auto'; sv.style.overflow = 'visible';   // the page scrolls under the big picture
+                if (!cur || !document.body.contains(cur)) { const f = hero.querySelector('.f'); if (f) setFocus(f); }
+            }
+            if (!sv.children.length && !hi) main.appendChild(h('div', 'msg', 'Pick Live TV, Movies or Series on the left.'));
         },
         async live(arg) {
             pageHead('Live TV', 'live');
@@ -444,6 +481,7 @@
         holders.forEach((row, i) => { const hd = row.parentNode.firstChild.lastChild; hd._onfocus = () => load(i + 4); });
     }
     function detailShell(item, poster, info, actions) {
+        if (poster) { const bd = h('div', 'bd'); const b1 = h('div', 'b1'); b1.style.backgroundImage = 'url("' + poster.replace(/"/g, '%22') + '")'; bd.appendChild(b1); bd.appendChild(h('div', 'b2')); main.insertBefore(bd, main.firstChild); }
         const d = h('div', 'detail'); const pp = h('div', 'pp'); if (poster) pp.style.backgroundImage = 'url("' + poster.replace(/"/g, '%22') + '")'; d.appendChild(pp);
         const tx = h('div', 'tx'); tx.appendChild(h('h1', '', item.name));
         const bits = [item.year || yearOf(info.releasedate || info.releaseDate), info.genre, info.rating && Number(info.rating) ? '★ ' + Number(info.rating).toFixed(1) : '', info.duration || ''].filter(Boolean).join('   ·   ');
@@ -478,7 +516,7 @@
     }
     function drawBar() {
         if (!P) return;
-        clear(pbar); pbar.appendChild(h('div', 't', P.title));
+        clear(pbar); { const tt = h('div', 't'); if (P.type === 'live') tt.appendChild(h('span', 'livebadge', 'LIVE')); tt.appendChild(document.createTextNode(P.title)); pbar.appendChild(tt); }
         if (P.type === 'live') pbar.appendChild(h('div', 's', P.epg || ''));
         else {
             const d = vid.duration || 0, t = vid.currentTime || 0;
@@ -501,7 +539,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         const rows = [['Format', P && P.src ? (/\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
-            ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)]];
+            ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
     function toggleInfo() {
@@ -548,6 +586,7 @@
     vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });
     vid.addEventListener('timeupdate', () => { if (P && P.type === 'file' && !pbar.classList.contains('hidden')) drawBar(); });
     vid.addEventListener('ended', () => {
+        if (P && P.type === 'live') { P.fixes = (P.fixes || 0) + 1; startVideo(urlLive(P.id, /\.m3u8/.test(P.src) ? 'm3u8' : 'ts')); return; }
         if (!P || P.type !== 'file') return;
         const key = P.key; if (resume[key]) delete resume[key]; S.set('resume', resume);
         if (P.queue.length) { const n = P.queue.shift(), q = P.queue; playFile(n, 0, q); } else stopPlayer();
@@ -559,6 +598,20 @@
     });
     $('player').addEventListener('mousemove', () => { if (P) showBar(P.bf); });
     $('player').addEventListener('click', () => { if (P) showBar(); });
+    /* a live channel that stops moving is opened again by itself: after 7 s without progress the same stream again,
+       the next time the other format, then back and forth; a film is left alone (it may be paused or buffering on purpose) */
+    let wdPos = -1, wdAt = 0;
+    setInterval(() => {
+        if (!P || P.type !== 'live') { wdPos = -1; return; }
+        const t = vid.currentTime, now = Date.now();
+        if (vid.paused && !P.bf && vid.readyState > 2) { wdPos = t; wdAt = now; return; }
+        if (t !== wdPos) { wdPos = t; wdAt = now; if (P.fixing) { P.fixing = false; pmsg.classList.add('hidden'); } return; }
+        if (now - wdAt < 7000 || P.src === undefined) return;
+        wdAt = now; P.fixes = (P.fixes || 0) + 1; P.fixing = true;
+        const other = /\.m3u8/.test(P.src) ? 'ts' : 'm3u8', ext = P.fixes % 3 === 0 ? other : (/\.m3u8/.test(P.src) ? 'm3u8' : 'ts');
+        pmsg.textContent = 'Stream stopped, reconnecting...'; pmsg.classList.remove('hidden');
+        startVideo(urlLive(P.id, ext)); P.tried = 1;
+    }, 2000);
     function zap(d) {
         if (!P || P.type !== 'live') return;
         const n = P.idx + d; if (n < 0 || n >= P.list.length) return; playLive(P.list, n);
