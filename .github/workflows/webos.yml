@@ -1,0 +1,37 @@
+# Builds the LG webOS app (webos/ht_iptv_tv) into an installable .ipk on every push that changes it,
+# and publishes it to the release "webos-latest" as ht-iptv-tv.ipk (always the newest build).
+name: Build webOS app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'webos/ht_iptv_tv/**'
+      - '.github/workflows/webos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Package
+        run: |
+          npm i --no-audit --no-fund @webos-tools/cli
+          npx ares-package webos/ht_iptv_tv -o out
+          VER=$(python3 -c "import json;print(json.load(open('webos/ht_iptv_tv/appinfo.json'))['version'])")
+          cp out/com.harrytech.iptv_*_all.ipk out/ht-iptv-tv.ipk
+          echo "VER=$VER" >> "$GITHUB_ENV"
+      - name: Publish as webos-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete webos-latest --cleanup-tag --yes 2>/dev/null || true
+          gh release create webos-latest out/ht-iptv-tv.ipk --target "${{ github.sha }}" --title "HT IPTV for LG TV $VER" \
+            --notes "HT IPTV for LG webOS $VER. Install: ares-install -d tv ht-iptv-tv.ipk" --prerelease

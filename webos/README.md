@@ -1,8 +1,8 @@
 # HT IPTV for LG webOS
 
-Sideload (LG Developer Mode on, TV registered with `ares-setup-device`, name e.g. `tv`):
+Every push that changes `webos/ht_iptv_tv` is built automatically into the release `webos-latest`.
+Sideload (LG Developer Mode on, TV registered with `ares-setup-device` as `tv`):
 
-    curl -LO https://github.com/shardeep-bot/Harrytech/raw/main/webos/com.harrytech.iptv_0.2.0_all.ipk
-    npm i -g @webos-tools/cli
-    ares-install -d tv com.harrytech.iptv_0.2.0_all.ipk
+    curl -L -o ht-iptv-tv.ipk https://github.com/shardeep-bot/Harrytech/releases/download/webos-latest/ht-iptv-tv.ipk
+    ares-install -d tv ht-iptv-tv.ipk
     ares-launch -d tv com.harrytech.iptv
