@@ -105,6 +105,35 @@ function roadOf(b) {
     return els.map((x) => (x && typeof x.text === 'string' ? x.text : '')).filter((s) => s).join(' ').trim();
 }
 
+/**
+ * Where the exit leads ("Munchen", "Flughafen"): any other text the car sends with the manoeuvre, in fields named like
+ * towards / destination / signpost / exit name, or in the description's pieces after the first (the first is the road).
+ * Not a number-only piece. '' when none. Shown on the HUD sign under the road; never logged.
+ */
+function towardsOf(b, road) {
+    const out = [], seen = {};
+    const add = (t) => {
+        if (typeof t !== 'string') return;
+        const x = t.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!x || x.length > 60 || /^[\d\s.,]+$/.test(x) || (road && road.indexOf(x) === 0 && x.length === road.length)) return;
+        const k = x.toLowerCase();
+        if (seen[k]) return;
+        seen[k] = 1; out.push(x);
+    };
+    const walk = (v, depth) => {
+        if (depth > 3 || v === null || v === undefined) return;
+        if (typeof v === 'string') { add(v); return; }
+        if (Array.isArray(v)) { v.slice(0, 6).forEach((x) => walk(x, depth + 1)); return; }
+        if (isObj(v)) { if (typeof v.text === 'string') add(v.text); else Object.keys(v).slice(0, 12).forEach((k) => { if (!/^(type|kind|id)$/i.test(k)) walk(v[k], depth + 1); }); }
+    };
+    try {
+        Object.keys(b || {}).forEach((k) => { if (/toward|destin|signpost|sign|exitname|exitlabel|direction.*(text|name)/i.test(k) && !/distance|position|type$/i.test(k)) walk(b[k], 0); });
+        const els = b && b.description && Array.isArray(b.description.elements) ? b.description.elements : [];
+        els.slice(1, 8).forEach((x) => { if (x && typeof x.text === 'string') add(x.text); });
+    } catch (e) { /* none */ }
+    return out.slice(0, 3).join(' \u00b7 ');
+}
+
 /** Text safe for one log line or the HUD's fonts: no control characters, any space as a plain one. */
 function safeLog(t) { return String(t).replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\s\u00a0\u2000-\u200b\u202f\u205f\u3000]+/g, ' ').trim(); }
 const FRACTIONS = { '\u00bd': '.5', '\u00bc': '.25', '\u00be': '.75' };
@@ -183,6 +212,7 @@ function decodeEvent(e) {
     const dtd = Number(b.distanceToDestination);
     const m = { kind: null, dir: null, geom: null, exit: null, exitAngle: null, side: null, flag: null, stop: null, dist: d.dist, unit: d.unit, uk: d.uk, road: roadOf(b), unreliable: b.unreliable === true,
         dtd: isFinite(dtd) && dtd >= 0 ? dtd : null };
+    m.towards = towardsOf(b, m.road);
     switch (u.kind) {
     case 'intersection':
         m.kind = 'turn'; m.dir = enumOf('TurnDirection', b.direction) || 'NONE'; m.geom = geomOf(b);

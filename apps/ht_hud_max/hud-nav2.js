@@ -27,7 +27,7 @@ function drawSign(cv, m, opts) {
     const col = (opts && opts.color) || [255, 255, 255, 255];
     const dim = mix('#000000', col, 0.45), soft = withAlpha(col, 0.88);
     const unit = m.unit || '', hasL = !!(m.lanes && m.lanes.lanes && m.lanes.lanes.length);
-    const H = hasL ? RH : 104;
+    const H = hasL ? RH : 118;
     void H;                                             // no card behind it: on the glass a fill is haze over the road
     // arrow top left, the distance beside it
     N.drawArrow(cv, m, 38, 36, 0.78, col, dim);
@@ -63,6 +63,8 @@ function drawSign(cv, m, opts) {
             else N.wrap(cv, road, 15, RW - 12, B, 2).forEach((l, i) => cv.text(l, 6, 86 + i * 16, 15, col, B));
         }
     }
+    // where the exit leads (the car's own towards / destination text, when it sends one), small under the road
+    if (m.towards) { const t = N.wrap(cv, N.foldText(m.towards), 15, RW - 12, B, 1)[0]; if (t) cv.text(t, 6, hasL ? 108 : 112, 15, soft, R); }
     // the lanes on the band
     if (hasL) {
         const L = N.laneWindow(m.lanes), n = Math.min(L.lanes.length, 6), w = Math.min(32, (RW - 16) / n), k = Math.min(1.05, w / 22 * 1.05);
