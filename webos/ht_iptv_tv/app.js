@@ -160,7 +160,19 @@
     /* a row of categories or seasons keeps the chosen one in view */
     const lastCat = {};
     function showPill(row, p) { if (p) row.scrollLeft += p.getBoundingClientRect().left - row.getBoundingClientRect().left - 300; }
+    /* in a screen of lanes, up and down go to the start of the lane above or below */
+    function laneMove(dir) {
+        const sh = cur.closest('.shelves .shelf'); if (!sh) return null;
+        const inRow = cur.parentNode.classList.contains('row'), all = cur.classList.contains('all');
+        if (dir === 'right') return inRow && !cur.nextElementSibling ? sh.querySelector('.all') : null;       // past the last one: See all
+        if ((dir !== 'up' && dir !== 'down') || !(inRow || all)) return null;
+        const to = dir === 'up' ? sh.previousElementSibling : all ? sh : sh.nextElementSibling;
+        const row = to && to.querySelector('.row'), first = row && row.querySelector('.f');
+        if (first) row.scrollLeft = 0;
+        return first || null;
+    }
     function nearest(dir) {
+        const lane = laneMove(dir); if (lane) return lane;
         const list = focusables(), a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
         const area = (dir === 'up' || dir === 'down') && cur.closest('.shelves,.gridwrap,.cust,.eps');       // rows scrolled out of sight come before anything outside the list
         let best = null, bs = 1e12, inside = false;
@@ -614,15 +626,14 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.0.2';
+    const APP_VERSION = '1.0.3';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.0.3', date: '23 Dec 2026', notes: [
+            'Up and down between lanes go to the start of the lane.'] },
         { v: '1.0.2', date: '23 Dec 2026', notes: [
             'Search results are grouped by category, so you can see where each title was found.',
-            'Statistics show the full stream address, including your login.'] },
-        { v: '1.0.1', date: '23 Dec 2026', notes: [
-            'Hiding or showing a category keeps your place in the list.',
-            'Up goes back through the rows before it goes to Search.'] }
+            'Statistics show the full stream address, including your login.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
