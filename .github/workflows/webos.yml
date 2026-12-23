@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'webos/ht_iptv_tv/**'
+      - 'webos/ht_iptv_relay/**'
       - '.github/workflows/webos.yml'
   workflow_dispatch:
 
@@ -24,7 +25,8 @@ jobs:
       - name: Package
         run: |
           npm i --no-audit --no-fund @webos-tools/cli
-          npx ares-package webos/ht_iptv_tv -o out
+          cp webos/ht_iptv_tv/livebuf.js webos/ht_iptv_relay/
+          npx ares-package webos/ht_iptv_tv webos/ht_iptv_relay -o out
           VER=$(python3 -c "import json;print(json.load(open('webos/ht_iptv_tv/appinfo.json'))['version'])")
           cp out/com.harrytech.iptv_*_all.ipk out/ht-iptv-tv.ipk
           echo "VER=$VER" >> "$GITHUB_ENV"

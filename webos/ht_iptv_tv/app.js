@@ -617,15 +617,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.6.0';
+    const APP_VERSION = '0.7.0';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.7.0', date: '23 Dec 2026', notes: [
+            'Test: live TV now goes through a small relay inside the app and is shown by the TV\u2019s own player, so more channel formats work with the buffer.',
+            'If the relay cannot play a channel, the previous buffer or the direct stream is used.'] },
         { v: '0.6.0', date: '23 Dec 2026', notes: [
             'New live buffer: repeated footage is left out and the stream is joined where it stopped, so short drops by the provider are covered. A channel starts after a few seconds.',
-            'If the buffer cannot play a channel, it switches to the direct stream by itself.'] },
-        { v: '0.5.0', date: '23 Dec 2026', notes: [
-            'Playlists: keep more than one and switch between them (left menu > Playlists). Each has its own favourites, watch progress and hidden categories.',
-            'M3U playlist links can be added, next to Xtream logins.'] }
+            'If the buffer cannot play a channel, it switches to the direct stream by itself.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -718,6 +718,11 @@
     function netText() {
         if (!P) return '';
         const out = [];
+        if (P.relay) {
+            relayCall('stats', {}, (r) => { if (r && r.returnValue) relayStats = r; });
+            const st = relayStats; if (!st || !st.on) return 'measuring...';
+            return st.mbps.toFixed(1) + ' Mbps coming in' + (st.joins ? ', joined ' + st.joins + 'x' : '') + (st.status !== 200 && st.status ? ', provider says ' + st.status : '');
+        }
         if (live) {
             const st = live.stats(), br = st.bitrate;
             out.push(st.mbps.toFixed(1) + ' Mbps coming in'); if (br) out.push('stream is ' + br.toFixed(1) + ' Mbps'); if (st.reconnects) out.push('joined ' + st.reconnects + 'x');
@@ -742,7 +747,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', P && P.src ? (P.smooth ? 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? (isM3u() ? hostOf(P.src) + '/...' : P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../')) : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? ', holding ' + relayStats.heldMB.toFixed(0) + ' MB' : '') : P.smooth ? (live ? 'on (' + (noRelay[P.id] || relayDead || 'in-app') + '), holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? (isM3u() ? hostOf(P.src) + '/...' : P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../')) : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
@@ -754,8 +759,37 @@
        stream. If anything cannot work, the plain stream is played as before, and that channel stays plain until restart. */
     let mp = null, live = null, fillTimer = null, frameTimer = null;
     const noBuf = {};
+    /* First choice: the relay (a small service in this app, ../ht_iptv_relay) does the joining and the TV's own player shows it,
+       so every format the TV can play works. Without it, or if it fails, the buffer in this page is used, then the direct stream. */
+    let relayId = null, relayTimer = null, relayStats = null, relayDead = '';
+    const noRelay = {};
+    function relayCall(method, params, done) {
+        let bridge = null, timer = null, over = false;
+        const end = (r) => { if (over) return; over = true; clearTimeout(timer); if (done) done(r); bridge = null; };
+        try {
+            bridge = new window.PalmServiceBridge();
+            bridge.onservicecallback = (t) => { let r = null; try { r = JSON.parse(t); } catch (e) { /* not an answer */ } end(r); };
+            timer = setTimeout(() => end(null), 6000);
+            bridge.call('luna://com.harrytech.iptv.relay/' + method, JSON.stringify(params || {}));
+        } catch (e) { end(null); }
+    }
+    function startRelay(ts) {
+        const pid = P.id, nth = P.nth = (P.nth || 0) + 1, mine = () => P && P.id === pid && P.nth === nth;
+        P.src = ts; P.smooth = true; P.relay = true; relayStats = null;
+        pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
+        relayCall('open', { url: ts, agent: navigator.userAgent }, (r) => {
+            if (!mine()) { if (r && r.id && !(P && P.relay)) relayCall('close', { id: r.id }); return; }
+            if (!r || !r.returnValue || !r.url) { relayDead = 'relay did not start' + (r && r.errorText ? ': ' + r.errorText : ''); startVideo(ts); return; }
+            relayId = r.id;
+            vid.src = r.url; vid.load();
+            const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
+            relayTimer = setTimeout(() => { if (mine() && !vid.paused && !(vid.currentTime > 0)) relayFail('no picture through the relay'); }, 15000);
+        });
+    }
+    function relayFail(why) { if (!P || !P.relay) return; noRelay[P.id] = why; startVideo(urlLive(P.id, 'ts')); }
     function killHls() {
-        clearInterval(fillTimer); fillTimer = null; clearTimeout(frameTimer); frameTimer = null;
+        clearInterval(fillTimer); fillTimer = null; clearTimeout(frameTimer); frameTimer = null; clearTimeout(relayTimer); relayTimer = null;
+        if (relayId) { relayCall('close', { id: relayId }); relayId = null; }
         if (live) { try { live.stop(); } catch (e) { /* gone */ } live = null; }
         if (mp) { try { mp.destroy(); } catch (e) { /* gone */ } mp = null; }
     }
@@ -782,6 +816,8 @@
         P.src = src; pmsg.classList.add('hidden'); killHls();
         const M = window.mpegts, can = !!(M && window.HTLive && window.fetch && M.isSupported());
         const notTs = isM3u() && !/\.ts(\?|$)/i.test(src);
+        P.relay = false;
+        if (P.type === 'live' && !plain && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !noRelay[P.id] && !noBuf[P.id] && !notTs) { startRelay(src.replace(/\.m3u8(\?.*)?$/, '.ts')); return; }
         if (P.type === 'live' && !plain && opts.buf > 0 && can && !noBuf[P.id] && !notTs) {
             try {
                 const ts = src.replace(/\.m3u8(\?.*)?$/, '.ts'), pid = P.id, nth = P.nth = (P.nth || 0) + 1;
@@ -845,6 +881,7 @@
     });
     vid.addEventListener('error', () => {
         if (!P) return;
+        if (P.type === 'live' && P.relay) { relayFail('the TV player refused the relay stream'); return; }
         if (P.type === 'live' && P.smooth) { plainLive('player: video error'); return; }
         if (P.type === 'live' && P.tried === 0) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
         pmsg.textContent = P.type === 'live' ? 'This channel will not play. Press up or down for another one.' : 'This title will not play on the TV (' + P.mk.ext + ').'; pmsg.classList.remove('hidden'); showBar();
@@ -864,6 +901,7 @@
         if (now - wdAt < (P.smooth ? 20000 : 7000) || P.src === undefined) return;
         wdAt = now; P.fixes = (P.fixes || 0) + 1; P.fixing = true;
         pmsg.textContent = 'Stream stopped, reconnecting...'; pmsg.classList.remove('hidden');
+        if (P.relay && P.fixes % 2 === 0) { P.tried = 1; relayFail('kept stopping through the relay'); return; }
         if (P.smooth && P.fixes % 3 === 0) { P.tried = 1; plainLive('kept stopping with the buffer'); return; }
         if (P.smooth) { startVideo(urlLive(P.id, 'ts')); return; }
         const other = /\.m3u8/.test(P.src) ? 'ts' : 'm3u8', ext = P.fixes % 3 === 0 ? other : (/\.m3u8/.test(P.src) ? 'm3u8' : 'ts');

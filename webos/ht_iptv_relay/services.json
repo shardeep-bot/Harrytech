@@ -1,0 +1,1 @@
+{ "id": "com.harrytech.iptv.relay", "description": "HT IPTV live relay", "services": [ { "name": "com.harrytech.iptv.relay" } ] }
