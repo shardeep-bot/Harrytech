@@ -1,0 +1,304 @@
+package com.harrytech.iptv;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DecoderCounters;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.PlayerView;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** The screens are a web page (the same as on the LG TV); the picture is Android's own player, underneath it. */
+@UnstableApi
+public class MainActivity extends Activity {
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private WebView web;
+    private PlayerView screen;
+    private ExoPlayer player;
+    private String agent;
+    private LiveJoinSource.Stats joinStats;
+    private volatile boolean editing;
+    private boolean okDown, okLong;
+    private int generation;
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (player == null) return;
+            report("timeupdate");
+            ui.postDelayed(this, 500);
+        }
+    };
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        screen = new PlayerView(this);
+        screen.setUseController(false);
+        screen.setFocusable(false);
+        screen.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        // the page is a file inside the app and has to reach the playlist server; only the app's own page is ever loaded
+        s.setAllowFileAccessFromFileURLs(true);
+        s.setAllowUniversalAccessFromFileURLs(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setTextZoom(100);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        agent = s.getUserAgentString();
+        web.addJavascriptInterface(new Bridge(), "HTNative");
+        web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                return true;                                   // never leave the app's page
+            }
+        });
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        web.requestFocus();
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    private void js(String code) { web.evaluateJavascript("window.HTAndroid&&HTAndroid." + code, null); }
+
+    /* ---------- the remote ---------- */
+    private static int webKey(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_LEFT: return 37;
+            case KeyEvent.KEYCODE_DPAD_UP: return 38;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return 39;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return 40;
+            case KeyEvent.KEYCODE_PROG_RED: return 403;
+            case KeyEvent.KEYCODE_PROG_GREEN: return 404;
+            case KeyEvent.KEYCODE_INFO:
+            case KeyEvent.KEYCODE_MENU: return 457;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: return 415;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: return 19;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return -1;
+            case KeyEvent.KEYCODE_MEDIA_STOP: return 413;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: return 417;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: return 412;
+            case KeyEvent.KEYCODE_CHANNEL_UP: return 427;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: return 428;
+            default: return 0;
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int code = e.getKeyCode();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (code == KeyEvent.KEYCODE_BACK) {
+            if (!down) js("key(461)");
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (editing) {                                    // a text field: OK opens the keyboard
+                if (!down) ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(web, 0);
+                return true;
+            }
+            // a short press is OK; holding it adds a favourite (these remotes have no red button)
+            if (down) {
+                if (e.getRepeatCount() == 0) { okDown = true; okLong = false; }
+                else if (okDown && !okLong && e.getEventTime() - e.getDownTime() > 600) { okLong = true; js("key(403)"); }
+            } else if (okDown) {
+                okDown = false;
+                if (!okLong) js("key(13)");
+            }
+            return true;
+        }
+        int key = webKey(code);
+        if (key == 0 || (editing && (key == 37 || key == 39))) return super.dispatchKeyEvent(e);
+        if (down) js("key(" + key + ")");
+        return true;
+    }
+
+    /* ---------- the player ---------- */
+    private void release() {
+        ui.removeCallbacks(tick);
+        generation++;
+        if (player != null) {
+            screen.setPlayer(null);
+            player.release();
+            player = null;
+        }
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void open(String url, boolean join) {
+        release();
+        final int mine = generation;
+        boolean hls = url.split("\\?")[0].toLowerCase().endsWith(".m3u8");
+        boolean live = join && !hls;
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(agent).setAllowCrossProtocolRedirects(true);
+        // hold about 30 seconds ahead; a live channel starts once 4 seconds are in
+        DefaultLoadControl load = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(30000, 60000, 4000, 5000)
+                .setTargetBufferBytes(96 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build();
+        player = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+                .setLoadControl(load)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
+                .build();
+        screen.setPlayer(player);
+        player.addListener(new Player.Listener() {
+            private boolean described, started;
+
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (mine != generation) return;
+                if (state == Player.STATE_BUFFERING && started) report("waiting");
+                if (state == Player.STATE_READY) {
+                    started = true;
+                    if (!described) { described = true; report("loadedmetadata"); }
+                    report("playing");
+                }
+                if (state == Player.STATE_ENDED) report("ended");
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                if (mine == generation) report("error");
+            }
+        });
+        MediaItem item = MediaItem.fromUri(Uri.parse(url));
+        if (live) {
+            final LiveJoinSource.Stats stats = joinStats = new LiveJoinSource.Stats();
+            MediaSource source = new ProgressiveMediaSource.Factory(() -> new LiveJoinSource(agent, stats))
+                    .createMediaSource(item.buildUpon().setMimeType(MimeTypes.VIDEO_MP2T).build());
+            player.setMediaSource(source);
+        } else {
+            joinStats = null;
+            player.setMediaItem(item);
+        }
+        player.prepare();
+        player.setPlayWhenReady(true);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        ui.postDelayed(tick, 500);
+    }
+
+    /* what the page needs to know, sent as it changes */
+    private void report(String event) {
+        if (player == null) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("time", player.getCurrentPosition() / 1000.0);
+            long d = player.getDuration();
+            o.put("duration", d == C.TIME_UNSET || player.isCurrentMediaItemLive() ? 0 : d / 1000.0);
+            o.put("paused", !player.getPlayWhenReady());
+            o.put("ready", player.getPlaybackState() == Player.STATE_READY ? 4 : 1);
+            o.put("ahead", player.getTotalBufferedDuration() / 1000.0);
+            o.put("width", player.getVideoSize().width);
+            o.put("height", player.getVideoSize().height);
+            DecoderCounters c = player.getVideoDecoderCounters();
+            o.put("frames", c == null ? 0 : c.renderedOutputBufferCount);
+            o.put("dropped", c == null ? 0 : c.droppedBufferCount);
+            Format v = player.getVideoFormat(), a = player.getAudioFormat();
+            if (v != null) {
+                o.put("videoType", String.valueOf(v.sampleMimeType));
+                o.put("videoCodec", v.codecs == null ? "" : v.codecs);
+                int tr = v.colorInfo == null ? -1 : v.colorInfo.colorTransfer;
+                o.put("range", tr == C.COLOR_TRANSFER_ST2084 ? "PQ" : tr == C.COLOR_TRANSFER_HLG ? "HLG" : "");
+            }
+            if (a != null) {
+                o.put("audioType", String.valueOf(a.sampleMimeType));
+                o.put("channels", Math.max(0, a.channelCount));
+            }
+            if (joinStats != null) { o.put("bytes", joinStats.bytes); o.put("joins", joinStats.joins); }
+            js("on('" + event + "'," + o + ")");
+        } catch (JSONException e) { /* nothing to tell */ }
+    }
+
+    private final class Bridge {
+        @JavascriptInterface
+        public void open(String url, boolean join) {
+            ui.post(() -> {
+                if (url.startsWith("http://") || url.startsWith("https://")) MainActivity.this.open(url, join);
+            });
+        }
+
+        @JavascriptInterface
+        public void close() { ui.post(MainActivity.this::release); }
+
+        @JavascriptInterface
+        public void play(boolean on) { ui.post(() -> { if (player != null) { player.setPlayWhenReady(on); report("timeupdate"); } }); }
+
+        @JavascriptInterface
+        public void seek(double seconds) { ui.post(() -> { if (player != null) player.seekTo((long) (seconds * 1000)); }); }
+
+        @JavascriptInterface
+        public void fit(String mode) {
+            ui.post(() -> {
+                screen.setResizeMode("cover".equals(mode) || "zoom".equals(mode) ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        : "fill".equals(mode) ? AspectRatioFrameLayout.RESIZE_MODE_FILL : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                float scale = "zoom".equals(mode) ? 1.15f : 1f;
+                screen.setScaleX(scale);
+                screen.setScaleY(scale);
+            });
+        }
+
+        @JavascriptInterface
+        public void editing(boolean on) { editing = on; }
+
+        @JavascriptInterface
+        public void exit() { ui.post(MainActivity.this::finish); }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        js("leave()");                 // stop and remember the place: the connection is not held in the background
+        release();
+    }
+
+    @Override
+    protected void onDestroy() {
+        release();
+        web.destroy();
+        super.onDestroy();
+    }
+}

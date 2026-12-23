@@ -1,0 +1,62 @@
+import groovy.json.JsonSlurper
+
+plugins { id 'com.android.application' }
+
+// The screens are the LG app's own files; the version number is the same too.
+def ui = rootProject.file('../webos/ht_iptv_tv')
+def appVersion = new JsonSlurper().parse(new File(ui, 'appinfo.json')).version
+def (major, minor, patch) = appVersion.tokenize('.').collect { it as int }
+
+android {
+    namespace 'com.harrytech.iptv'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.harrytech.iptv'
+        minSdk 23
+        targetSdk 35
+        versionCode major * 10000 + minor * 100 + patch
+        versionName appVersion
+    }
+    signingConfigs {
+        // the same key every build, so an update installs over the app and the login stays
+        stable {
+            if (System.getenv('HT_KEYSTORE')) {
+                storeFile file(System.getenv('HT_KEYSTORE'))
+                storePassword System.getenv('HT_KEYSTORE_PASSWORD')
+                keyAlias 'ht'
+                keyPassword System.getenv('HT_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes { debug { if (System.getenv('HT_KEYSTORE')) signingConfig signingConfigs.stable } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('web').get().asFile] } }
+}
+
+// copy the screens and load android.js (the bridge to the Android player) before app.js
+def web = tasks.register('webAssets') {
+    def out = layout.buildDirectory.dir('web').get().asFile
+    inputs.dir(ui); inputs.dir(rootProject.file('web')); outputs.dir(out)
+    doLast {
+        delete out
+        copy {
+            from(ui) { include 'index.html', 'style.css', 'app.js', 'm3u.js', 'appinfo.json', 'largeIcon-red.png' }
+            from(rootProject.file('web'))
+            into out
+        }
+        def page = new File(out, 'index.html')
+        def html = page.text
+                .replace('<script src="mpegts.js"></script>\n', '')
+                .replace('<script src="livebuf.js"></script>\n', '')
+                .replace('<script src="app.js"></script>', '<script src="android.js"></script>\n<script src="app.js"></script>')
+        if (!html.contains('android.js')) throw new GradleException('index.html changed: android.js was not added')
+        page.text = html
+    }
+}
+tasks.named('preBuild') { dependsOn web }
+
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.8.0'
+    implementation 'androidx.media3:media3-ui:1.8.0'
+}

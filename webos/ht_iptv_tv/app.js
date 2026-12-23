@@ -431,7 +431,7 @@
             const at = here, cats = shapeCats('live', await liveCats());
             if (here !== at) return;
             if (!cats.length) { main.appendChild(h('div', 'msg', 'No live categories to show. Check Customise or Settings > Countries.')); return; }
-            main.appendChild(h('div', 'hint', 'Red button or the heart marks a favourite'));
+            main.appendChild(h('div', 'hint', window.HTAndroid ? 'Hold OK or use the heart to mark a favourite' : 'Red button or the heart marks a favourite'));
             const has = (id) => cats.some((c) => c.id === id);
             const sel = (arg && arg.cat) || (has(lastCat[own('live')]) ? lastCat[own('live')] : cats[0].id);       // where you were last
             lastCat[own('live')] = sel;
@@ -562,7 +562,7 @@
                 cont.forEach((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; row.appendChild(c); });
                 s.appendChild(row); sv.appendChild(s);
             }
-            if (!any) main.appendChild(h('div', 'msg', 'Nothing yet. Press the red button on a channel, a film or a series.'));
+            if (!any) main.appendChild(h('div', 'msg', window.HTAndroid ? 'Nothing yet. Hold OK on a channel, a film or a series.' : 'Nothing yet. Press the red button on a channel, a film or a series.'));
         },
         search() {
             main.appendChild(h('h1', '', 'Search'));
@@ -600,7 +600,7 @@
                 ['Connections', 'The app connects to the servers in your playlists and to the logo, poster and stream addresses they list. Those providers see your IP address and what you request.'],
                 ['Delete', 'Remove a playlist on the Playlists screen, or delete the app to remove everything.'],
                 ['No guarantee', 'Playback depends on your provider, network and TV. The app is provided as it is. Your legal rights as a consumer are not affected.'],
-                ['Credits', 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
+                ['Credits', window.HTAndroid ? 'Includes AndroidX Media3 (Apache License 2.0).' : 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
             const ok = onClick(h('div', 'btn alt', 'Back'), () => back()); main.appendChild(ok); setFocus(ok);
         },
         news() {
@@ -632,7 +632,7 @@
             main.appendChild(h('br'));
             main.appendChild(onClick(h('div', 'btn alt', 'Playlists'), () => open('lists', null, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Forget watch progress'), () => { resume = {}; S.set(own('resume'), resume); toast('Watch progress cleared'); }));
-            main.appendChild(h('div', 'sub', 'Remote keys while watching: OK shows the bar, left/right skip 10 seconds, up/down change channel, Info shows stream details, red adds a favourite.'));
+            main.appendChild(h('div', 'sub', window.HTAndroid ? 'Remote keys while watching: left/right change channel or skip 10 seconds, down opens the menu (with Stats), up closes it, holding OK adds a favourite.' : 'Remote keys while watching: OK shows the bar, left/right skip 10 seconds, up/down change channel, Info shows stream details, red adds a favourite.'));
             const list = h('div', 'cust'); while (main.children.length > 1) list.appendChild(main.children[1]); main.appendChild(list);      // longer than the screen: scrolls
         }
     };
@@ -738,8 +738,10 @@
             row.appendChild(e);
         });
         pbar.appendChild(row);
-        pbar.appendChild(h('div', 'k', P.type === 'live' ? 'Left / Right: change channel     Down: menu     Up: close menu     Info: stats     Red: favourite     Back: stop'
-            : 'Left / Right: 10 seconds     Down: menu     Up: close menu     OK: pause     Back: stop'));
+        const keys = h('div', 'k', P.type === 'live' ? 'Left / Right: change channel     Down: menu     Up: close menu     Info: stats     Red: favourite     Back: stop'
+            : 'Left / Right: 10 seconds     Down: menu     Up: close menu     OK: pause     Back: stop');
+        if (window.HTAndroid) keys.textContent = keys.textContent.replace('Info: stats     Red: favourite', 'Hold OK: favourite');
+        pbar.appendChild(keys);
     }
     /* what the stream is: HDR / Dolby Vision / HLG and Dolby Atmos, from the stream's own list when it is played through the buffer,
        else from what the provider says about the file, else from the title; each answer says where it came from */
@@ -756,10 +758,10 @@
     }
     function streamInfo() {
         const r = { range: '', rangeFrom: '', audio: '', audioFrom: '' }, name = P ? (P.type === 'live' ? P.title : P.mk && P.mk.name) : '', tg = tagsOf(name);
-        const mi = mp && mp.mediaInfo, lvl = mi || null;
+        const mi = mp && mp.mediaInfo, lvl = mi || (window.HTAndroid ? window.HTAndroid.mediaInfo() : null);
         const pv = P && P.mk && P.mk.probe && P.mk.probe.v, pa = P && P.mk && P.mk.probe && P.mk.probe.a;
         // picture
-        const vc = lvl ? String(lvl.videoCodec || '') : '', vr = '';
+        const vc = lvl ? String(lvl.videoCodec || '') : '', vr = lvl ? String(lvl.videoRange || '') : '';
         if (/^(dvh1|dvhe|dav1)/i.test(vc)) { r.range = 'Dolby Vision'; r.rangeFrom = 'stream'; }
         else if (/PQ/i.test(vr)) { r.range = 'HDR10'; r.rangeFrom = 'stream'; }
         else if (/HLG/i.test(vr)) { r.range = 'HLG HDR'; r.rangeFrom = 'stream'; }
@@ -791,6 +793,7 @@
     }
     function netText() {
         if (!P) return '';
+        if (window.HTAndroid) return window.HTAndroid.network();
         const out = [];
         if (P.relay) {
             relayCall('stats', {}, (r) => { if (r && r.returnValue) relayStats = r; });
@@ -827,6 +830,7 @@
     }
     function encodingText() {
         if (!P) return '-';
+        if (window.HTAndroid) return window.HTAndroid.encoding();
         if (P.type === 'file') { const pr = P.mk && P.mk.probe; const v = pr && pr.v && pr.v.codec_name, a = pr && pr.a && pr.a.codec_name; return v || a ? (v || '?') + ' / ' + (a || '?') : 'not told by the provider'; }
         const e = P.relay ? relayStats && relayStats.encoding : live ? live.stats().encoding : '';
         return e || (P.relay || live ? 'reading...' : 'not known on the direct stream');
@@ -836,7 +840,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? ', holding ' + relayStats.heldMB.toFixed(0) + ' MB' : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', window.HTAndroid ? 'holds up to 30 s ahead' : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? ', holding ' + relayStats.heldMB.toFixed(0) + ' MB' : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
@@ -999,7 +1003,7 @@
         if (mp && P.smooth && t === wdPos && now - wdAt >= 3000) { const b = vid.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) > t + 0.05) { vid.currentTime = b.start(i) + 0.05; return; } }   // step over a hole
         if (t !== wdPos) { wdPos = t; wdAt = now; if (P.fixing) { P.fixing = false; pmsg.classList.add('hidden'); } return; }
         if (fillTimer) { wdAt = now; return; }                       // still filling the cushion: not stuck
-        if (now - wdAt < (P.smooth ? 20000 : 7000) || P.src === undefined) return;
+        if (now - wdAt < (P.smooth || window.HTAndroid ? 20000 : 7000) || P.src === undefined) return;
         wdAt = now; P.fixes = (P.fixes || 0) + 1; P.fixing = true;
         pmsg.textContent = 'Stream stopped, reconnecting...'; pmsg.classList.remove('hidden');
         if (P.relay && P.fixes % 2 === 0) { P.tried = 1; relayFail('kept stopping through the relay'); return; }
