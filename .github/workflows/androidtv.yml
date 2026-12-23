@@ -27,14 +27,9 @@ jobs:
         with:
           gradle-version: '8.14.3'
       - name: Build
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          HT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          # without the signing key every build would be signed differently and could not install over the last one
-          test -n "$KEYSTORE_B64" || { echo "ANDROID_KEYSTORE_B64 secret is missing"; exit 1; }
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ht.keystore"
-          HT_KEYSTORE="$RUNNER_TEMP/ht.keystore" gradle -p androidtv --no-daemon assembleDebug
+          # no signing key is kept on GitHub: the .apk is signed again with the owner's own key before it is installed
+          gradle -p androidtv --no-daemon assembleDebug
           mkdir -p out && cp androidtv/app/build/outputs/apk/debug/app-debug.apk out/ht-iptv-androidtv.apk
           echo "VER=$(python3 -c "import json;print(json.load(open('webos/ht_iptv_tv/appinfo.json'))['version'])")" >> "$GITHUB_ENV"
       - name: Publish as androidtv-latest
