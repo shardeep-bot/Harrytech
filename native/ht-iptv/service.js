@@ -386,7 +386,7 @@ function createService(opts) {
         } else if (cmd === 'film-pause' || cmd === 'film-resume') {
             toChild({ op: cmd });
         } else if (cmd === 'play' && isId(m.id)) {
-            const ch = { uuid: String(m.id), name: String(m.name || '?').slice(0, 80), number: null };
+            const ch = { uuid: String(m.id), name: String(m.name || '?').slice(0, 80), number: null, buffer: Number(m.buffer) || 0 };
             log('play ' + ch.uuid + ' ' + ch.name);
             toChild({ op: 'play', channel: ch });
         } else if (cmd === 'stop') {

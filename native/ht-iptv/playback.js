@@ -53,6 +53,10 @@ const ASCII = { 'ș': 's', 'ş': 's', 'Ș': 'S', 'Ş': 'S', 'ț': 't', 'ţ': 't'
     '‘': "'", '’': "'", '‚': "'", '–': '-', '—': '-', '…': '...', ' ': ' ', 'ß': 'ss', 'æ': 'ae', 'Æ': 'AE', 'ø': 'o', 'Ø': 'O',
     'œ': 'oe', 'Œ': 'OE', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D' };
 const { createTsMon } = require('./tsmon');
+const { createCushion } = require('./livebuf');
+const REJOIN = [200, 500, 1000, 2000];  // the cushion plays while the stream is opened again
+const REJOIN_MS = 30000;            // ... for this long; then as without a cushion
+const QUIET_MS = 4000;              // nothing from the server for this long: opened again
 function ascii(s) {
     return String(s == null ? '' : s).replace(/[\s\S]/g, (ch) => (ASCII[ch] !== undefined ? ASCII[ch] : ch)).normalize('NFD').replace(/[̀-ͯ]/g, '')
         .replace(/[^\x20-\x7e]/g, '');
@@ -93,6 +97,7 @@ function createPlayback(o) {
         c.id = id; c.stream = null; c.player = { state: 'starting', fields: 0, interlaced: false }; c.played = false;
         c.ts = createTsMon();   // 0.1.6: counts packets lost on the way (a jump in the stream's counters)
         c.openedAt = now(); c.answered = false;
+        if (c.cushion) { c.cushion.stop(); c.cushion = null; }
         set('loading'); phase('stream');
         log('stream ' + id + ': ' + c.ch.name + ' with ' + c.profile + (why ? ' (' + why + ')' : ''));
         let r;
@@ -119,10 +124,17 @@ function createPlayback(o) {
         if (prefs.even) sink.ctl(id, 'even on');   // the player lays the channel's DVB subtitles over the picture unless told
         const res = r.res;
         c.lastData = now(); c.gotData = false; c.held = false;
+        if (c.buffer) c.cushion = createCushion({ seconds: c.buffer, now, write: (b) => sink.data(id, b), drain: (fn) => sink.drain(id, fn) });
+        listen(c, id, res);
+    }
+    /** one connection's bytes to the player, straight or through the cushion */
+    function listen(c, id, res) {
+        const conn = c.conn = (c.conn || 0) + 1;
+        const live = () => cur === c && c.id === id && c.conn === conn;
         res.on('data', (d) => {
-            if (cur !== c || c.id !== id) return;
+            if (!live()) return;
             c.bytes += d.length;
-            c.lastData = now(); c.gotData = true;
+            c.lastData = now(); c.gotData = true; c.dataAt = c.lastData;
             try {
                 c.ts.feed(d, now());
                 // 0.1.6: packets lost again and again: the picture built on them stays broken until the next full picture, so the stream is opened again (not more than once in 30 s)
@@ -133,6 +145,14 @@ function createPlayback(o) {
                     return;
                 }
             } catch (e) { /* the count must never stop the picture */ }
+            if (c.cushion) {
+                c.cushion.feed(d);
+                if (c.cushion.full()) {
+                    res.pause(); c.held = true;
+                    const t = setInterval(() => { if (!live() || !c.cushion || !c.cushion.full()) { clearInterval(t); if (live()) { c.held = false; c.lastData = now(); res.resume(); } } }, 200);
+                }
+                return;
+            }
             if (!sink.data(id, d)) {
                 // held back by the player's pipe, not by the server: the watch below waits
                 res.pause(); c.held = true;
@@ -140,14 +160,17 @@ function createPlayback(o) {
             }
         });
         // a connection the network dropped without closing it brings nothing: closed and opened again
+        if (c.watch) clearInterval(c.watch);
         c.watch = setInterval(() => {
-            if (cur !== c || c.id !== id) return;
+            if (!live()) return;
             if (c.held) { c.lastData = now(); return; }
-            const lim = c.gotData ? dataMs : firstDataMs;
+            const lim = c.gotData ? (c.cushion ? Math.min(QUIET_MS, dataMs) : dataMs) : firstDataMs;
             if (now() - c.lastData >= lim) ended('nothing from the server for ' + Math.round(lim / 1000) + ' s');
         }, Math.min(1000, Math.max(50, Math.round(dataMs / 4))));
         const ended = (what, kind) => {
-            if (cur !== c || c.id !== id || c.closing) return;
+            if (!live() || c.closing) return;
+            // with a cushion the player goes on: only the connection is opened again
+            if (c.cushion && now() - (c.dataAt || 0) < REJOIN_MS && kind !== 'heal') return rejoin(c, id, what);
             sink.end(id);
             broke(c, id, what, kind);
         };
@@ -155,6 +178,36 @@ function createPlayback(o) {
         res.on('end', () => ended('the server ended the stream', 'ended'));
         res.on('error', (e) => ended('the stream broke: ' + e.message));
         res.on('aborted', () => ended('the server closed the stream'));
+    }
+    function rejoin(c, id, why) {
+        const conn = ++c.conn, since = now();
+        if (c.watch) { clearInterval(c.watch); c.watch = null; }
+        if (c.stream) { try { c.stream.abort(); } catch (e) { /* gone */ } c.stream = null; }
+        c.reconnects++; c.held = false;
+        log('stream ' + id + ': ' + why + '; opened again behind the cushion (' + c.cushion.held().toFixed(1) + ' s held)');
+        let tries = 0;
+        const live = () => cur === c && c.id === id && c.conn === conn && !c.closing;
+        const again = () => {
+            c.retry = setTimeout(async () => {
+                c.retry = null;
+                if (!live()) return;
+                let r = null;
+                try { r = await tvh.stream(c.ch.uuid, c.profile); } catch (e) { /* tried again */ }
+                if (!live()) { if (r) { try { r.res.resume(); r.abort(); } catch (e) { /* gone */ } } return; }
+                if (r && r.status === 200) {
+                    c.stream = r; c.lastData = now(); c.gotData = false;
+                    const lost = c.ts.m;
+                    c.ts = createTsMon(); c.ts.m.lost = lost.lost; c.ts.m.jumps = lost.jumps;
+                    c.cushion.rejoin();
+                    return listen(c, id, r.res);
+                }
+                if (r) { try { r.res.resume(); r.abort(); } catch (e) { /* gone */ } }
+                if (now() - since < REJOIN_MS) return again();
+                sink.end(id);
+                broke(c, id, why);
+            }, REJOIN[Math.min(tries++, REJOIN.length - 1)]);
+        };
+        again();
     }
     /** a stream that could not open or broke: opened again for 2 minutes from the break (kind 'busy': no free tuner,
      *  'player': the player crashed, each 3 times), then an error */
@@ -210,6 +263,8 @@ function createPlayback(o) {
     /** the stream and its player end (the stream id is left: its bytes still in the pipe are dropped) */
     function close(c) {
         if (c.watch) { clearInterval(c.watch); c.watch = null; }
+        if (c.retry) { clearTimeout(c.retry); c.retry = null; }
+        if (c.cushion) { c.cushion.stop(); c.cushion = null; }
         if (c.stream) { try { c.stream.abort(); } catch (e) { /* gone */ } c.stream = null; }
         if (c.id) sink.stop(c.id);
         c.id = 0;   // its player's last events (its exit) are no longer ours
@@ -273,6 +328,7 @@ function createPlayback(o) {
         st.retrySince = null; st.retryAt = null;
         const l = ladder();
         const c = { ch: { uuid: ch.uuid, name: ascii(ch.name), number: ch.number != null ? ch.number : null }, profile: l[0], tries: 0, reconnects: 0,
+            buffer: Math.max(0, Math.min(10, Number(ch.buffer) || 0)),
             stalls: [], stallSince: 0, cleanSince: now(), switchedAt: 0, lastState: null, startedAt: now(), id: 0 };
         cur = c;
         open(c, null);
@@ -335,6 +391,7 @@ function createPlayback(o) {
             audioCodec: c ? c.player.audioCodec || null : null, shown: c ? c.player.shown || 0 : 0, decerr: c ? c.player.decerr || 0 : 0, paff: c ? c.player.paff || 0 : 0, di: c ? c.player.di || 0 : 0, lone: c ? c.player.lone || 0 : 0, mbaff: c ? c.player.mbaff || 0 : 0, fmo: c ? (c.player.fmo === undefined ? 1 : c.player.fmo) : 1, corrupt: c ? c.player.corrupt || 0 : 0, cflags: c ? c.player.cflags || 0 : 0, clast: c ? c.player.clast || 0 : 0, late: c ? c.player.late || 0 : 0,
             subs: c && c.player.subs ? Object.assign({ on: prefs.subs }, c.player.subs) : null,
             gain: prefs.gain, even: prefs.even,
+            cushion: c && c.cushion ? Math.round(c.cushion.held() * 10) / 10 : null,
         });
     }
 

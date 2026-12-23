@@ -44,6 +44,7 @@ const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
 const VERSION = '0.1.0';
+const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const W = 1600, H = 520;
 const VID = 7, VIDEO_FILE = '/dev/shm/mgu-video-ht-iptv';
 const C = {
@@ -297,7 +298,7 @@ mgu.run({
                 if (list) zapList = list;
                 if (page !== 'player') playFrom = page;   // 0.6.0: the page the channel was started from, where the arrow and Stop return
                 page = 'player'; panel = null; overlayUntil = Date.now() + 6000;
-                svc.ask({ cmd: 'play', id: c.id, name: c.name }).then(poll, (e) => say(e.message));
+                svc.ask({ cmd: 'play', id: c.id, name: c.name, buffer: BUFFER_S }).then(poll, (e) => say(e.message));
             }
             const backPage = () => (playFrom === 'detail' && !detail) || !playFrom || playFrom === 'player' ? 'home' : playFrom;   // 0.6.0
             function stopPlay() {
@@ -1453,6 +1454,7 @@ mgu.run({
                 kv('Buffer', pb.buffered != null ? Number(pb.buffered).toFixed(1) + ' s' : '-');
                 kv('Received', pb.kbytes ? (pb.kbytes >= 1024 ? (pb.kbytes / 1024).toFixed(1) + ' MB' : pb.kbytes + ' KB') : '-');
                 if (!film) kv('Reconnects', pb.reconnects || 0);
+                if (!film) kv('Buffer held', pb.cushion != null ? pb.cushion.toFixed(1) + ' s' : '-');
                 kv('Pictures shown', pb.shown != null ? pb.shown : '-');
                 kv('Failed decodes', pb.decerr != null ? pb.decerr : '-');
                 {   // 0.6.4: the pictures the decoder flagged as built from missing or broken data (the smear); from player 0.2.0

@@ -7,4 +7,5 @@ HT IPTV Pro is only a player: it provides no channels, films or series. You are 
 The picture shows only while parked; the sound goes on while you drive.
 
 0.1.0: new icon and colours, films and series by year, search results under their category, picture size shown for
-five seconds, disclaimer at sign-in. Not yet tried on a car.
+five seconds, disclaimer at sign-in, about 5 s of live TV held so a dropped connection is opened again while the
+picture goes on. Not yet tried on a car.
