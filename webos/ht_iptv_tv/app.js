@@ -157,6 +157,9 @@
         if (el.tagName === 'INPUT') el.focus(); else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
         if (el._onfocus) el._onfocus();
     }
+    /* a row of categories or seasons keeps the chosen one in view */
+    const lastCat = {};
+    function showPill(row, p) { if (p) row.scrollLeft += p.getBoundingClientRect().left - row.getBoundingClientRect().left - 300; }
     function nearest(dir) {
         const list = focusables(), a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
         let best = null, bs = 1e12;
@@ -171,6 +174,7 @@
             const sc = main + side * 2.5;
             if (sc < bs) { bs = sc; best = e; }
         });
+        if (best && (dir === 'up' || dir === 'down') && best.classList.contains('pill') && best.parentNode !== cur.parentNode) best = best.parentNode.querySelector('.pill.on') || best;
         return best;
     }
     function firstFocus() { const l = focusables().filter((e) => !e.classList.contains('rb') && !e.classList.contains('top')); setFocus(l[0] || focusables()[0] || null); }
@@ -373,10 +377,13 @@
             const cats = shapeCats('live', await liveCats());
             if (!cats.length) { main.appendChild(h('div', 'msg', 'No live categories to show. Check Customise or Settings > Countries.')); return; }
             main.appendChild(h('div', 'hint', 'Red button or the heart marks a favourite'));
-            const sel = (arg && arg.cat) || (cats[0] && cats[0].id);
+            const has = (id) => cats.some((c) => c.id === id);
+            const sel = (arg && arg.cat) || (has(lastCat[own('live')]) ? lastCat[own('live')] : cats[0].id);       // where you were last
+            lastCat[own('live')] = sel;
             const pills = h('div', 'pills'); main.appendChild(pills);
             let selEl = null;
             cats.forEach((c) => { const p = onClick(h('div', 'pill' + (c.id === sel ? ' on' : ''), c.name), () => open('live', { cat: c.id })); pills.appendChild(p); if (c.id === sel) selEl = p; });
+            showPill(pills, selEl);
             const host = h('div'); main.appendChild(host); host.appendChild(h('div', 'msg', 'Loading channels...'));
             const list = await liveIn(sel);
             clear(host);
@@ -417,6 +424,7 @@
                 w.appendChild(fv);
                 const pills = h('div', 'pills'); w.appendChild(pills);
                 seasons.forEach((s) => pills.appendChild(onClick(h('div', 'pill' + (s.n === season ? ' on' : ''), 'Season ' + s.n), () => { here.arg = Object.assign({}, item, { _s: s.n }); open('series-detail', here.arg); })));
+                setTimeout(() => showPill(pills, pills.querySelector('.on')), 0);
                 const box = h('div', 'eps'); w.appendChild(box);
                 const cur2 = seasons.find((s) => s.n === season) || seasons[0];
                 if (cur2) cur2.list.forEach((e, ix) => {
@@ -597,20 +605,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.7.5';
+    const APP_VERSION = '0.7.6';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.7.6', date: '23 Dec 2026', notes: [
+            'The category row on Live TV stays where you were.'] },
         { v: '0.7.5', date: '23 Dec 2026', notes: [
             'The picture size shows at the top for five seconds when a channel, movie or episode starts.',
             'New red and black logo.',
-            'The favourite heart now matches on the tiles and in the player.'] },
-        { v: '0.7.4', date: '23 Dec 2026', notes: [
-            'Live TV now plays through the new relay. If it fails on a channel, the app switches to the previous buffer or the direct stream by itself.',
-            'Favourite channels are shown as a grid.',
-            'Home is gone; the app opens on Live TV. Films left half watched are under Favourites.',
-            'Search is at the top of every screen and looks through everything, hidden categories too.',
-            'Movies and series are ordered by year, newest first.',
-            'New logo.'] }
+            'The favourite heart now matches on the tiles and in the player.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
