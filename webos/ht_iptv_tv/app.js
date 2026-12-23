@@ -99,17 +99,18 @@
     const filmCats = () => cached('vc', async () => arr(await api({ action: 'get_vod_categories' })).map((c) => ({ id: String(c.category_id), name: clean(c.category_name) })));
     const seriesCats = () => cached('sc', async () => arr(await api({ action: 'get_series_categories' })).map((c) => ({ id: String(c.category_id), name: clean(c.category_name) })));
     const yearOf = (v) => { const m = /\b(19|20)\d\d\b/.exec(String(v || '')); return m ? m[0] : ''; };
-    const filmsIn = (id) => cached('v' + id, async () => arr(await api({ action: 'get_vod_streams', category_id: id }, 90000)).filter((v) => v && v.stream_id)
+    const newest = (a, b) => (Number(b.added || b.last_modified) || 0) - (Number(a.added || a.last_modified) || 0);
+    const filmsIn = (id) => cached('v' + id, async () => arr(await api({ action: 'get_vod_streams', category_id: id }, 90000)).filter((v) => v && v.stream_id).sort(newest)
         .map((v) => ({ id: v.stream_id, name: clean(v.name), poster: /^https?:/i.test(v.stream_icon || '') ? v.stream_icon : '', year: yearOf(v.year || v.name),
             ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })));
-    const seriesIn = (id) => cached('s' + id, async () => arr(await api({ action: 'get_series', category_id: id }, 90000)).filter((v) => v && v.series_id)
+    const seriesIn = (id) => cached('s' + id, async () => arr(await api({ action: 'get_series', category_id: id }, 90000)).filter((v) => v && v.series_id).sort(newest)
         .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })));
     const allLive = () => cached('LA', async () => arr(await api({ action: 'get_live_streams' }, 180000)).filter((s) => s && s.stream_id)
         .map((s) => ({ id: s.stream_id, name: clean(s.name), icon: /^https?:/i.test(s.stream_icon || '') ? s.stream_icon : '' })));
-    const allFilms = () => cached('VA', async () => arr(await api({ action: 'get_vod_streams' }, 180000)).filter((v) => v && v.stream_id)
+    const allFilms = () => cached('VA', async () => arr(await api({ action: 'get_vod_streams' }, 180000)).filter((v) => v && v.stream_id).sort(newest)
         .map((v) => ({ id: v.stream_id, name: clean(v.name), poster: /^https?:/i.test(v.stream_icon || '') ? v.stream_icon : '', year: yearOf(v.year || v.name),
             ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })));
-    const allSeries = () => cached('SA', async () => arr(await api({ action: 'get_series' }, 180000)).filter((v) => v && v.series_id)
+    const allSeries = () => cached('SA', async () => arr(await api({ action: 'get_series' }, 180000)).filter((v) => v && v.series_id).sort(newest)
         .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })));
     const urlLive = (id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/live/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
     const urlFile = (kind, id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/' + kind + '/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
@@ -621,7 +622,9 @@
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
         { v: '0.7.2', date: '23 Dec 2026', notes: [
-            'Channels start faster again: the relay test is switched off until it plays without stopping.'] },
+            'Channels start faster again: the relay test is switched off until it plays without stopping.',
+            'Movies and series show the latest added first.',
+            'The stats panel shows the full stream address, with your login hidden.'] },
         { v: '0.7.1', date: '23 Dec 2026', notes: [
             'Live TV tiles move faster: lighter tile design and logos are loaded only when needed.',
             'The stats panel now shows the stream\u2019s video and sound encoding.'] }
@@ -741,6 +744,13 @@
         }
         return out.join(', ') || 'measuring...';
     }
+    function sourceText() {
+        if (!P || !P.src) return '';
+        let u = String(P.src).replace(/\/\/[^/@]*@/, '//•••@').replace(/([?&](?:user|username|pass|password|token|key)=)[^&]*/gi, '$1•••');
+        const x = /^(https?:\/\/[^/]+(?:\/[^?#]*?)??)\/(live|movie|series)\/[^/]+\/[^/]+\/([^/]+)$/i.exec(u);
+        if (x) return x[1] + '/' + x[2] + '/•••/•••/' + x[3];
+        return u.replace(/^(https?:\/\/[^/]+)\/[^/]+\/[^/]+\/(\d+(\.\w+)?)$/, '$1/•••/•••/$2');
+    }
     function encodingText() {
         if (!P) return '-';
         if (P.type === 'file') { const pr = P.mk && P.mk.probe; const v = pr && pr.v && pr.v.codec_name, a = pr && pr.a && pr.a.codec_name; return v || a ? (v || '?') + ' / ' + (a || '?') : 'not told by the provider'; }
@@ -752,7 +762,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? ', holding ' + relayStats.heldMB.toFixed(0) + ' MB' : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? (isM3u() ? hostOf(P.src) + '/...' : P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../')) : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? ', holding ' + relayStats.heldMB.toFixed(0) + ' MB' : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }

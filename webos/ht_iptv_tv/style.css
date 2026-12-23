@@ -119,7 +119,7 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .pb { background: rgba(255,255,255,.14); border-radius: 40px; padding: 14px 36px; margin-right: 16px; font-size: 30px; font-weight: 600; border: 1px solid rgba(255,255,255,.12); }
 .pb.focus { background: linear-gradient(90deg, var(--a1), var(--a2)); box-shadow: 0 0 0 3px #fff, 0 8px 30px rgba(124,92,255,.6); border-color: transparent; }
 .livebadge { display: inline-block; font-size: 20px; font-weight: 800; letter-spacing: 2px; background: #e5334b; border-radius: 8px; padding: 3px 12px; margin-right: 16px; vertical-align: middle; position: relative; top: -6px; }
-#pinfo { position: absolute; left: 60px; top: 50px; background: rgba(10,12,22,.78); padding: 26px 34px; border-radius: 22px; font-size: 26px; line-height: 1.55; min-width: 680px; border: 1px solid rgba(255,255,255,.12); }
+#pinfo { position: absolute; left: 60px; top: 50px; background: rgba(10,12,22,.78); padding: 26px 34px; border-radius: 22px; font-size: 26px; line-height: 1.55; min-width: 680px; max-width: 1200px; overflow-wrap: anywhere; border: 1px solid rgba(255,255,255,.12); }
 #pinfo span { display: inline-block; width: 240px; color: var(--mute); }
 #pmsg { position: absolute; left: 0; right: 0; top: 480px; text-align: center; font-size: 42px; text-shadow: 0 0 14px #000; }
 #toast { position: fixed; right: 60px; top: 50px; background: rgba(24,28,44,.95); padding: 18px 32px; border-radius: 18px; font-size: 27px; z-index: 100; border: 1px solid rgba(255,255,255,.15); }
