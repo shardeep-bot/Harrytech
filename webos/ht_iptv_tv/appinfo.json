@@ -7,7 +7,7 @@
   "title": "HT IPTV",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
-  "bgColor": "#0b0d12",
+  "bgColor": "#000000",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true
 }

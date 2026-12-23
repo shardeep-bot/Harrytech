@@ -624,7 +624,8 @@
         { v: '0.7.2', date: '23 Dec 2026', notes: [
             'Channels start faster again: the relay test is switched off until it plays without stopping.',
             'Movies and series show the latest added first.',
-            'The stats panel shows the full stream address, with your login hidden.'] },
+            'The stats panel shows the full stream address, with your login hidden.',
+            'Pure black background for the OLED screen.'] },
         { v: '0.7.1', date: '23 Dec 2026', notes: [
             'Live TV tiles move faster: lighter tile design and logos are loaded only when needed.',
             'The stats panel now shows the stream\u2019s video and sound encoding.'] }
