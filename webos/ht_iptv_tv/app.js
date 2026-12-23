@@ -591,20 +591,18 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.7.4';
+    const APP_VERSION = '0.7.5';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.7.5', date: '23 Dec 2026', notes: [
+            'The picture size shows at the top for five seconds when a channel, movie or episode starts.'] },
         { v: '0.7.4', date: '23 Dec 2026', notes: [
             'Live TV now plays through the new relay. If it fails on a channel, the app switches to the previous buffer or the direct stream by itself.',
             'Favourite channels are shown as a grid.',
             'Home is gone; the app opens on Live TV. Films left half watched are under Favourites.',
             'Search is at the top of every screen and looks through everything, hidden categories too.',
             'Movies and series are ordered by year, newest first.',
-            'New logo.'] },
-        { v: '0.7.3', date: '23 Dec 2026', notes: [
-            'A new form of the live relay, for testing only; it stays off in normal viewing.',
-            'Stats stay on when you change channel, until you switch them off.',
-            'Remote: Left and Right change channel (films: skip 10 seconds), Down opens the menu, Up closes it.'] }
+            'New logo.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -832,7 +830,7 @@
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
     }
     function openPlayer(p) {
-        stopPlayer(true); P = p; P.bf = false; P.bi = 0; $('player').classList.remove('hidden'); showBar();
+        stopPlayer(true); clearTimeout(resTimer); $('pres').classList.add('hidden'); P = p; P.bf = false; P.bi = 0; $('player').classList.remove('hidden'); showBar();
         if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo();
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
     }
@@ -856,8 +854,19 @@
         if (!P || P.type !== 'file' || !vid.duration || !isFinite(vid.duration)) return;
         resume[P.key] = { pos: vid.currentTime, dur: vid.duration, at: Date.now(), item: P.mk }; S.set(own('resume'), resume);
     }
+    /* the picture size, top middle, for five seconds once something new starts */
+    let resTimer = null;
+    function showRes() {
+        const w = vid.videoWidth, ht = vid.videoHeight;
+        if (!P || P.resShown || !w || !ht || !(vid.currentTime > 0)) return;
+        P.resShown = true;
+        const name = w >= 3200 || ht >= 2000 ? '4K Ultra HD' : w >= 1800 || ht >= 1000 ? 'Full HD' : w >= 1200 || ht >= 700 ? 'HD' : 'SD';
+        const el = $('pres'); el.textContent = name + '  \u00b7  ' + w + ' \u00d7 ' + ht; el.classList.remove('hidden');
+        clearTimeout(resTimer); resTimer = setTimeout(() => el.classList.add('hidden'), 5000);
+    }
+    vid.addEventListener('timeupdate', showRes);
     function stopPlayer(silent) {
-        saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
+        clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
         P = null; $('player').classList.add('hidden'); pbar.classList.add('hidden'); pmsg.classList.add('hidden');
         if (!silent && here && (here.view === 'favs')) open(here.view, here.arg);
