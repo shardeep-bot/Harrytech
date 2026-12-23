@@ -47,10 +47,20 @@
         return a.concat(b);
     }
     const heartOn = (kind, id) => favs[kind].some((x) => String(x.id) === String(id));
+    /* every heart for this title, wherever it is on screen, also behind the player */
+    function paintHearts(kind, id) {
+        const on = heartOn(kind, id), key = kind + ':' + id;
+        document.querySelectorAll('[data-fav]').forEach((e) => {
+            if (e.dataset.fav !== key) return;
+            if (e.classList.contains('btn')) { e.textContent = on ? '♥ In favourites' : '♡ Add to favourites'; return; }
+            const hh = e.querySelector('.heart'); if (hh) { hh.className = 'heart' + (on ? ' on' : ''); hh.textContent = on ? '♥' : '♡'; }
+        });
+    }
     function toggleFav(kind, item) {
         const i = favs[kind].findIndex((x) => String(x.id) === String(item.id));
         if (i >= 0) { favs[kind].splice(i, 1); toast('Removed from favourites'); } else { favs[kind].unshift(item); toast('Added to favourites'); }
         S.set(own('favs'), favs);
+        paintHearts(kind, item.id);
     }
 
     /* ---------- Xtream ---------- */
@@ -210,7 +220,7 @@
     };
     function drawRail() {
         clear(rail);
-        const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT"><b>IPTV</b>'; rail.appendChild(lg);
+        const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT IPTV">'; rail.appendChild(lg);
         RAIL.forEach((r) => {
             const b = h('div', 'rb' + (r[0] === railKey ? ' on' : '')); b.innerHTML = '<svg viewBox="0 0 24 24">' + IC[r[0]] + '</svg>'; b.appendChild(h('span', '', r[1]));
             onClick(b, () => { stack = []; open(r[0]); });
@@ -264,8 +274,8 @@
         const ini = h('span', 'ini', (item.name.replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
         if (item.icon) { const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = item.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
         c.appendChild(lg); c.appendChild(h('div', 'nm', item.name)); c.appendChild(h('div', 'live', 'LIVE'));
-        const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh);
-        c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); redrawHeart(c, 'ch', item.id); };
+        const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh); c.dataset.fav = 'ch:' + item.id;
+        c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); };
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
         return c;
     }
@@ -273,15 +283,11 @@
         const c = onClick(h('div', 'card po'), () => openTitle(item));
         const im = h('div', 'im'); if (item.poster) im.style.backgroundImage = 'url("' + item.poster.replace(/"/g, '%22') + '")';
         c.appendChild(im);
-        const hh = h('div', 'heart' + (heartOn(item.kind, item.id) ? ' on' : ''), heartOn(item.kind, item.id) ? '♥' : '♡'); im.appendChild(hh);
+        const hh = h('div', 'heart' + (heartOn(item.kind, item.id) ? ' on' : ''), heartOn(item.kind, item.id) ? '♥' : '♡'); im.appendChild(hh); c.dataset.fav = item.kind + ':' + item.id;
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
         c.appendChild(h('div', 'tt', item.name)); c.appendChild(h('div', 'ye', item.year || ' '));
-        c._fav = () => { toggleFav(item.kind, { id: item.id, name: item.name, poster: item.poster, year: item.year, ext: item.ext, kind: item.kind }); redrawHeart(c, item.kind, item.id); };
+        c._fav = () => { toggleFav(item.kind, { id: item.id, name: item.name, poster: item.poster, year: item.year, ext: item.ext, kind: item.kind }); };
         return c;
-    }
-    function redrawHeart(c, kind, id) {
-        const host = c.classList.contains('po') ? c.firstChild : c, hh = host.querySelector('.heart');
-        if (hh) { const on = heartOn(kind, id); hh.className = 'heart' + (on ? ' on' : ''); hh.textContent = on ? '♥' : '♡'; }
     }
     function openTitle(item) { open(item.kind === 'series' ? 'series-detail' : 'film-detail', item, true); }
 
@@ -299,7 +305,7 @@
         login(arg) {
             const edit = arg && arg.id ? lists.filter((l) => l.id === arg.id)[0] : null;
             const type = (arg && arg.type) || (edit && edit.type) || 'xc';
-            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT"><b>IPTV</b>'; rail.appendChild(lg); }
+            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT IPTV">'; rail.appendChild(lg); }
             main.appendChild(h('h1', '', edit ? 'Edit playlist' : lists.length ? 'Add a playlist' : 'Sign in'));
             main.appendChild(h('div', 'sub', 'Use OK on a field to type with the on-screen keyboard.'));
             const pills = h('div', 'pills'); main.appendChild(pills);
@@ -395,7 +401,7 @@
                 const w = h('div');
                 if (r && r.pos > 30 && r.dur && r.pos < r.dur * 0.95) w.appendChild(onClick(h('div', 'btn', 'Resume ' + mmss(r.pos)), () => playFile(mk, r.pos)));
                 w.appendChild(onClick(h('div', 'btn' + (r ? ' alt' : ''), r ? 'From the start' : 'Play'), () => playFile(mk, 0)));
-                const fv = onClick(h('div', 'btn alt', heartOn('movie', item.id) ? '♥ In favourites' : '♡ Add to favourites'), () => { toggleFav('movie', { id: item.id, name: item.name, poster: poster, year: item.year, ext: ext, kind: 'movie' }); fv.textContent = heartOn('movie', item.id) ? '♥ In favourites' : '♡ Add to favourites'; });
+                const fv = onClick(h('div', 'btn alt', heartOn('movie', item.id) ? '♥ In favourites' : '♡ Add to favourites'), () => { toggleFav('movie', { id: item.id, name: item.name, poster: poster, year: item.year, ext: ext, kind: 'movie' }); }); fv.dataset.fav = 'movie:' + item.id;
                 w.appendChild(fv); return w;
             });
         },
@@ -407,7 +413,7 @@
             let season = (here.arg && here.arg._s) || (seasons[0] && seasons[0].n);
             detailShell(item, poster, i, () => {
                 const w = h('div');
-                const fv = onClick(h('div', 'btn alt', heartOn('series', item.id) ? '♥ In favourites' : '♡ Add to favourites'), () => { toggleFav('series', { id: item.id, name: item.name, poster: poster, year: item.year, kind: 'series' }); fv.textContent = heartOn('series', item.id) ? '♥ In favourites' : '♡ Add to favourites'; });
+                const fv = onClick(h('div', 'btn alt', heartOn('series', item.id) ? '♥ In favourites' : '♡ Add to favourites'), () => { toggleFav('series', { id: item.id, name: item.name, poster: poster, year: item.year, kind: 'series' }); }); fv.dataset.fav = 'series:' + item.id;
                 w.appendChild(fv);
                 const pills = h('div', 'pills'); w.appendChild(pills);
                 seasons.forEach((s) => pills.appendChild(onClick(h('div', 'pill' + (s.n === season ? ' on' : ''), 'Season ' + s.n), () => { here.arg = Object.assign({}, item, { _s: s.n }); open('series-detail', here.arg); })));
@@ -596,7 +602,8 @@
     const RELEASES = [
         { v: '0.7.5', date: '23 Dec 2026', notes: [
             'The picture size shows at the top for five seconds when a channel, movie or episode starts.',
-            'New red and black logo.'] },
+            'New red and black logo.',
+            'The favourite heart now matches on the tiles and in the player.'] },
         { v: '0.7.4', date: '23 Dec 2026', notes: [
             'Live TV now plays through the new relay. If it fails on a channel, the app switches to the previous buffer or the direct stream by itself.',
             'Favourite channels are shown as a grid.',
@@ -611,8 +618,8 @@
     function showBar(keep) { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => { pbar.classList.add('hidden'); if (P) P.bf = false; }, keep ? 9000 : 5000); drawBar(); }
     function pbuttons() {
         if (!P) return [];
-        const fav = P.type === 'live' ? heartOn('ch', P.list[P.idx].id) : false;
-        const favB = { t: (P.type === 'live' ? (fav ? '♥ Favourite' : '♡ Favourite') : '♥ Favourite'), go() { favNow(); } };
+        const fk = P.type === 'live' ? ['ch', P.list[P.idx].id] : P.mk.kind === 'episode' ? ['series', P.mk.seriesId] : ['movie', P.mk.id];
+        const favB = { t: (heartOn(fk[0], fk[1]) ? '♥ Favourite' : '♡ Favourite'), go() { favNow(); drawBar(); } };
         const stB = { t: 'Stats', go() { toggleInfo(); } };
         const fitB = { t: 'Picture: ' + (fitName().split(' (')[0]), go() { cycleFit(); } };
         if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB];

@@ -10,7 +10,6 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; color: #f4f6fb;
 #rail { width: 250px; padding: 46px 22px; display: flex; flex-direction: column; gap: 8px; background: #000; }
 #rail .logo { display: flex; align-items: center; gap: 14px; font-size: 40px; font-weight: 800; padding: 0 14px 34px; letter-spacing: 1px; }
 #rail .logo img { width: 62px; height: 62px; border-radius: 17px; }
-#rail .logo b { background: linear-gradient(90deg, var(--a1), var(--a2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .rb { display: flex; align-items: center; gap: 18px; padding: 16px 20px; border-radius: 18px; color: var(--mute); font-size: 29px; font-weight: 600; transition: background .15s, color .15s; }
 .rb svg { width: 34px; height: 34px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .rb.on { color: #fff; background: var(--glass); }
@@ -155,4 +154,5 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #topsearch.f.focus, #topsearch.f:focus { transform: none; position: absolute; border-color: #fff; box-shadow: 0 0 0 3px #fff; background: rgba(255,255,255,.16); }
 #main:not(.loginmain) > h1 { max-width: 390px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pres { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); white-space: nowrap; background: rgba(10,12,22,.78); border: 1px solid rgba(255,255,255,.18); border-radius: 40px; padding: 14px 36px; font-size: 30px; font-weight: 700; color: #fff; z-index: 7; }
-#rail .logo b, .loginmain .logo b, .logo b { background: none; -webkit-text-fill-color: #fff; color: #fff; }
+#rail .logo img { width: 86px; height: 86px; border-radius: 22px; }
+#rail .logo { padding-bottom: 24px; }
