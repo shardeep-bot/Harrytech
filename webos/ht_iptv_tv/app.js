@@ -12,12 +12,23 @@
         set(k, v) { try { localStorage.setItem('ht.' + k, JSON.stringify(v)); } catch (e) { /* storage full or off */ } },
         del(k) { try { localStorage.removeItem('ht.' + k); } catch (e) { /* ignore */ } }
     };
-    let acc = S.get('acc', null);                 // { server, user, password }
-    let favs = S.get('favs', { ch: [], movie: [], series: [] });
-    let resume = S.get('resume', {});             // key -> { pos, dur, at, item }
+    /* playlists (profiles): { id, name, type: 'xc', server, user, password } or { id, name, type: 'm3u', url }. 'acc' is the one in use.
+       Favourites, watch progress and hidden categories belong to a playlist; the first one ('p0') keeps the plain key names. */
+    let acc = S.get('acc', null), lists = S.get('lists', null);
+    const hostOf = (u) => String(u || '').replace(/^https?:\/\//i, '').split(/[\/?#]/)[0].replace(/^[^@]*@/, '');
+    if (!lists) { lists = acc && acc.server ? [Object.assign({ id: 'p0', type: 'xc', name: hostOf(acc.server) }, acc)] : []; if (lists.length) S.set('lists', lists); }
+    acc = lists.filter((l) => acc && l.id === acc.id)[0] || lists[0] || null;
+    if (acc) S.set('acc', acc);
+    const own = (k) => (acc && acc.id !== 'p0' ? k + '.' + acc.id : k);
+    let favs, resume, catPref;
     let opts = S.get('opts', {});
     opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: true, hide4k: false, hide3d: false, statsOn: false, langs: {} }, opts);
-    let catPref = S.get('catpref', { live: { order: [], hidden: {} }, movie: { order: [], hidden: {} }, series: { order: [], hidden: {} } });
+    function loadProfile() {
+        favs = S.get(own('favs'), { ch: [], movie: [], series: [] });
+        resume = S.get(own('resume'), {});             // key -> { pos, dur, at, item }
+        catPref = S.get(own('catpref'), { live: { order: [], hidden: {} }, movie: { order: [], hidden: {} }, series: { order: [], hidden: {} } });
+    }
+    loadProfile();
 
     /* ---------- helpers ---------- */
     function h(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -39,7 +50,7 @@
     function toggleFav(kind, item) {
         const i = favs[kind].findIndex((x) => String(x.id) === String(item.id));
         if (i >= 0) { favs[kind].splice(i, 1); toast('Removed from favourites'); } else { favs[kind].unshift(item); toast('Added to favourites'); }
-        S.set('favs', favs);
+        S.set(own('favs'), favs);
     }
 
     /* ---------- Xtream ---------- */
@@ -58,7 +69,28 @@
             throw new Error(e.name === 'AbortError' ? 'No answer from the server' : 'Could not reach the server (' + (e.message || 'network') + ')');
         } finally { c.done(); }
     }
-    const api = (params, ms) => apiAt(acc.server, acc.user, acc.password, params, ms);
+    let m3u = null;                                    // the loaded playlist when the one in use is an M3U
+    const isM3u = () => !!acc && acc.type === 'm3u';
+    async function loadM3u(url) {
+        const c = ctl(180000);
+        let text;
+        try {
+            const r = await fetch(url, { signal: c.signal });
+            if (!r.ok) throw new Error('The server answered HTTP ' + r.status);
+            text = await r.text();
+        } catch (e) {
+            if (/^The server/.test(e.message)) throw e;
+            throw new Error(e.name === 'AbortError' ? 'No answer from the server' : 'Could not reach the playlist (' + (e.message || 'network') + ')');
+        } finally { c.done(); }
+        const d = window.M3U.parse(text);
+        if (!d.count) throw new Error('No channels found: is this an M3U playlist link?');
+        return d;
+    }
+    async function api(params, ms) {
+        if (!isM3u()) return apiAt(acc.server, acc.user, acc.password, params, ms);
+        if (!m3u) { const id = acc.id, d = await loadM3u(acc.url); if (!acc || acc.id !== id) throw new Error('The playlist was changed'); m3u = d; }
+        return window.M3U.api(m3u, params);
+    }
     async function cached(key, fn) { if (!cache[key]) cache[key] = fn().catch((e) => { delete cache[key]; throw e; }); return cache[key]; }
     const arr = (j) => (Array.isArray(j) ? j : []);
     const liveCats = () => cached('lc', async () => arr(await api({ action: 'get_live_categories' })).map((c) => ({ id: String(c.category_id), name: clean(c.category_name) })));
@@ -79,8 +111,8 @@
             ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })));
     const allSeries = () => cached('SA', async () => arr(await api({ action: 'get_series' }, 180000)).filter((v) => v && v.series_id)
         .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })));
-    const urlLive = (id, ext) => acc.server + '/live/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
-    const urlFile = (kind, id, ext) => acc.server + '/' + kind + '/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
+    const urlLive = (id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/live/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
+    const urlFile = (kind, id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/' + kind + '/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
     async function signIn(text, user, password) {
         let s = String(text || '').trim().replace(/\/+$/, '').replace(/\/(player_api|get|xmltv)\.php.*$/i, '');
         if (!s) throw new Error('Enter the server address');
@@ -162,7 +194,7 @@
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'home';
-    const RAIL = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['search', 'Search'], ['settings', 'Settings'], ['news', 'Updates']];
+    const RAIL = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['search', 'Search'], ['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']];
     const IC = {
         home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
         live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
@@ -171,6 +203,7 @@
         favs: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
         settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+        lists: '<path d="M4 6h12M4 12h12M4 18h8M18 14v6l4-3z"/>',
         news: '<path d="M12 3l2.2 5.3 5.8.5-4.4 3.8 1.4 5.6L12 15l-5 3.2 1.4-5.6L4 8.8l5.8-.5z"/>'
     };
     function drawRail() {
@@ -191,7 +224,11 @@
         drawRail();
         clear(main); main.className = view === 'login' ? 'loginmain' : '';
         const fn = VIEWS[view];
-        Promise.resolve(fn(arg)).then(() => { if (!cur || !document.body.contains(cur) || !cur.offsetParent) firstFocus(); }).catch((e) => fail(e));
+        // an M3U playlist is read once, before the first screen that needs it
+        let wait = null;
+        if (isM3u() && !m3u && !/^(login|lists|news|settings)$/.test(view)) { const m = h('div', 'msg', 'Loading the playlist...'); main.appendChild(m); wait = api({}).then(() => { if (here && here.view === view) clear(main); }); }
+        const at = here;
+        Promise.resolve(wait).then(() => (here === at ? fn(arg) : null)).then(() => { if (!cur || !document.body.contains(cur) || !cur.offsetParent) firstFocus(); }).catch((e) => { if (here === at) fail(e); });
     }
     function back() {
         if (stack.length) { const p = stack.pop(); here = null; open(p.view, p.arg); return true; }
@@ -199,7 +236,7 @@
         return false;
     }
     function fail(e) {
-        if (e && e.auth) { acc = null; S.del('acc'); open('login'); return; }
+        if (e && e.auth) { toast(e.message); open('lists'); return; }
         const m = h('div', 'msg', (e && e.message) || 'Something went wrong'); clear(main).appendChild(m);
         const b = onClick(h('div', 'btn', 'Try again'), () => open(here.view, here.arg)); main.appendChild(b); setFocus(b);
     }
@@ -247,21 +284,71 @@
     }
 
     const VIEWS = {
-        login() {
-            railKey = ''; clear(rail);
-            const lg = h('div', 'logo'); lg.innerHTML = 'HT <b>IPTV</b>'; rail.appendChild(lg);
-            main.appendChild(h('h1', '', 'Sign in'));
-            main.appendChild(h('div', 'sub', 'Your Xtream IPTV login. Use OK on a field to type with the on-screen keyboard.'));
-            main.appendChild(h('div', '', ' ')).style.height = '24px';
-            const mk = (label, type, val) => { const d = h('div', 'field'); d.appendChild(h('label', '', label)); const i = h('input'); i.type = type; i.value = val || ''; i.classList.add('f'); i.autocomplete = 'off'; i.spellcheck = false; d.appendChild(i); main.appendChild(d); return i; };
-            const a = mk('Server address (for example example.com:8080)', 'text', acc ? acc.server : ''), u = mk('User name', 'text', acc ? acc.user : ''), p = mk('Password', 'password', '');
+        login(arg) {
+            const edit = arg && arg.id ? lists.filter((l) => l.id === arg.id)[0] : null;
+            const type = (arg && arg.type) || (edit && edit.type) || 'xc';
+            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = 'HT <b>IPTV</b>'; rail.appendChild(lg); }
+            main.appendChild(h('h1', '', edit ? 'Edit playlist' : lists.length ? 'Add a playlist' : 'Sign in'));
+            main.appendChild(h('div', 'sub', 'Use OK on a field to type with the on-screen keyboard.'));
+            const pills = h('div', 'pills'); main.appendChild(pills);
+            [['xc', 'Xtream login'], ['m3u', 'M3U link']].forEach((t) => pills.appendChild(onClick(h('div', 'pill' + (t[0] === type ? ' on' : ''), t[1]), () => { here = null; open('login', { type: t[0], id: arg && arg.id }); })));
+            const mk = (label, kind, val) => { const d = h('div', 'field'); d.appendChild(h('label', '', label)); const i = h('input'); i.type = kind; i.value = val || ''; i.classList.add('f'); i.autocomplete = 'off'; i.spellcheck = false; d.appendChild(i); main.appendChild(d); return i; };
+            const n = mk('Name (optional)', 'text', edit ? edit.name : '');
+            let a, u, p;
+            if (type === 'xc') {
+                a = mk('Server address (for example example.com:8080)', 'text', edit && edit.server);
+                u = mk('User name', 'text', edit && edit.user);
+                p = mk(edit && edit.type === 'xc' ? 'Password (leave empty to keep it)' : 'Password', 'password', '');
+            } else a = mk(edit && edit.type === 'm3u' ? 'Playlist link (leave empty to keep it)' : 'Playlist link (http://...)', 'password', '');
             const err = h('div', 'err'); main.appendChild(err);
-            const go = onClick(h('div', 'btn', 'Sign in'), async () => {
-                err.textContent = 'Signing in...';
-                try { acc = await signIn(a.value, u.value, p.value); S.set('acc', acc); for (const k in cache) delete cache[k]; stack = []; here = null; open('home'); }
-                catch (e) { err.textContent = e.message; }
+            let busy = false;
+            const go = onClick(h('div', 'btn', edit ? 'Save' : 'Sign in'), async () => {
+                if (busy) return; busy = true;
+                err.textContent = type === 'm3u' ? 'Reading the playlist...' : 'Signing in...';
+                try {
+                    let l, data = null, note = '';
+                    if (type === 'xc') {
+                        l = Object.assign({ type: 'xc' }, await signIn(a.value, u.value, p.value || (edit && edit.password) || ''));
+                    } else {
+                        const link = a.value.trim() || (edit && edit.url) || '';
+                        if (!/^https?:\/\//i.test(link)) throw new Error('Enter the link, starting with http:// or https://');
+                        // a get.php link is an Xtream login in disguise: signing in that way is faster and has the TV guide
+                        const x = /^(https?:\/\/[^?]+)\/get\.php\?(.*)$/i.exec(link), q = x ? new URLSearchParams(x[2]) : null;
+                        if (q && q.get('username') && q.get('password')) {
+                            try { l = Object.assign({ type: 'xc' }, await signIn(x[1], q.get('username'), q.get('password'))); note = 'Added as an Xtream login: faster, with the TV guide'; } catch (e) { l = null; }
+                        }
+                        if (!l) { data = await loadM3u(link); l = { type: 'm3u', url: link }; }
+                    }
+                    l.name = n.value.trim() || hostOf(l.server || l.url);
+                    l.id = edit ? edit.id : (lists.length ? 'p' + Date.now().toString(36) : 'p0');
+                    const at = edit ? lists.indexOf(edit) : -1;
+                    if (at >= 0) lists[at] = l; else lists.push(l);
+                    S.set('lists', lists);
+                    use(l, data); if (note) toast(note);
+                } catch (e) { busy = false; err.textContent = e.message; }
             });
-            main.appendChild(go); setFocus(a);
+            main.appendChild(go); setFocus(n);
+        },
+        lists() {
+            main.appendChild(h('h1', '', 'Playlists'));
+            main.appendChild(h('div', 'sub', 'Each playlist keeps its own favourites, watch progress and hidden categories.'));
+            const box = h('div', 'cust'); main.appendChild(box);
+            let inUse = null;
+            lists.forEach((l) => {
+                const row = h('div', 'crow'), on = acc && l.id === acc.id;
+                row.appendChild(h('span', 'cn', l.name));
+                row.appendChild(h('span', 'lhost', hostOf(l.server || l.url)));
+                row.appendChild(h('span', 'tbadge', l.type === 'm3u' ? 'M3U' : 'XC'));
+                const sw = onClick(h('div', 'cb wide' + (on ? ' on' : ''), on ? 'In use' : 'Use'), () => (on ? open('home') : use(l)));
+                row.appendChild(sw);
+                row.appendChild(onClick(h('div', 'cb wide', 'Edit'), () => open('login', { id: l.id }, true)));
+                let sure = false;
+                const del = onClick(h('div', 'cb wide', 'Delete'), () => { if (!sure) { sure = true; del.textContent = 'Press again'; setTimeout(() => { sure = false; del.textContent = 'Delete'; }, 4000); return; } remove(l); });
+                row.appendChild(del); box.appendChild(row); if (on) inUse = sw;
+            });
+            main.appendChild(onClick(h('div', 'btn', 'Add Xtream playlist'), () => open('login', { type: 'xc' }, true)));
+            main.appendChild(onClick(h('div', 'btn alt', 'Add M3U playlist'), () => open('login', { type: 'm3u' }, true)));
+            setFocus(inUse || main.querySelector('.btn'));
         },
         async home() {
             const heroHost = h('div'); main.appendChild(heroHost);
@@ -376,7 +463,7 @@
             const shownFirst = () => { list = list.filter((c) => !cp.hidden[c.id]).concat(list.filter((c) => cp.hidden[c.id])); };     // shown rows on top, hidden ones below, in the same order
             shownFirst();
             const box = h('div', 'cust'); main.appendChild(box);
-            const save = () => { cp.order = list.map((c) => c.id); S.set('catpref', catPref); };
+            const save = () => { cp.order = list.map((c) => c.id); S.set(own('catpref'), catPref); };
             function draw(focusKey) {
                 clear(box); let target = null;
                 const top = h('div', 'crow');
@@ -468,14 +555,30 @@
             main.appendChild(onClick(h('div', 'btn alt', 'Customise Series'), () => open('custom', { kind: 'series' }, true)));
             main.appendChild(h('br'));
             main.appendChild(h('div', 'sub', ' ')).style.height = '16px';
-            main.appendChild(h('div', 'sub', acc ? 'Signed in to ' + acc.server.replace(/^https?:\/\//, '') + ' as ' + acc.user : ''));
+            main.appendChild(h('div', 'sub', acc ? 'Playlist in use: ' + acc.name + ' (' + (isM3u() ? 'M3U' : 'XC') + ', ' + hostOf(acc.server || acc.url) + ')' : ''));
             main.appendChild(h('br'));
-            main.appendChild(onClick(h('div', 'btn alt', 'Sign out'), () => { acc = null; S.del('acc'); for (const k in cache) delete cache[k]; stack = []; here = null; open('login'); }));
-            main.appendChild(onClick(h('div', 'btn alt', 'Forget watch progress'), () => { resume = {}; S.set('resume', resume); toast('Watch progress cleared'); }));
+            main.appendChild(onClick(h('div', 'btn alt', 'Playlists'), () => open('lists', null, true)));
+            main.appendChild(onClick(h('div', 'btn alt', 'Forget watch progress'), () => { resume = {}; S.set(own('resume'), resume); toast('Watch progress cleared'); }));
             main.appendChild(h('div', 'sub', 'Remote keys while watching: OK shows the bar, left/right skip 10 seconds, up/down change channel, Info shows stream details, red adds a favourite.'));
         }
     };
 
+    function use(l, data) {
+        stopPlayer(true);
+        acc = l; S.set('acc', l); loadProfile();
+        for (const k in cache) delete cache[k];
+        m3u = data || null; stack = []; here = null; railKey = 'home'; open('home');
+    }
+    function remove(l) {
+        lists.splice(lists.indexOf(l), 1); S.set('lists', lists);
+        const sfx = l.id === 'p0' ? '' : '.' + l.id;
+        ['favs', 'resume', 'catpref'].forEach((k) => S.del(k + sfx));
+        if (acc && l.id === acc.id) {
+            if (lists.length) { use(lists[0]); open('lists'); return; }
+            acc = null; S.del('acc'); m3u = null; for (const k in cache) delete cache[k]; stack = []; here = null; open('login'); return;
+        }
+        here = null; open('lists');
+    }
     async function shelves(kind, arg) {
         pageHead(kind === 'movie' ? 'Movies' : 'Series', kind);
         const cats = shapeCats(kind, await (kind === 'movie' ? filmCats() : seriesCats()));
@@ -514,15 +617,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.4.4';
+    const APP_VERSION = '0.5.0';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.5.0', date: '23 Dec 2026', notes: [
+            'Playlists: keep more than one and switch between them (left menu > Playlists). Each has its own favourites, watch progress and hidden categories.',
+            'M3U playlist links can be added, next to Xtream logins.'] },
         { v: '0.4.4', date: '23 Dec 2026', notes: [
             'New look for Live TV: every channel tile is the same soft glass, with the channel logo big in the middle instead of a different colour per channel.',
-            'Version number moved to the left menu, below Updates. Favourites now sits right below Home.'] },
-        { v: '0.4.3', date: '23 Dec 2026', notes: [
-            'Customise (Live TV, Movies, Series): "Hide all" and "Show all" at the top. After Hide all, switch on only what you want; categories your provider adds later start hidden.',
-            'Your login, favourites and shown/hidden choices are kept through updates; the install command also saves them on your Mac and puts them back if an update ever loses them.'] }
+            'Version number moved to the left menu, below Updates. Favourites now sits right below Home.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -646,7 +749,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', P && P.src ? (P.smooth ? 'Smooth: own buffer of ' + (P.cushion || 0) + ' s' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.smooth ? (hls ? 'on, ' + (P.cushion || 0) + ' s behind live' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', P && P.src ? (P.smooth ? 'Smooth: own buffer of ' + (P.cushion || 0) + ' s' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.smooth ? (hls ? 'on, ' + (P.cushion || 0) + ' s behind live' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? (isM3u() ? hostOf(P.src) + '/...' : P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../')) : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
@@ -688,7 +791,7 @@
     }
     function startVideo(src, plain) {
         P.src = src; pmsg.classList.add('hidden'); killHls();
-        if (P.type === 'live' && !plain && opts.buf > 0 && window.Hls && window.Hls.isSupported() && window.LocalLive && window.fetch && !P.noHls) {
+        if (P.type === 'live' && !plain && opts.buf > 0 && window.Hls && window.Hls.isSupported() && window.LocalLive && window.fetch && !P.noHls && !(isM3u() && !/\.ts(\?|$)/i.test(src))) {
             try {
                 const ts = src.replace(/\.m3u8(\?.*)?$/, '.ts'), pid = P.id, nth = P.nth = (P.nth || 0) + 1;
                 P.src = ts; P.smooth = true; P.cushion = 0;
@@ -707,7 +810,7 @@
                 P.startNow = () => { if (live && live.seconds() >= 6) startHlsNow(Math.floor(live.seconds())); };
                 return;
             } catch (e) { killHls(); P.smooth = false; P.src = src; P.why = 'could not start: ' + (e && e.message ? e.message : e); }
-        } else if (P.type === 'live' && !plain) P.why = !(opts.buf > 0) ? 'buffer is off' : !window.Hls ? 'no player library' : !window.Hls.isSupported() ? 'TV does not support it' : !window.LocalLive ? 'no stream reader' : P.noHls ? (P.why || 'switched off for this channel') : 'not used';
+        } else if (P.type === 'live' && !plain) P.why = !(opts.buf > 0) ? 'buffer is off' : !window.Hls ? 'no player library' : !window.Hls.isSupported() ? 'TV does not support it' : !window.LocalLive ? 'no stream reader' : isM3u() && !/\.ts(\?|$)/i.test(src) ? 'this playlist stream is not a .ts stream' : P.noHls ? (P.why || 'switched off for this channel') : 'not used';
         P.smooth = false;
         vid.removeAttribute('src'); vid.src = src; vid.load();
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
@@ -735,7 +838,7 @@
     function playResume(r) { playFile(r.item, r.pos); }
     function saveResume() {
         if (!P || P.type !== 'file' || !vid.duration || !isFinite(vid.duration)) return;
-        resume[P.key] = { pos: vid.currentTime, dur: vid.duration, at: Date.now(), item: P.mk }; S.set('resume', resume);
+        resume[P.key] = { pos: vid.currentTime, dur: vid.duration, at: Date.now(), item: P.mk }; S.set(own('resume'), resume);
     }
     function stopPlayer(silent) {
         saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
@@ -750,7 +853,7 @@
     vid.addEventListener('ended', () => {
         if (P && P.type === 'live') { P.fixes = (P.fixes || 0) + 1; startVideo(urlLive(P.id, /\.m3u8/.test(P.src) ? 'm3u8' : 'ts')); return; }
         if (!P || P.type !== 'file') return;
-        const key = P.key; if (resume[key]) delete resume[key]; S.set('resume', resume);
+        const key = P.key; if (resume[key]) delete resume[key]; S.set(own('resume'), resume);
         if (P.queue.length) { const n = P.queue.shift(), q = P.queue; playFile(n, 0, q); } else stopPlayer();
     });
     vid.addEventListener('error', () => {
@@ -826,5 +929,5 @@
 
     /* ---------- start ---------- */
     applyFit();
-    if (acc && acc.server) open('home'); else open('login');
+    if (acc) open('home'); else open('login');
 })();

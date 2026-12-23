@@ -139,3 +139,10 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .rel li { font-size: 28px; line-height: 1.45; color: #d2d8e6; margin: 6px 0; }
 
 .rver { padding: 6px 20px; font-size: 20px; color: rgba(255,255,255,.38); letter-spacing: .5px; }
+.lhost { color: var(--mute); font-size: 24px; margin-right: 24px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbadge { font-size: 20px; font-weight: 800; color: #9df0b0; background: rgba(80,220,130,.14); border-radius: 10px; padding: 6px 12px; min-width: 40px; text-align: center; }
+.cb.on { background: linear-gradient(90deg, var(--a1), var(--a2)); }
+#main.loginmain .pills { padding-left: 6px; }
+#main.loginmain .field { margin-bottom: 12px; } #main.loginmain .field input { padding: 14px 24px; font-size: 28px; }
+.err { min-height: 34px; }
+#main.loginmain > .btn { align-self: flex-start; }
