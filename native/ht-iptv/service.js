@@ -53,7 +53,7 @@ const nftm = require('./nft');
 const pagem = require('./page');
 const { createPlayer } = require('./player');
 
-const VERSION = '0.1.1';
+const VERSION = '0.1.7';
 const PAGE_PORT = 8493;   // aurelm: Emby 8490, TVH (bmw-test-apps) 8491, TVH Player 8492: all may be open at once
 const PAGE_MINUTES = 10;
 const IDLE_MS = 10 * 60 * 1000;
@@ -452,14 +452,17 @@ if (require.main === module) {
     const svc = createService();
     const server = net.createServer();
     svc.serve(server);
-    // systemd passes the socket as fd 3 (LISTEN_FDS); outside it, TVH_SOCK
-    if (process.env.LISTEN_FDS && Number(process.env.LISTEN_FDS) >= 1) server.listen({ fd: 3 });
-    else {
+    // systemd passes the sockets as fd 3 (HT IPTV) and fd 4 (HT IPTV Pro); outside it, TVH_SOCK
+    const fds = Number(process.env.LISTEN_FDS) || 0;
+    if (fds >= 1) {
+        server.listen({ fd: 3 });
+        if (fds >= 2) { const pro = net.createServer(); svc.serve(pro); pro.listen({ fd: 4 }); }
+    } else {
         const p = process.env.TVH_SOCK || '/run/ht-iptv.sock';
         try { fs.unlinkSync(p); } catch (e) { /* none */ }
         server.listen(p);
     }
-    try { const g = require('./sockgroup').apply(process.env.TVH_SOCK || '/run/ht-iptv.sock'); console.log('control socket: ' + (g === null ? 'root only' : 'group ' + g)); }
+    try { require('./sockgroup').applyAll(); }
     catch (e) { console.log('control socket mode: ' + e.message); }
     svc.start();
     process.on('SIGTERM', () => svc.stop(0));

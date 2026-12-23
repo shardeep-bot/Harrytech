@@ -32,7 +32,7 @@ LANGS = ['ar_AE', 'cs_CZ', 'da_DK', 'de_DE', 'el_GR', 'en_GB', 'en_US', 'es_ES',
          'ro_RO', 'ru_RU', 'sk_SK', 'sl_SI', 'sv_SE', 'th_TH', 'tr_TR', 'uk_UA', 'vi_VN', 'zh_CN', 'zh_TW']
 
 # apps built with a kit of their own: id -> the kit's folder (its tools/build.py)
-OWN_KIT = {'ht_iptv': 'kit_iptv'}
+OWN_KIT = {'ht_iptv': 'kit_iptv', 'ht_iptv_pro': 'kit_iptv'}
 
 NATIVE = ['certmgr', 'codings', 'ecu', 'nare_logging', 'necemapaths', 'personalization',
           'smrf-native-cpp', 'someip', 'wscpp-client']

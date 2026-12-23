@@ -7,6 +7,8 @@ Description=ht-iptv control socket (the app IPTV)
 # when made; sockgroup.js then gives it the IPTV app's own group (0660), not tm_oap_app, which every app
 # has. The socket file goes when the socket stops (an uninstall).
 ListenStream=/run/ht-iptv.sock
+# HT IPTV Pro's own socket (second: fd 4)
+ListenStream=/run/ht-iptv-pro.sock
 SocketMode=0600
 RemoveOnStop=yes
 ExecStartPost=-/bin/sh -c 'ulimit -c 1; exec /usr/bin/node /var/opt/ht-iptv/current/sockgroup.js'

@@ -1,0 +1,154 @@
+{
+  "id": "ht_iptv_pro",
+  "title": "HT IPTV Pro",
+  "description": "HT IPTV with the living-room app's look: your own Xtream Codes account on the centre screen, films and series by year, search results grouped by category, the picture size shown when something starts. A player only: it provides no channels, films or series, and you are responsible for the streams you use. The picture shows only while parked; the sound goes on while you drive. Sign in once from your phone (QR code). Needs the IPTV service 0.1.7 and a GPU renderer from the Store.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAHA",
+  "requires": {
+    "ht-iptv": "0.1.7"
+  },
+  "needs": [
+    "renderer"
+  ],
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs",
+      "_optional": "the speed: the picture only while parked"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s",
+      "_optional": "the selector position: the picture only in P"
+    },
+    "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
+      "_instances": "1",
+      "statusSearchSwitch1": "rs",
+      "_optional": "the steering wheel's skip: next and previous channel"
+    },
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_instances": "1",
+      "_methods": [
+        "connect",
+        "disconnect",
+        "getListMainConnections"
+      ],
+      "_optional": "the sound on the car's speakers"
+    },
+    "org.genivi.am.routinginterface.RoutingControlObserver": {
+      "_instances": "1",
+      "_methods": [
+        "hookSourceAvailablityStatusChange"
+      ],
+      "_optional": "the sound on the car's speakers"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "IPTV Pro",
+      "fullscreen": true,
+      "buttons": [
+        [
+          "BTN_HOME",
+          "Home"
+        ],
+        [
+          "BTN_LIVE",
+          "Live TV"
+        ],
+        [
+          "BTN_WATCH",
+          "Watch"
+        ],
+        [
+          "BTN_STOP",
+          "Stop"
+        ],
+        [
+          "BTN_SIGNIN",
+          "Sign in"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "wheel",
+      "label": "Steering wheel skip changes the channel",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "gain",
+      "label": "TV sound level",
+      "type": "choice",
+      "default": "9",
+      "options": [
+        [
+          "0",
+          "As broadcast"
+        ],
+        [
+          "6",
+          "+6 dB"
+        ],
+        [
+          "9",
+          "+9 dB (radio level)"
+        ],
+        [
+          "12",
+          "+12 dB"
+        ]
+      ]
+    },
+    {
+      "key": "langs",
+      "label": "Languages shown (Live TV, Movies, Series, search)",
+      "type": "choice",
+      "default": "efa",
+      "options": [
+        [
+          "efa",
+          "English, French, Arabic"
+        ],
+        [
+          "ef",
+          "English and French"
+        ],
+        [
+          "all",
+          "All languages"
+        ]
+      ]
+    },
+    {
+      "key": "hevc",
+      "label": "List 4K / HEVC channels",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "signout",
+      "label": "Sign out of the IPTV account on this car",
+      "type": "choice",
+      "default": "no",
+      "options": [
+        [
+          "no",
+          "Signed in"
+        ],
+        [
+          "yes",
+          "Sign out now"
+        ]
+      ]
+    }
+  ]
+}

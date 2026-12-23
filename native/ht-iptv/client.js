@@ -188,14 +188,14 @@ function indexOf(kind, langs) {
         const worker = async () => {
             while (next < list.length && vodIndex[key] === ix) {
                 while (playingNow() && vodIndex[key] === ix) await new Promise((r) => setTimeout(r, 3000));
-                const c = list[next++];
+                const c = list[next++], group = titleOf(c.name);
                 try {
                     const items = await (kind === 'series' ? xt.series(c.id) : xt.films(c.id));
                     items.forEach((x) => {
                         if (ix.items.size >= INDEX_MAX) return;
                         if (langs !== 'all' && LANGS.is3D(x.name)) return;   // a 3D release: two pictures side by side
                         const name = titleOf(x.name);
-                        ix.items.set(x.id, { id: x.id, name, key: name.toLowerCase(), poster: x.poster, year: x.year, rating: x.rating, ext: x.ext, hevc: !!x.hevc });
+                        ix.items.set(x.id, { id: x.id, name, group, key: name.toLowerCase(), poster: x.poster, year: x.year, rating: x.rating, ext: x.ext, hevc: !!x.hevc });
                     });
                 } catch (e) { log(kind + ' index: ' + c.id + ': ' + e.message); }
                 ix.done++;

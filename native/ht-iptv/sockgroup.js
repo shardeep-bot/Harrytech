@@ -1,6 +1,6 @@
 'use strict';
 /**
- * sockgroup.js - the control socket for the app IPTV only.
+ * sockgroup.js - each control socket for its one app only (HT IPTV, HT IPTV Pro).
  *
  * Every OAP app process is in the group tm_oap_app, so a socket in that group is open to every app on
  * the head unit (found by Vizualyse/idrive-apps, knowledge/head-unit.md). Each app also runs as its own
@@ -15,6 +15,7 @@ const path = require('path');
 
 const APP = 'ht_iptv';
 const SOCK = '/run/ht-iptv.sock';
+const APPS = [[APP, SOCK], ['ht_iptv_pro', '/run/ht-iptv-pro.sock']];
 
 /** the gid of app `name`'s folder, or null while it is not installed */
 function appGid(name, oapDir) {
@@ -31,8 +32,8 @@ function appGid(name, oapDir) {
 }
 
 /** gives the socket its group and mode; returns the gid, or null (root only) */
-function apply(sockPath, oapDir) {
-    const gid = appGid(APP, oapDir);
+function apply(sockPath, oapDir, app) {
+    const gid = appGid(app || APP, oapDir);
     if (gid === null || gid === 0) { fs.chownSync(sockPath, 0, 0); fs.chmodSync(sockPath, 0o600); return null; }
     fs.chownSync(sockPath, 0, gid);
     fs.chmodSync(sockPath, 0o660);
@@ -41,11 +42,18 @@ function apply(sockPath, oapDir) {
 
 if (require.main === module) {
     // never fails: a failing ExecStartPost would fail the socket unit
-    try {
-        const g = apply(process.argv[2] || SOCK);
-        console.log('ht-iptv socket: ' + (g === null ? 'root only (the app is not installed)' : 'group ' + g));
-    } catch (e) { console.log('ht-iptv socket: ' + e.message); }
+    applyAll();
     process.exit(0);
 }
 
-module.exports = { appGid, apply, APP, SOCK };
+/** every app's socket; one that is missing or fails does not stop the other */
+function applyAll() {
+    APPS.forEach(([app, sock]) => {
+        try {
+            const g = apply(sock, null, app);
+            console.log(app + ' socket: ' + (g === null ? 'root only (the app is not installed)' : 'group ' + g));
+        } catch (e) { console.log(app + ' socket: ' + e.message); }
+    });
+}
+
+module.exports = { appGid, apply, applyAll, APP, SOCK, APPS };
