@@ -327,7 +327,7 @@
             const poster = (/^https?:/i.test(i.movie_image || '') ? i.movie_image : item.poster) || '';
             detailShell(item, poster, i, () => {
                 const key = 'movie:' + item.id, r = resume[key];
-                const mk = { kind: 'movie', id: item.id, ext: ext, name: item.name, poster: poster, year: item.year };
+                const mk = { kind: 'movie', id: item.id, ext: ext, name: item.name, poster: poster, year: item.year, probe: { v: i.video || null, a: i.audio || null, br: Number(i.bitrate) || 0 } };
                 const w = h('div');
                 if (r && r.pos > 30 && r.dur && r.pos < r.dur * 0.95) w.appendChild(onClick(h('div', 'btn', 'Resume ' + mmss(r.pos)), () => playFile(mk, r.pos)));
                 w.appendChild(onClick(h('div', 'btn' + (r ? ' alt' : ''), r ? 'From the start' : 'Play'), () => playFile(mk, 0)));
@@ -352,7 +352,8 @@
                 if (cur2) cur2.list.forEach((e, ix) => {
                     const ext = /^[a-z0-9]{2,5}$/i.test(e.container_extension || '') ? String(e.container_extension).toLowerCase() : 'mp4';
                     const mk = (x) => ({ kind: 'episode', id: x.id, ext: /^[a-z0-9]{2,5}$/i.test(x.container_extension || '') ? String(x.container_extension).toLowerCase() : 'mp4',
-                        name: item.name + ' - S' + cur2.n + 'E' + (x.episode_num || '?') + (x.title ? ' ' + clean(x.title) : ''), poster: poster, year: item.year, seriesId: item.id });
+                        name: item.name + ' - S' + cur2.n + 'E' + (x.episode_num || '?') + (x.title ? ' ' + clean(x.title) : ''), poster: poster, year: item.year, seriesId: item.id,
+                        probe: { v: (x.info && x.info.video) || null, a: (x.info && x.info.audio) || null, br: Number(x.info && x.info.bitrate) || 0 } });
                     const key = 'episode:' + e.id, r = resume[key];
                     const row = onClick(h('div', 'ep'), () => playFile(mk(e), r && r.pos > 30 && r.dur && r.pos < r.dur * 0.95 ? r.pos : 0, cur2.list.slice(ix + 1).map(mk)));
                     row.appendChild(h('span', '', 'E' + (e.episode_num || ix + 1) + '  ' + clean(e.title)));
@@ -535,11 +536,82 @@
         pbar.appendChild(h('div', 'k', P.type === 'live' ? 'Up / Down: change channel     Left / Right: buttons     Info: stats     Red: favourite     Green: picture size     Back: stop'
             : 'Left / Right: 10 seconds     Down: buttons     OK: pause     Info: stats     Back: stop'));
     }
+    /* what the stream is: HDR / Dolby Vision / HLG and Dolby Atmos, from the stream's own list when it is played through the buffer,
+       else from what the provider says about the file, else from the title; each answer says where it came from */
+    function tagsOf(n) {
+        n = String(n || ''); const t = {};
+        if (/\b(dv|dovi|dolby[ ._-]?vision)\b/i.test(n)) t.dv = 1;
+        if (/\bhdr10\+/i.test(n)) t.hdrp = 1; else if (/\bhdr(10)?\b/i.test(n)) t.hdr = 1;
+        if (/\bhlg\b/i.test(n)) t.hlg = 1;
+        if (/atmos/i.test(n)) t.atmos = 1;
+        if (/\b(ddp|dd\+|e-?ac-?3)\b/i.test(n)) t.ddp = 1;
+        if (/truehd/i.test(n)) t.truehd = 1;
+        if (/\bdts[ ._-]?(hd|x)\b/i.test(n)) t.dts = 1;
+        return t;
+    }
+    function streamInfo() {
+        const r = { range: '', rangeFrom: '', audio: '', audioFrom: '' }, name = P ? (P.type === 'live' ? P.title : P.mk && P.mk.name) : '', tg = tagsOf(name);
+        let lvl = null, atr = null;
+        if (hls && hls.levels && hls.levels.length) { lvl = hls.levels[Math.max(0, hls.currentLevel >= 0 ? hls.currentLevel : (hls.loadLevel >= 0 ? hls.loadLevel : 0))] || hls.levels[0]; }
+        if (hls && hls.audioTracks && hls.audioTracks.length) atr = hls.audioTracks[Math.max(0, hls.audioTrack)] || hls.audioTracks[0];
+        const pv = P && P.mk && P.mk.probe && P.mk.probe.v, pa = P && P.mk && P.mk.probe && P.mk.probe.a;
+        // picture
+        const vc = lvl ? String(lvl.videoCodec || '') : '', vr = lvl && lvl.attrs ? String(lvl.attrs['VIDEO-RANGE'] || '') : '';
+        if (/^(dvh1|dvhe|dav1)/i.test(vc)) { r.range = 'Dolby Vision'; r.rangeFrom = 'stream'; }
+        else if (/PQ/i.test(vr)) { r.range = 'HDR10'; r.rangeFrom = 'stream'; }
+        else if (/HLG/i.test(vr)) { r.range = 'HLG HDR'; r.rangeFrom = 'stream'; }
+        else if (/^(hvc1|hev1)\.2/i.test(vc)) { r.range = '10-bit (likely HDR)'; r.rangeFrom = 'stream'; }
+        else if (pv) {
+            const tr = String(pv.color_transfer || ''), tag = String(pv.codec_tag_string || '') + ' ' + String(pv.profile || '');
+            if (/dvh1|dvhe|dolby/i.test(tag)) { r.range = 'Dolby Vision'; r.rangeFrom = 'file info'; }
+            else if (/smpte2084/i.test(tr)) { r.range = 'HDR10'; r.rangeFrom = 'file info'; }
+            else if (/arib-std-b67/i.test(tr)) { r.range = 'HLG HDR'; r.rangeFrom = 'file info'; }
+            else if (/10/.test(String(pv.pix_fmt || pv.bits_per_raw_sample || ''))) { r.range = '10-bit'; r.rangeFrom = 'file info'; }
+        }
+        if (!r.range) {
+            if (tg.dv) { r.range = 'Dolby Vision'; r.rangeFrom = 'title'; } else if (tg.hdrp) { r.range = 'HDR10+'; r.rangeFrom = 'title'; } else if (tg.hdr) { r.range = 'HDR'; r.rangeFrom = 'title'; } else if (tg.hlg) { r.range = 'HLG HDR'; r.rangeFrom = 'title'; }
+        }
+        if (!r.range) { r.range = 'SDR (no HDR sign found)'; r.rangeFrom = lvl || pv ? '' : ''; }
+        // sound
+        const ac = (lvl ? String(lvl.audioCodec || '') : '') || (atr && atr.audioCodec ? String(atr.audioCodec) : ''), ch = atr && atr.attrs ? String(atr.attrs.CHANNELS || '') : '';
+        const nameOf = (c) => (/ec-3|eac3/i.test(c) ? 'Dolby Digital Plus' : /ac-3|ac3/i.test(c) ? 'Dolby Digital' : /truehd|mlpa/i.test(c) ? 'Dolby TrueHD' : /dts/i.test(c) ? 'DTS' : /mp4a\.40\.(2|29)|aac/i.test(c) ? 'AAC' : /mp4a\.40\.5/i.test(c) ? 'HE-AAC' : /mp4a\.6b|mp3|mpga/i.test(c) ? 'MP3' : /mp2|mp4a\.69/i.test(c) ? 'MP2' : c);
+        if (ac) { r.audio = nameOf(ac) + (/JOC/i.test(ch) ? ' with Dolby Atmos' : '') + (ch ? ' ' + ch.replace(/\/JOC/i, '') + ' ch' : ''); r.audioFrom = 'stream'; }
+        else if (pa) {
+            const cn = String(pa.codec_name || ''); r.audio = nameOf(cn) + (pa.channels ? ' ' + pa.channels + ' ch' : '') + (/atmos/i.test(String(pa.profile || '')) || tg.atmos ? ' with Dolby Atmos' : ''); r.audioFrom = 'file info';
+        }
+        if (!r.audio) {
+            if (tg.atmos) { r.audio = 'Dolby Atmos'; r.audioFrom = 'title'; } else if (tg.truehd) { r.audio = 'Dolby TrueHD'; r.audioFrom = 'title'; } else if (tg.ddp) { r.audio = 'Dolby Digital Plus'; r.audioFrom = 'title'; } else if (tg.dts) { r.audio = 'DTS'; r.audioFrom = 'title'; }
+        }
+        if (!r.audio) r.audio = 'not told by the stream';
+        if (r.audioFrom === 'title' && tg.atmos && !/Atmos/.test(r.audio)) r.audio += ' (Atmos in the title)';
+        return r;
+    }
+    let netLog = [];
+    function netText() {
+        if (!P) return '';
+        const out = [];
+        if (hls && netLog.length) {
+            const now = Date.now(), r = netLog.filter((x) => now - x.at < 20000), tot = r.reduce((a, x) => a + x.b, 0), ms = r.reduce((a, x) => a + x.ms, 0);
+            if (ms > 0) out.push((tot * 8 / ms / 1000).toFixed(1) + ' Mbps download (last pieces)');
+            const l = hls.levels && hls.levels[Math.max(0, hls.currentLevel)]; if (l && l.bitrate) out.push('stream needs ' + (l.bitrate / 1e6).toFixed(1) + ' Mbps');
+        } else {
+            let be = 0; try { if (vid.buffered.length) be = vid.buffered.end(vid.buffered.length - 1); } catch (e) { /* none */ }
+            const now = Date.now(), pr = P.net;
+            if (pr && now - pr.at >= 3000) {
+                const fill = Math.max(0, (be - pr.be) / ((now - pr.at) / 1000) + (vid.paused ? 0 : 1));     // seconds of picture loaded per second
+                const br = P.mk && P.mk.probe && P.mk.probe.br ? P.mk.probe.br / 1000 : 0;                 // file bitrate, kbps -> Mbps
+                P.netTxt = br ? (fill * br).toFixed(1) + ' Mbps loading (file about ' + br.toFixed(1) + ' Mbps)' : fill.toFixed(1) + 'x real time loading'; P.net = { be: be, at: now };
+            } else if (!pr) P.net = { be: be, at: now };
+            if (P.netTxt) out.push(P.netTxt);
+            const c = navigator.connection; if (c && c.downlink) out.push('line about ' + c.downlink + ' Mbps');
+        }
+        return out.join(', ') || 'measuring...';
+    }
     function stat() {
         if (pinfo.classList.contains('hidden')) return;
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
-        const rows = [['Format', P && P.src ? (P.smooth ? 'Smooth: HLS with ' + opts.buf + ' s buffer' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', P && P.src ? (P.smooth ? 'Smooth: HLS with ' + opts.buf + ' s buffer' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
@@ -569,6 +641,7 @@
                 });
                 const pid = P.id, nth = P.nth = (P.nth || 0) + 1;
                 setTimeout(() => { if (P && P.id === pid && P.nth === nth && P.smooth && vid.readyState < 3) { P.noHls = true; P.smooth = false; startVideo(urlLive(P.id, 'ts'), true); } }, 15000);     // nothing playing after 15 s: the plain stream
+                netLog = []; hls.on(H.Events.FRAG_LOADED, (ev, d) => { try { const st = d.frag.stats, ms = st.loading.end - st.loading.first || st.loading.end - st.loading.start; if (st.loaded > 0 && ms > 0) { netLog.push({ at: Date.now(), b: st.loaded, ms: ms }); if (netLog.length > 40) netLog.shift(); } } catch (e) { /* no stats */ } });
                 hls.attachMedia(vid); hls.loadSource(m3);
                 const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
                 return;
