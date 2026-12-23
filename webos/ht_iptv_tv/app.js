@@ -148,11 +148,13 @@
     function focusables() {
         return Array.prototype.filter.call(document.querySelectorAll('#app .f'), (e) => e.offsetParent !== null);
     }
+    let lastIn = null;          // the last thing picked on the screen itself, not in the menu or the search box
     function setFocus(el) {
         if (cur) cur.classList.remove('focus');
         cur = el;
         if (!el) return;
         el.classList.add('focus');
+        if (el.closest('#main')) lastIn = el;
         try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* old engine */ }
         if (el.tagName === 'INPUT') el.focus(); else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
         if (el._onfocus) el._onfocus();
@@ -191,10 +193,12 @@
         return best;
     }
     function firstFocus() { const l = focusables().filter((e) => !e.classList.contains('rb') && !e.classList.contains('top')); setFocus(l[0] || focusables()[0] || null); }
+    let mouseX = -1, mouseY = -1;
+    document.addEventListener('mousemove', (e) => { mouseX = e.clientX; mouseY = e.clientY; });
     function onClick(el, fn) {
         el.classList.add('f'); el._ok = fn;
         el.addEventListener('click', (e) => { e.stopPropagation(); setFocus(el); if (el._ok) el._ok(); });   // Magic Remote pointer
-        el.addEventListener('mouseenter', () => { if (el !== cur) setFocus(el); });
+        el.addEventListener('mouseenter', (e) => { if (el !== cur && (e.clientX !== mouseX || e.clientY !== mouseY)) setFocus(el); });       // only when the pointer itself moved, not when the screen changed under it
         return el;
     }
     const prefixOf = (n) => { const m = /^\s*([A-Za-z]{2,3})\s*[|:\-\/]/.exec(String(n || '')); return m ? m[1].toUpperCase() : ''; };
@@ -250,14 +254,14 @@
     const top = $('topsearch');
     let searchRun = null, searchTimer = null;
     function typed(wait) {
-        clearTimeout(searchTimer); searchTimer = setTimeout(() => { if (here && here.view === 'search') { if (searchRun) searchRun(); } else if (top.value.trim().length >= 2) open('search'); }, wait);
+        clearTimeout(searchTimer); searchTimer = setTimeout(() => { if (here && here.view === 'search') { if (searchRun) searchRun(); } else if (top.value.trim().length >= 2) open('search', null, true); }, wait);
     }
     top.addEventListener('input', () => typed(700));
     top.addEventListener('keydown', (e) => { if (e.keyCode === 13) typed(150); });
     top.addEventListener('click', (e) => { e.stopPropagation(); setFocus(top); });
     function open(view, arg, keepStack) {
         top.classList.toggle('hidden', view === 'login'); if (view !== 'search') top.value = '';
-        if (here && keepStack) stack.push(here);
+        if (here && keepStack) stack.push(leave());
         here = { view: view, arg: arg };
         if (RAIL.some((r) => r[0] === view)) railKey = view;
         drawRail();
@@ -267,10 +271,44 @@
         let wait = null;
         if (isM3u() && !m3u && !/^(login|lists|news|settings)$/.test(view)) { const m = h('div', 'msg', 'Loading the playlist...'); main.appendChild(m); wait = api({}).then(() => { if (here && here.view === view) clear(main); }); }
         const at = here;
-        Promise.resolve(wait).then(() => (here === at ? fn(arg) : null)).then(() => { if (!cur || !document.body.contains(cur) || !cur.offsetParent) firstFocus(); }).catch((e) => { if (here === at) fail(e); });
+        return Promise.resolve(wait).then(() => (here === at ? fn(arg) : null)).then(() => { if (!cur || !document.body.contains(cur) || !cur.offsetParent) firstFocus(); }).catch((e) => { if (here === at) fail(e); });
+    }
+    /* Back returns to the exact spot something was opened from. The screen left behind is kept whole (tiles, scroll
+       positions, highlight). Screens whose content may have changed meanwhile are drawn again and the spot is found again. */
+    function spot(el) {
+        if (!el || !main.contains(el)) return null;
+        const sh = el.closest('.shelf'), t = sh && sh.querySelector('h2');
+        return { shelf: t ? t.textContent : '', at: sh ? Array.prototype.indexOf.call(sh.querySelectorAll('.f'), el) : -1, fav: el.dataset.fav || '', text: el.textContent };
+    }
+    function findSpot(k) {
+        if (!k) return null;
+        const all = Array.prototype.slice.call(main.querySelectorAll('.f'));
+        const sh = Array.prototype.filter.call(main.querySelectorAll('.shelf'), (x) => k.shelf && x.querySelector('h2') && x.querySelector('h2').textContent === k.shelf)[0];
+        const inShelf = sh ? Array.prototype.slice.call(sh.querySelectorAll('.f')) : [];
+        const same = (e) => (k.fav ? e.dataset.fav === k.fav : e.textContent === k.text);
+        return inShelf.filter(same)[0] || inShelf[Math.min(k.at, inShelf.length - 1)] || all.filter(same)[0] || null;
+    }
+    function leave() {
+        const from = cur && main.contains(cur) ? cur : lastIn;
+        const scroll = Array.prototype.filter.call(main.querySelectorAll('*'), (e) => e.scrollTop || e.scrollLeft).map((e) => [e, e.scrollTop, e.scrollLeft]);
+        return { here: here, rail: railKey, from: from, key: spot(from), q: top.value, run: searchRun, cls: main.className, scroll: scroll, nodes: Array.prototype.slice.call(main.childNodes) };
+    }
+    function redraw(k) {
+        return open(here.view, here.arg).then(() => { const e = findSpot(k); if (e) setFocus(e); });
     }
     function back() {
-        if (stack.length) { const p = stack.pop(); here = null; open(p.view, p.arg); return true; }
+        if (stack.length) {
+            const p = stack.pop(), left = here && here.view;
+            if (p.here.view === 'favs' || left === 'custom' || left === 'langs') { here = p.here; redraw(p.key); return true; }
+            here = p.here; searchRun = p.run; if (railKey !== p.rail) { railKey = p.rail; drawRail(); }
+            clear(main); main.className = p.cls; p.nodes.forEach((n) => main.appendChild(n));
+            top.classList.toggle('hidden', here.view === 'login'); top.value = p.q;
+            p.scroll.forEach((x) => { x[0].scrollTop = x[1]; x[0].scrollLeft = x[2]; });
+            main.querySelectorAll('.focus').forEach((e) => e.classList.remove('focus'));
+            main.querySelectorAll('[data-fav]').forEach((e) => { const i = e.dataset.fav.indexOf(':'); paintHearts(e.dataset.fav.slice(0, i), e.dataset.fav.slice(i + 1)); });
+            if (p.from && main.contains(p.from)) setFocus(p.from); else firstFocus();
+            return true;
+        }
         if (here && here.view !== 'live') { open('live'); return true; }
         return false;
     }
@@ -387,7 +425,8 @@
         },
         async live(arg) {
             pageHead('Live TV', 'live');
-            const cats = shapeCats('live', await liveCats());
+            const at = here, cats = shapeCats('live', await liveCats());
+            if (here !== at) return;
             if (!cats.length) { main.appendChild(h('div', 'msg', 'No live categories to show. Check Customise or Settings > Countries.')); return; }
             main.appendChild(h('div', 'hint', 'Red button or the heart marks a favourite'));
             const has = (id) => cats.some((c) => c.id === id);
@@ -399,6 +438,7 @@
             showPill(pills, selEl);
             const host = h('div'); main.appendChild(host); host.appendChild(h('div', 'msg', 'Loading channels...'));
             const list = await liveIn(sel);
+            if (here !== at) return;
             clear(host);
             bigGrid(list, (it, i) => chCard(it, list, i), 5, host);
             const first = host.querySelector('.f'); if (first) setFocus(first); else if (selEl) setFocus(selEl);
@@ -407,11 +447,13 @@
         series(arg) { return shelves('series', arg); },
         async 'vod-grid'(arg) {
             main.appendChild(h('h1', '', arg.name));
-            const list = await (arg.kind === 'movie' ? filmsIn(arg.cat) : seriesIn(arg.cat));
+            const at = here, list = await (arg.kind === 'movie' ? filmsIn(arg.cat) : seriesIn(arg.cat));
+            if (here !== at) return;
             bigGrid(list, (it) => poCard(it), 6, main);
         },
         async 'film-detail'(item) {
-            const j = await api({ action: 'get_vod_info', vod_id: String(item.id) });
+            const at = here, j = await api({ action: 'get_vod_info', vod_id: String(item.id) });
+            if (here !== at) return;
             const i = (j && j.info) || {}, d = (j && j.movie_data) || {};
             const ext = /^[a-z0-9]{2,5}$/i.test(d.container_extension || '') ? String(d.container_extension).toLowerCase() : (item.ext || 'mp4');
             const poster = (/^https?:/i.test(i.movie_image || '') ? i.movie_image : item.poster) || '';
@@ -426,7 +468,8 @@
             });
         },
         async 'series-detail'(item) {
-            const j = await api({ action: 'get_series_info', series_id: String(item.id) });
+            const at = here, j = await api({ action: 'get_series_info', series_id: String(item.id) });
+            if (here !== at) return;
             const i = (j && j.info) || {}, eps = (j && j.episodes) || {};
             const seasons = Object.keys(eps).map((k) => ({ n: Number(k) || 0, list: arr(eps[k]).filter((e) => e && e.id).sort((a, b) => (Number(a.episode_num) || 0) - (Number(b.episode_num) || 0)) })).filter((x) => x.list.length).sort((a, b) => a.n - b.n);
             const poster = (/^https?:/i.test(i.cover || '') ? i.cover : item.poster) || '';
@@ -437,7 +480,7 @@
                 w.appendChild(fv);
                 const pills = h('div', 'pills'); w.appendChild(pills);
                 seasons.forEach((s) => pills.appendChild(onClick(h('div', 'pill' + (s.n === season ? ' on' : ''), 'Season ' + s.n), () => { here.arg = Object.assign({}, item, { _s: s.n }); open('series-detail', here.arg); })));
-                setTimeout(() => showPill(pills, pills.querySelector('.on')), 0);
+                setTimeout(() => { const on = pills.querySelector('.on'); showPill(pills, on); if (on && here.arg && here.arg._s) setFocus(on); }, 0);       // a season just picked stays picked
                 const box = h('div', 'eps'); w.appendChild(box);
                 const cur2 = seasons.find((s) => s.n === season) || seasons[0];
                 if (cur2) cur2.list.forEach((e, ix) => {
@@ -590,7 +633,8 @@
     }
     async function shelves(kind, arg) {
         pageHead(kind === 'movie' ? 'Movies' : 'Series', kind);
-        const cats = shapeCats(kind, await (kind === 'movie' ? filmCats() : seriesCats()));
+        const at = here, cats = shapeCats(kind, await (kind === 'movie' ? filmCats() : seriesCats()));
+        if (here !== at) return;
         if (!cats.length) { main.appendChild(h('div', 'msg', 'No categories to show. Check Customise or Settings > Countries.')); return; }
         const sv = h('div', 'shelves'); main.appendChild(sv);
         let loaded = 0;
@@ -626,14 +670,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.0.3';
+    const APP_VERSION = '1.0.4';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.0.4', date: '23 Dec 2026', notes: [
+            'Back returns to the exact spot you opened something from.'] },
         { v: '1.0.3', date: '23 Dec 2026', notes: [
-            'Up and down between lanes go to the start of the lane.'] },
-        { v: '1.0.2', date: '23 Dec 2026', notes: [
-            'Search results are grouped by category, so you can see where each title was found.',
-            'Statistics show the full stream address, including your login.'] }
+            'Up and down between lanes go to the start of the lane.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -895,7 +938,7 @@
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
         P = null; $('player').classList.add('hidden'); pbar.classList.add('hidden'); pmsg.classList.add('hidden');
-        if (!silent && here && (here.view === 'favs')) open(here.view, here.arg);
+        if (!silent && here && (here.view === 'favs')) redraw(spot(cur));
     }
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
     vid.addEventListener('playing', () => pmsg.classList.add('hidden'));
