@@ -623,7 +623,8 @@
     const RELEASES = [
         { v: '0.7.3', date: '23 Dec 2026', notes: [
             'A new form of the live relay, for testing only; it stays off in normal viewing.',
-            'Stats stay on when you change channel, until you switch them off.'] },
+            'Stats stay on when you change channel, until you switch them off.',
+            'Remote: Left and Right change channel (films: skip 10 seconds), Down opens the menu, Up closes it.'] },
         { v: '0.7.2', date: '23 Dec 2026', notes: [
             'Channels start faster again: the relay test is switched off until it plays without stopping.',
             'Movies and series show the latest added first.',
@@ -667,8 +668,8 @@
             row.appendChild(e);
         });
         pbar.appendChild(row);
-        pbar.appendChild(h('div', 'k', P.type === 'live' ? 'Up / Down: change channel     Left / Right: buttons     Info: stats     Red: favourite     Green: picture size     Back: stop'
-            : 'Left / Right: 10 seconds     Down: buttons     OK: pause     Info: stats     Back: stop'));
+        pbar.appendChild(h('div', 'k', P.type === 'live' ? 'Left / Right: change channel     Down: menu     Up: close menu     Info: stats     Red: favourite     Back: stop'
+            : 'Left / Right: 10 seconds     Down: menu     Up: close menu     OK: pause     Back: stop'));
     }
     /* what the stream is: HDR / Dolby Vision / HLG and Dolby Atmos, from the stream's own list when it is played through the buffer,
        else from what the provider says about the file, else from the title; each answer says where it came from */
@@ -940,17 +941,21 @@
             if (k === K.INFO) { toggleInfo(); return; }
             if (k === K.RED) { favNow(); showBar(); return; }
             if (k === 404) { cycleFit(); showBar(); return; }   // green
-            const barUp = !pbar.classList.contains('hidden');
-            if (P.bf && barUp) {                                       // on the buttons
+            const menu = P.bf && !pbar.classList.contains('hidden');      // the buttons are open
+            if (menu) {
                 if (k === K.LEFT) { P.bi = (P.bi + P.btns.length - 1) % P.btns.length; showBar(true); return; }
                 if (k === K.RIGHT) { P.bi = (P.bi + 1) % P.btns.length; showBar(true); return; }
-                if (k === K.OK) { const b = P.btns[P.bi]; if (b) b.go(); showBar(true); return; }
-                if (k === K.UP || k === K.DOWN) { P.bf = false; if (P.type === 'live') { zap(k === K.UP ? -1 : 1); } showBar(); return; }
+                if (k === K.OK) { const x = P.btns[P.bi]; if (x) x.go(); if (P) showBar(true); return; }
+                if (k === K.DOWN) { showBar(true); return; }
             }
-            if (k === K.UP || k === K.CHUP) { P.type === 'live' ? zap(-1) : showBar(); return; }
-            if (k === K.DOWN || k === K.CHDN) { if (P.type === 'live') zap(1); else { P.bf = true; P.bi = 0; showBar(true); } return; }
+            if (k === K.UP) { P.bf = false; clearTimeout(barTimer); pbar.classList.add('hidden'); return; }      // close the menu
+            if (k === K.DOWN) { P.bf = true; P.bi = 0; showBar(true); return; }                                // open the menu
+            if (k === K.CHUP) { if (P.type === 'live') zap(-1); return; }
+            if (k === K.CHDN) { if (P.type === 'live') zap(1); return; }
             if (P.type === 'live') {
-                if (k === K.LEFT || k === K.RIGHT || k === K.OK) { P.bf = true; P.bi = k === K.LEFT ? 0 : k === K.RIGHT ? 1 : 2; showBar(true); return; }
+                if (k === K.LEFT) { zap(-1); return; }
+                if (k === K.RIGHT) { zap(1); return; }
+                if (k === K.OK) { P.bf = true; P.bi = 0; showBar(true); return; }
             } else {
                 if (k === K.LEFT || k === K.RW) { vid.currentTime = Math.max(0, vid.currentTime - 10); showBar(); return; }
                 if (k === K.RIGHT || k === K.FF) { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); showBar(); return; }
