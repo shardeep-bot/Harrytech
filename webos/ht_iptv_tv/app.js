@@ -117,12 +117,12 @@
     const seriesIn = (id) => cached('s' + id, async () => arr(await api({ action: 'get_series', category_id: id }, 90000)).filter((v) => v && v.series_id).sort(newest)
         .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })).sort(byYear));
     const allLive = () => cached('LA', async () => arr(await api({ action: 'get_live_streams' }, 180000)).filter((s) => s && s.stream_id)
-        .map((s) => ({ id: s.stream_id, name: clean(s.name), icon: /^https?:/i.test(s.stream_icon || '') ? s.stream_icon : '' })));
+        .map((s) => ({ id: s.stream_id, name: clean(s.name), icon: /^https?:/i.test(s.stream_icon || '') ? s.stream_icon : '', cat: String(s.category_id || '') })));
     const allFilms = () => cached('VA', async () => arr(await api({ action: 'get_vod_streams' }, 180000)).filter((v) => v && v.stream_id).sort(newest)
         .map((v) => ({ id: v.stream_id, name: clean(v.name), poster: /^https?:/i.test(v.stream_icon || '') ? v.stream_icon : '', year: yearOf(v.year || v.name),
-            ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })).sort(byYear));
+            ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', cat: String(v.category_id || ''), kind: 'movie' })).sort(byYear));
     const allSeries = () => cached('SA', async () => arr(await api({ action: 'get_series' }, 180000)).filter((v) => v && v.series_id).sort(newest)
-        .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })).sort(byYear));
+        .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), cat: String(v.category_id || ''), kind: 'series' })).sort(byYear));
     const urlLive = (id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/live/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
     const urlFile = (kind, id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/' + kind + '/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
     async function signIn(text, user, password) {
@@ -511,13 +511,20 @@
                 if (q.length < 2) { out.appendChild(h('div', 'msg', 'Type at least two letters.')); return; }
                 out.appendChild(h('div', 'msg', 'Searching...'));
                 try {
-                    const [ch, fi, se] = await Promise.all([allLive(), allFilms(), allSeries()]);     // everything, hidden categories too
+                    const [ch, fi, se, lc, vc, sc] = await Promise.all([allLive(), allFilms(), allSeries(), liveCats(), filmCats(), seriesCats()]);     // everything, hidden categories too
                     if (my !== tok) return; clear(out);
-                    const hit = (l) => l.filter((x) => x.name.toLowerCase().indexOf(q) >= 0).slice(0, 40);
-                    const c = hit(ch), f = hit(fi), s = hit(se);
-                    const add = (t, l, mk) => { if (!l.length) return; const sh = h('div', 'shelf'); sh.appendChild(h('h2', '', t + ' (' + l.length + (l.length === 40 ? '+' : '') + ')')); const row = h('div', 'row'); l.forEach((x, i) => row.appendChild(mk(x, i, l))); sh.appendChild(row); out.appendChild(sh); };
-                    add('Channels', c, (x, i, l) => chCard(x, l, i)); add('Movies', f, (x) => poCard(x)); add('Series', s, (x) => poCard(x));
-                    if (!c.length && !f.length && !s.length) out.appendChild(h('div', 'msg', 'No match.'));
+                    let any = false;
+                    // one row for every category that has a match, in the person's own category order
+                    const add = (kind, label, all, cats, mk) => {
+                        const found = all.filter((x) => x.name.toLowerCase().indexOf(q) >= 0).slice(0, 100); if (!found.length) return; any = true;
+                        const by = {}; found.forEach((x) => { (by[x.cat] = by[x.cat] || []).push(x); });
+                        const known = shapeCats(kind, cats, true).filter((k) => by[k.id]).map((k) => ({ name: k.name, list: by[k.id] }));
+                        const rest = Object.keys(by).filter((id) => !cats.some((k) => k.id === id)).reduce((l, id) => l.concat(by[id]), []);
+                        if (rest.length) known.push({ name: 'Other', list: rest });
+                        known.forEach((g) => { const sh = h('div', 'shelf'); sh.appendChild(h('h2', '', label + '  \u00b7  ' + g.name + ' (' + g.list.length + ')')); const row = h('div', 'row'); g.list.forEach((x, i) => row.appendChild(mk(x, i, g.list))); sh.appendChild(row); out.appendChild(sh); });
+                    };
+                    add('series', 'Series', se, sc, (x) => poCard(x)); add('movie', 'Movies', fi, vc, (x) => poCard(x)); add('live', 'Channels', ch, lc, (x, i, l) => chCard(x, l, i));
+                    if (!any) out.appendChild(h('div', 'msg', 'No match.'));
                 } catch (e) { if (e.auth) fail(e); else { clear(out); out.appendChild(h('div', 'msg', e.message)); } }
             };
             searchRun();
@@ -607,15 +614,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.0.1';
+    const APP_VERSION = '1.0.2';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.0.2', date: '23 Dec 2026', notes: [
+            'Search results are grouped by category, so you can see where each title was found.',
+            'Statistics show the full stream address, including your login.'] },
         { v: '1.0.1', date: '23 Dec 2026', notes: [
             'Hiding or showing a category keeps your place in the list.',
-            'Up goes back through the rows before it goes to Search.'] },
-        { v: '1.0.0', date: '23 Dec 2026', notes: [
-            'First full release.',
-            'The new logo is on the TV home screen too.'] }
+            'Up goes back through the rows before it goes to Search.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -732,13 +739,8 @@
         }
         return out.join(', ') || 'measuring...';
     }
-    function sourceText() {
-        if (!P || !P.src) return '';
-        let u = String(P.src).replace(/\/\/[^/@]*@/, '//•••@').replace(/([?&](?:user|username|pass|password|token|key)=)[^&]*/gi, '$1•••');
-        const x = /^(https?:\/\/[^/]+(?:\/[^?#]*?)??)\/(live|movie|series)\/[^/]+\/[^/]+\/([^/]+)$/i.exec(u);
-        if (x) return x[1] + '/' + x[2] + '/•••/•••/' + x[3];
-        return u.replace(/^(https?:\/\/[^/]+)\/[^/]+\/[^/]+\/(\d+(\.\w+)?)$/, '$1/•••/•••/$2');
-    }
+    // the whole address, login included, because the owner asked to see all of it in his own statistics
+    function sourceText() { return (P && P.src) || ''; }
     function encodingText() {
         if (!P) return '-';
         if (P.type === 'file') { const pr = P.mk && P.mk.probe; const v = pr && pr.v && pr.v.codec_name, a = pr && pr.a && pr.a.codec_name; return v || a ? (v || '?') + ' / ' + (a || '?') : 'not told by the provider'; }
