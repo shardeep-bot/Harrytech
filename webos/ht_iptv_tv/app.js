@@ -554,7 +554,11 @@
                 s.appendChild(row); sv.appendChild(s);
             });
             const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
-            if (cont.length) { any = true; sv.appendChild(shelf('Continue watching', cont.map((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; return c; }))); }
+            if (cont.length) {
+                any = true; const s = h('div', 'shelf'); s.appendChild(h('h2', '', 'Continue watching')); const row = h('div', 'row');
+                cont.forEach((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; row.appendChild(c); });
+                s.appendChild(row); sv.appendChild(s);
+            }
             if (!any) main.appendChild(h('div', 'msg', 'Nothing yet. Press the red button on a channel, a film or a series.'));
         },
         search() {
@@ -670,13 +674,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.0.4';
+    const APP_VERSION = '1.0.5';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.0.5', date: '23 Dec 2026', notes: [
+            'Fixed: Favourites showed an error once something was half watched.'] },
         { v: '1.0.4', date: '23 Dec 2026', notes: [
-            'Back returns to the exact spot you opened something from.'] },
-        { v: '1.0.3', date: '23 Dec 2026', notes: [
-            'Up and down between lanes go to the start of the lane.'] }
+            'Back returns to the exact spot you opened something from.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
