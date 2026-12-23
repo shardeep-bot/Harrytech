@@ -10,7 +10,7 @@ var Splicer = require('./livebuf.js').Splicer;
 
 function Relay(o) {
     o = o || {};
-    var MAX = o.maxBytes || 80e6, IDLE = o.idle || 10000, cur = null, server = null, port = 0;
+    var MAX = o.maxBytes || 80e6, IDLE = o.idle || 10000, cur = null, server = null, port = 0, asks = [];
 
     function stop() {
         var s = cur; cur = null;
@@ -22,7 +22,7 @@ function Relay(o) {
     }
     function pump(s) {
         while (s.res && !s.blocked && s.q.length) {
-            var d = s.q.shift(); s.qBytes -= d.length;
+            var d = s.q.shift(); s.qBytes -= d.length; if (s.res.ask) s.res.ask.sent += d.length;
             if (!s.res.write(d)) s.blocked = true;
         }
     }
@@ -57,8 +57,13 @@ function Relay(o) {
         server = http.createServer(function (q, res) {
             var s = cur;
             if (!s || q.url !== '/' + s.id + '.ts') { res.statusCode = 404; return res.end(); }
+            var born = Date.now(), ask = { m: q.method, v: q.httpVersion, range: q.headers.range || '', agent: String(q.headers['user-agent'] || '').slice(0, 40), sent: 0, ms: 0, open: true };
+            asks.push(ask); while (asks.length > 8) asks.shift();
+            res.ask = ask; res.on('close', function () { ask.open = false; ask.ms = Date.now() - born; });
             if (s.res) try { s.res.end(); } catch (e) { /* gone */ }
-            res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store' });
+            res.useChunkedEncodingByDefault = false;
+            res.shouldKeepAlive = false;
+            res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store', 'Connection': 'close' });
             if (q.method === 'HEAD') return res.end();
             s.res = res; s.blocked = false;
             res.on('drain', function () { if (s.res === res) { s.blocked = false; pump(s); } });
@@ -69,7 +74,7 @@ function Relay(o) {
     }
     this.open = function (url, agent, done) {
         if (!/^https?:\/\//i.test(url || '')) return done(null);
-        stop();
+        stop(); asks = [];
         var s = cur = { id: crypto.randomBytes(12).toString('hex'), url: url, headers: agent ? { 'User-Agent': agent } : {}, q: [], qBytes: 0, res: null, blocked: false,
             connects: 0, bytes: 0, rate: [], status: 0, alone: Date.now(), lastData: Date.now() };
         s.splicer = new Splicer(function (d) {
@@ -89,9 +94,9 @@ function Relay(o) {
     this.close = function (id) { if (cur && (!id || cur.id === id)) stop(); };
     this.stats = function () {
         var s = cur, now = Date.now(), b = 0, i;
-        if (!s) return { on: false };
+        if (!s) return { on: false, asks: asks };
         for (i = 0; i < s.rate.length; i++) if (now - s.rate[i][0] < 5000) b += s.rate[i][1];
-        return { on: true, id: s.id, encoding: s.splicer.encoding(), heldMB: s.qBytes / 1e6, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: !!s.res };
+        return { on: true, asks: asks, id: s.id, encoding: s.splicer.encoding(), heldMB: s.qBytes / 1e6, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: !!s.res };
     };
     this.shutdown = function () { stop(); if (server) server.close(); server = null; };
 }
