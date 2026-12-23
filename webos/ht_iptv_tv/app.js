@@ -162,7 +162,8 @@
     function showPill(row, p) { if (p) row.scrollLeft += p.getBoundingClientRect().left - row.getBoundingClientRect().left - 300; }
     function nearest(dir) {
         const list = focusables(), a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
-        let best = null, bs = 1e12;
+        const area = (dir === 'up' || dir === 'down') && cur.closest('.shelves,.gridwrap,.cust,.eps');       // rows scrolled out of sight come before anything outside the list
+        let best = null, bs = 1e12, inside = false;
         list.forEach((e) => {
             if (e === cur) return;
             const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -171,8 +172,8 @@
             else if (dir === 'left') { main = ax - x; side = Math.abs(y - ay); if (main <= 4) return; }
             else if (dir === 'down') { main = y - ay; side = Math.abs(x - ax); if (main <= 4) return; }
             else { main = ay - y; side = Math.abs(x - ax); if (main <= 4) return; }
-            const sc = main + side * 2.5;
-            if (sc < bs) { bs = sc; best = e; }
+            const sc = main + side * 2.5, here_ = !!area && area.contains(e);
+            if ((here_ && !inside) || (here_ === inside && sc < bs)) { bs = sc; best = e; inside = here_; }
         });
         if (best && (dir === 'up' || dir === 'down') && best.classList.contains('pill') && best.parentNode !== cur.parentNode) best = best.parentNode.querySelector('.pill.on') || best;
         return best;
@@ -454,7 +455,7 @@
             const box = h('div', 'cust'); main.appendChild(box);
             const save = () => { cp.order = list.map((c) => c.id); S.set(own('catpref'), catPref); };
             function draw(focusKey) {
-                clear(box); let target = null;
+                const at = box.scrollTop; clear(box); let target = null;
                 const top = h('div', 'crow');
                 const hideAll = onClick(h('div', 'cb wide', 'Hide all'), () => { cp.seen = {}; list.forEach((c) => { cp.hidden[c.id] = true; cp.seen[c.id] = 1; }); cp.hideNew = true; shownFirst(); save(); draw('top:h'); });
                 const showAll = onClick(h('div', 'cb wide', 'Show all'), () => { cp.hidden = {}; cp.hideNew = false; save(); draw('top:s'); });
@@ -464,11 +465,12 @@
                     const row = h('div', 'crow'); row.appendChild(h('span', 'cn' + (cp.hidden[c.id] ? ' off' : ''), c.name));
                     const up = onClick(h('div', 'cb', '▲'), () => { if (i > 0) { const t = list[i - 1]; list[i - 1] = list[i]; list[i] = t; save(); draw(c.id + ':u'); } });
                     const dn = onClick(h('div', 'cb', '▼'), () => { if (i < list.length - 1) { const t = list[i + 1]; list[i + 1] = list[i]; list[i] = t; save(); draw(c.id + ':d'); } });
-                    const tg = onClick(h('div', 'cb wide', cp.hidden[c.id] ? 'Hidden' : 'Shown'), () => { if (cp.hidden[c.id]) delete cp.hidden[c.id]; else cp.hidden[c.id] = true; if (cp.seen) cp.seen[c.id] = 1; shownFirst(); save(); draw(c.id + ':t'); });
+                    const tg = onClick(h('div', 'cb wide', cp.hidden[c.id] ? 'Hidden' : 'Shown'), () => { if (cp.hidden[c.id]) delete cp.hidden[c.id]; else cp.hidden[c.id] = true; const was = !cp.hidden[c.id];       /* it was hidden, and is shown now */ if (cp.seen) cp.seen[c.id] = 1; shownFirst(); save();
+                        draw(list[Math.min(list.length - 1, was ? i + 1 : i)].id + ':t'); });          // the highlight stays put, on the next one to do
                     row.appendChild(up); row.appendChild(dn); row.appendChild(tg); box.appendChild(row);
                     if (focusKey === c.id + ':u') target = up; if (focusKey === c.id + ':d') target = dn; if (focusKey === c.id + ':t') target = tg;
                 });
-                if (!target) target = box.querySelector('.cb'); if (target) setFocus(target);
+                if (!target) target = box.querySelector('.cb'); box.scrollTop = at; if (target) setFocus(target);
             }
             draw(null);
         },
@@ -605,14 +607,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.0.0';
+    const APP_VERSION = '1.0.1';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.0.1', date: '23 Dec 2026', notes: [
+            'Hiding or showing a category keeps your place in the list.',
+            'Up goes back through the rows before it goes to Search.'] },
         { v: '1.0.0', date: '23 Dec 2026', notes: [
             'First full release.',
-            'The new logo is on the TV home screen too.'] },
-        { v: '0.7.6', date: '23 Dec 2026', notes: [
-            'The category row on Live TV stays where you were.'] }
+            'The new logo is on the TV home screen too.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
