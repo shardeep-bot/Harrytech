@@ -8,7 +8,8 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; color: #f4f6fb;
 
 /* rail */
 #rail { width: 250px; padding: 46px 22px; display: flex; flex-direction: column; gap: 8px; background: #000; }
-#rail .logo { font-size: 40px; font-weight: 800; padding: 0 18px 34px; letter-spacing: 1px; }
+#rail .logo { display: flex; align-items: center; gap: 14px; font-size: 40px; font-weight: 800; padding: 0 14px 34px; letter-spacing: 1px; }
+#rail .logo img { width: 62px; height: 62px; border-radius: 17px; }
 #rail .logo b { background: linear-gradient(90deg, var(--a1), var(--a2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .rb { display: flex; align-items: center; gap: 18px; padding: 16px 20px; border-radius: 18px; color: var(--mute); font-size: 29px; font-weight: 600; transition: background .15s, color .15s; }
 .rb svg { width: 34px; height: 34px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -148,3 +149,8 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #main.loginmain > .btn { align-self: flex-start; }
 
 .grid.favgrid { grid-template-columns: repeat(5, 1fr); padding: 14px 70px 22px 14px; }
+
+#app { position: relative; }
+#topsearch { position: absolute; left: 690px; top: 46px; width: 540px; height: 64px; border-radius: 32px; padding: 0 30px; font-family: inherit; font-size: 26px; font-weight: 600; color: #fff; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.22); outline: none; z-index: 6; }
+#topsearch.f.focus, #topsearch.f:focus { transform: none; position: absolute; border-color: #fff; box-shadow: 0 0 0 3px #fff; background: rgba(255,255,255,.16); }
+#main:not(.loginmain) > h1 { max-width: 390px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

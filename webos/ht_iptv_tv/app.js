@@ -100,18 +100,19 @@
     const seriesCats = () => cached('sc', async () => arr(await api({ action: 'get_series_categories' })).map((c) => ({ id: String(c.category_id), name: clean(c.category_name) })));
     const yearOf = (v) => { const m = /\b(19|20)\d\d\b/.exec(String(v || '')); return m ? m[0] : ''; };
     const newest = (a, b) => (Number(b.added || b.last_modified) || 0) - (Number(a.added || a.last_modified) || 0);
+    const byYear = (a, b) => (Number(b.year) || 0) - (Number(a.year) || 0);      // same year, or none given: latest added first
     const filmsIn = (id) => cached('v' + id, async () => arr(await api({ action: 'get_vod_streams', category_id: id }, 90000)).filter((v) => v && v.stream_id).sort(newest)
         .map((v) => ({ id: v.stream_id, name: clean(v.name), poster: /^https?:/i.test(v.stream_icon || '') ? v.stream_icon : '', year: yearOf(v.year || v.name),
-            ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })));
+            ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })).sort(byYear));
     const seriesIn = (id) => cached('s' + id, async () => arr(await api({ action: 'get_series', category_id: id }, 90000)).filter((v) => v && v.series_id).sort(newest)
-        .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })));
+        .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })).sort(byYear));
     const allLive = () => cached('LA', async () => arr(await api({ action: 'get_live_streams' }, 180000)).filter((s) => s && s.stream_id)
         .map((s) => ({ id: s.stream_id, name: clean(s.name), icon: /^https?:/i.test(s.stream_icon || '') ? s.stream_icon : '' })));
     const allFilms = () => cached('VA', async () => arr(await api({ action: 'get_vod_streams' }, 180000)).filter((v) => v && v.stream_id).sort(newest)
         .map((v) => ({ id: v.stream_id, name: clean(v.name), poster: /^https?:/i.test(v.stream_icon || '') ? v.stream_icon : '', year: yearOf(v.year || v.name),
-            ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })));
+            ext: /^[a-z0-9]{2,5}$/i.test(v.container_extension || '') ? String(v.container_extension).toLowerCase() : 'mp4', kind: 'movie' })).sort(byYear));
     const allSeries = () => cached('SA', async () => arr(await api({ action: 'get_series' }, 180000)).filter((v) => v && v.series_id).sort(newest)
-        .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })));
+        .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), kind: 'series' })).sort(byYear));
     const urlLive = (id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/live/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
     const urlFile = (kind, id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/' + kind + '/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
     async function signIn(text, user, password) {
@@ -194,8 +195,8 @@
 
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
-    let stack = [], here = null, railKey = 'home';
-    const RAIL = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['search', 'Search'], ['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']];
+    let stack = [], here = null, railKey = 'live';
+    const RAIL = [['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']];
     const IC = {
         home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
         live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
@@ -209,7 +210,7 @@
     };
     function drawRail() {
         clear(rail);
-        const lg = h('div', 'logo'); lg.innerHTML = 'HT <b>IPTV</b>'; rail.appendChild(lg);
+        const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT"><b>IPTV</b>'; rail.appendChild(lg);
         RAIL.forEach((r) => {
             const b = h('div', 'rb' + (r[0] === railKey ? ' on' : '')); b.innerHTML = '<svg viewBox="0 0 24 24">' + IC[r[0]] + '</svg>'; b.appendChild(h('span', '', r[1]));
             onClick(b, () => { stack = []; open(r[0]); });
@@ -218,7 +219,17 @@
         rail.appendChild(h('div', 'rver', verText || ('v' + APP_VERSION)));
     }
     let verText = '';
+    /* the search field at the top of every screen */
+    const top = $('topsearch');
+    let searchRun = null, searchTimer = null;
+    function typed(wait) {
+        clearTimeout(searchTimer); searchTimer = setTimeout(() => { if (here && here.view === 'search') { if (searchRun) searchRun(); } else if (top.value.trim().length >= 2) open('search'); }, wait);
+    }
+    top.addEventListener('input', () => typed(700));
+    top.addEventListener('keydown', (e) => { if (e.keyCode === 13) typed(150); });
+    top.addEventListener('click', (e) => { e.stopPropagation(); setFocus(top); });
     function open(view, arg, keepStack) {
+        top.classList.toggle('hidden', view === 'login'); if (view !== 'search') top.value = '';
         if (here && keepStack) stack.push(here);
         here = { view: view, arg: arg };
         if (RAIL.some((r) => r[0] === view)) railKey = view;
@@ -233,7 +244,7 @@
     }
     function back() {
         if (stack.length) { const p = stack.pop(); here = null; open(p.view, p.arg); return true; }
-        if (here && here.view !== 'home') { open('home'); return true; }
+        if (here && here.view !== 'live') { open('live'); return true; }
         return false;
     }
     function fail(e) {
@@ -288,7 +299,7 @@
         login(arg) {
             const edit = arg && arg.id ? lists.filter((l) => l.id === arg.id)[0] : null;
             const type = (arg && arg.type) || (edit && edit.type) || 'xc';
-            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = 'HT <b>IPTV</b>'; rail.appendChild(lg); }
+            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT"><b>IPTV</b>'; rail.appendChild(lg); }
             main.appendChild(h('h1', '', edit ? 'Edit playlist' : lists.length ? 'Add a playlist' : 'Sign in'));
             main.appendChild(h('div', 'sub', 'Use OK on a field to type with the on-screen keyboard.'));
             const pills = h('div', 'pills'); main.appendChild(pills);
@@ -340,7 +351,7 @@
                 row.appendChild(h('span', 'cn', l.name));
                 row.appendChild(h('span', 'lhost', hostOf(l.server || l.url)));
                 row.appendChild(h('span', 'tbadge', l.type === 'm3u' ? 'M3U' : 'XC'));
-                const sw = onClick(h('div', 'cb wide' + (on ? ' on' : ''), on ? 'In use' : 'Use'), () => (on ? open('home') : use(l)));
+                const sw = onClick(h('div', 'cb wide' + (on ? ' on' : ''), on ? 'In use' : 'Use'), () => (on ? open('live') : use(l)));
                 row.appendChild(sw);
                 row.appendChild(onClick(h('div', 'cb wide', 'Edit'), () => open('login', { id: l.id }, true)));
                 let sure = false;
@@ -350,43 +361,6 @@
             main.appendChild(onClick(h('div', 'btn', 'Add Xtream playlist'), () => open('login', { type: 'xc' }, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Add M3U playlist'), () => open('login', { type: 'm3u' }, true)));
             setFocus(inUse || main.querySelector('.btn'));
-        },
-        async home() {
-            const heroHost = h('div'); main.appendChild(heroHost);
-            const sv = h('div', 'shelves'); main.appendChild(sv);
-            function shelf(title, cards) { const sh = h('div', 'shelf'); sh.appendChild(h('h2', '', title)); const row = h('div', 'row'); cards.forEach((c) => row.appendChild(c)); sh.appendChild(row); return sh; }
-            const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
-            if (cont.length) sv.appendChild(shelf('Continue watching', cont.map((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; return c; })));
-            if (favs.ch.length) sv.appendChild(shelf('Your channels', favs.ch.map((x, i) => chCard(x, favs.ch, i))));
-            if (favs.movie.length) sv.appendChild(shelf('Your movies', favs.movie.map((x) => poCard(x))));
-            if (favs.series.length) sv.appendChild(shelf('Your series', favs.series.map((x) => poCard(x))));
-            const first = sv.querySelector('.f'); if (first) setFocus(first);
-            // the rest loads while it is on screen: a big featured title, then films and series from the first categories
-            let films = [], shows = [];
-            try {
-                const mc = shapeCats('movie', await filmCats()), sc = shapeCats('series', await seriesCats());
-                if (here && here.view !== 'home') return;
-                if (mc[0]) films = (await filmsIn(mc[0].id)).slice(0, 16);
-                if (sc[0]) shows = (await seriesIn(sc[0].id)).slice(0, 16);
-                if (here && here.view !== 'home') return;
-                if (films[1]) sv.appendChild(shelf('Movies: ' + mc[0].name, films.map((x) => poCard(x))));
-                if (shows[0]) sv.appendChild(shelf('Series: ' + sc[0].name, shows.map((x) => poCard(x))));
-                if (mc[1]) { const l2 = (await filmsIn(mc[1].id)).slice(0, 16); if (here && here.view !== 'home') return; if (l2[0]) sv.appendChild(shelf('Movies: ' + mc[1].name, l2.map((x) => poCard(x)))); }
-            } catch (e) { if (e.auth) { fail(e); return; } }
-            const hi = cont.length ? Object.assign({}, cont[0].item, { kind: cont[0].item.kind === 'episode' ? 'series' : cont[0].item.kind, id: cont[0].item.kind === 'episode' ? cont[0].item.seriesId : cont[0].item.id }) : (films[0] || shows[0]);
-            if (hi) {
-                const hero = h('div', 'hero'); const url = hi.poster ? 'url("' + hi.poster.replace(/"/g, '%22') + '")' : '';
-                const hb = h('div', 'hb'); hb.style.backgroundImage = url; hero.appendChild(hb); hero.appendChild(h('div', 'hs'));
-                const hp = h('div', 'hp'); hp.style.backgroundImage = url; hero.appendChild(hp);
-                const ht = h('div', 'ht'); ht.appendChild(h('div', 'tag', cont.length ? 'CONTINUE WATCHING' : 'FEATURED'));
-                ht.appendChild(h('h3', '', hi.name)); ht.appendChild(h('div', 'meta', (hi.kind === 'series' ? 'Series' : 'Movie') + (hi.year ? '   ·   ' + hi.year : '')));
-                ht.appendChild(onClick(h('div', 'btn', cont.length ? 'Resume' : 'Watch now'), () => (cont.length ? playResume(cont[0]) : openTitle(hi))));
-                ht.appendChild(onClick(h('div', 'btn alt', 'More info'), () => openTitle(hi)));
-                hero.appendChild(ht); heroHost.appendChild(hero);
-                sv.style.height = 'auto'; sv.style.overflow = 'visible';   // the page scrolls under the big picture
-                if (!cur || !document.body.contains(cur)) { const f = hero.querySelector('.f'); if (f) setFocus(f); }
-            }
-            if (!sv.children.length && !hi) main.appendChild(h('div', 'msg', 'Pick Live TV, Movies or Series on the left.'));
         },
         async live(arg) {
             pageHead('Live TV', 'live');
@@ -508,19 +482,20 @@
                 favs[k[1]].forEach((x, i) => row.appendChild(k[1] === 'ch' ? chCard(x, favs.ch, i) : poCard(x)));
                 s.appendChild(row); sv.appendChild(s);
             });
+            const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
+            if (cont.length) { any = true; sv.appendChild(shelf('Continue watching', cont.map((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; return c; }))); }
             if (!any) main.appendChild(h('div', 'msg', 'Nothing yet. Press the red button on a channel, a film or a series.'));
         },
-        search(arg) {
+        search() {
             main.appendChild(h('h1', '', 'Search'));
-            const d = h('div', 'field'); const inp = h('input'); inp.type = 'text'; inp.classList.add('f'); inp.value = (arg && arg.q) || ''; inp.placeholder = 'Channels, movies, series'; d.appendChild(inp); main.appendChild(d);
-            const out = h('div', 'shelves'); out.style.height = '700px'; main.appendChild(out);
-            let tm = null, tok = 0;
-            async function run() {
-                const q = inp.value.trim().toLowerCase(), my = ++tok; clear(out);
-                if (q.length < 2) { out.appendChild(h('div', 'msg', 'Type at least two letters, then press OK on the field, or wait a moment.')); return; }
+            const out = h('div', 'shelves'); out.style.height = '860px'; main.appendChild(out);
+            let tok = 0;
+            searchRun = async function () {
+                const q = top.value.trim().toLowerCase(), my = ++tok; clear(out);
+                if (q.length < 2) { out.appendChild(h('div', 'msg', 'Type at least two letters.')); return; }
                 out.appendChild(h('div', 'msg', 'Searching...'));
                 try {
-                    const [ch, fi, se] = await Promise.all([allLive(), allFilms(), allSeries()]);
+                    const [ch, fi, se] = await Promise.all([allLive(), allFilms(), allSeries()]);     // everything, hidden categories too
                     if (my !== tok) return; clear(out);
                     const hit = (l) => l.filter((x) => x.name.toLowerCase().indexOf(q) >= 0).slice(0, 40);
                     const c = hit(ch), f = hit(fi), s = hit(se);
@@ -528,10 +503,8 @@
                     add('Channels', c, (x, i, l) => chCard(x, l, i)); add('Movies', f, (x) => poCard(x)); add('Series', s, (x) => poCard(x));
                     if (!c.length && !f.length && !s.length) out.appendChild(h('div', 'msg', 'No match.'));
                 } catch (e) { if (e.auth) fail(e); else { clear(out); out.appendChild(h('div', 'msg', e.message)); } }
-            }
-            inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 700); });
-            inp.addEventListener('keydown', (e) => { if (e.keyCode === 13) { clearTimeout(tm); tm = setTimeout(run, 150); } });
-            setFocus(inp); if (inp.value) run();
+            };
+            searchRun();
         },
         news() {
             main.appendChild(h('h1', '', "What's new"));
@@ -568,7 +541,7 @@
         stopPlayer(true);
         acc = l; S.set('acc', l); loadProfile();
         for (const k in cache) delete cache[k];
-        m3u = data || null; stack = []; here = null; railKey = 'home'; open('home');
+        m3u = data || null; stack = []; here = null; railKey = 'live'; open('live');
     }
     function remove(l) {
         lists.splice(lists.indexOf(l), 1); S.set('lists', lists);
@@ -623,7 +596,11 @@
     const RELEASES = [
         { v: '0.7.4', date: '23 Dec 2026', notes: [
             'Live TV now plays through the new relay. If it fails on a channel, the app switches to the previous buffer or the direct stream by itself.',
-            'Favourite channels are shown as a grid.'] },
+            'Favourite channels are shown as a grid.',
+            'Home is gone; the app opens on Live TV. Films left half watched are under Favourites.',
+            'Search is at the top of every screen and looks through everything, hidden categories too.',
+            'Movies and series are ordered by year, newest first.',
+            'New logo.'] },
         { v: '0.7.3', date: '23 Dec 2026', notes: [
             'A new form of the live relay, for testing only; it stays off in normal viewing.',
             'Stats stay on when you change channel, until you switch them off.',
@@ -883,7 +860,7 @@
         saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
         P = null; $('player').classList.add('hidden'); pbar.classList.add('hidden'); pmsg.classList.add('hidden');
-        if (!silent && here && (here.view === 'home' || here.view === 'favs')) open(here.view, here.arg);
+        if (!silent && here && (here.view === 'favs')) open(here.view, here.arg);
     }
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
     vid.addEventListener('playing', () => pmsg.classList.add('hidden'));
@@ -974,5 +951,5 @@
 
     /* ---------- start ---------- */
     applyFit();
-    if (acc) open('home'); else open('login');
+    if (acc) open('live'); else open('login');
 })();
