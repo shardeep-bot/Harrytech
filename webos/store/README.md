@@ -1,6 +1,6 @@
 # Store submission files
 
-- `privacy.md`, `terms.md`: fill in the contact email before using them.
+- `privacy.md`, `terms.md`: the privacy policy and terms.
 - `demo.m3u`: playlist for LG's testers. In the app choose Add M3U playlist and enter
   https://raw.githubusercontent.com/shardeep-bot/Harrytech/main/webos/store/demo.m3u
   Works only while this repository is public.

@@ -11,4 +11,4 @@ Last updated: 23 December 2026
 5. As far as the law allows, we are not liable for loss caused by using the app or by content from others. Your legal rights as a consumer are not affected.
 6. The app includes mpegts.js (Apache License 2.0).
 
-**Contact:** [your contact email]
+**Contact:** shardeep@gmail.com

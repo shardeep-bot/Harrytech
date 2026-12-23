@@ -12,4 +12,4 @@ HT IPTV is a player. It comes with no channels, films or series. You add your ow
 
 **Deleting your data:** delete a playlist on the Playlists screen, or delete the app to remove everything.
 
-**Contact:** [your contact email]
+**Contact:** shardeep@gmail.com

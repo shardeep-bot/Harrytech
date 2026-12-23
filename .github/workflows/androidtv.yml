@@ -29,13 +29,15 @@ jobs:
       - name: Build
         run: |
           # no signing key is kept on GitHub: the .apk is signed again with the owner's own key before it is installed
-          gradle -p androidtv --no-daemon assembleDebug
+          gradle -p androidtv --no-daemon assembleDebug bundleRelease
           mkdir -p out && cp androidtv/app/build/outputs/apk/debug/app-debug.apk out/ht-iptv-androidtv.apk
+          # the Google Play package, unsigned: signed with the owner's upload key before it is uploaded
+          cp androidtv/app/build/outputs/bundle/release/app-release.aab out/ht-iptv-store-unsigned.aab
           echo "VER=$(python3 -c "import json;print(json.load(open('webos/ht_iptv_tv/appinfo.json'))['version'])")" >> "$GITHUB_ENV"
       - name: Publish as androidtv-latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete androidtv-latest --cleanup-tag --yes 2>/dev/null || true
-          gh release create androidtv-latest out/ht-iptv-androidtv.apk --target "${{ github.sha }}" --title "HT IPTV for Google TV $VER" \
+          gh release create androidtv-latest out/ht-iptv-androidtv.apk out/ht-iptv-store-unsigned.aab --target "${{ github.sha }}" --title "HT IPTV for Google TV $VER" \
             --notes "HT IPTV for Google TV / Android TV $VER (test build)." --prerelease
