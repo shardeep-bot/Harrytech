@@ -595,7 +595,8 @@
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
         { v: '0.7.5', date: '23 Dec 2026', notes: [
-            'The picture size shows at the top for five seconds when a channel, movie or episode starts.'] },
+            'The picture size shows at the top for five seconds when a channel, movie or episode starts.',
+            'New red and black logo.'] },
         { v: '0.7.4', date: '23 Dec 2026', notes: [
             'Live TV now plays through the new relay. If it fails on a channel, the app switches to the previous buffer or the direct stream by itself.',
             'Favourite channels are shown as a grid.',
