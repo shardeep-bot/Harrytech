@@ -250,7 +250,7 @@
         const c = onClick(h('div', 'card ch'), () => playLive(list, idx));
         const lg = h('div', 'lg');
         const ini = h('span', 'ini', (item.name.replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
-        if (item.icon) { const im = h('img'); im.src = item.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
+        if (item.icon) { const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = item.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
         c.appendChild(lg); c.appendChild(h('div', 'nm', item.name)); c.appendChild(h('div', 'live', 'LIVE'));
         const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh);
         c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); redrawHeart(c, 'ch', item.id); };
@@ -617,15 +617,14 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.7.0';
+    const APP_VERSION = '0.7.1';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.7.1', date: '23 Dec 2026', notes: [
+            'Live TV tiles move faster: lighter tile design and logos are loaded only when needed.'] },
         { v: '0.7.0', date: '23 Dec 2026', notes: [
             'Test: live TV now goes through a small relay inside the app and is shown by the TV\u2019s own player, so more channel formats work with the buffer.',
-            'If the relay cannot play a channel, the previous buffer or the direct stream is used.'] },
-        { v: '0.6.0', date: '23 Dec 2026', notes: [
-            'New live buffer: repeated footage is left out and the stream is joined where it stopped, so short drops by the provider are covered. A channel starts after a few seconds.',
-            'If the buffer cannot play a channel, it switches to the direct stream by itself.'] }
+            'If the relay cannot play a channel, the previous buffer or the direct stream is used.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
