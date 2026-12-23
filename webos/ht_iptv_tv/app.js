@@ -161,7 +161,7 @@
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'home';
-    const RAIL = [['home', 'Home'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['favs', 'Favourites'], ['search', 'Search'], ['settings', 'Settings']];
+    const RAIL = [['home', 'Home'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['favs', 'Favourites'], ['search', 'Search'], ['settings', 'Settings'], ['news', 'Updates']];
     const IC = {
         home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
         live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
@@ -169,7 +169,8 @@
         series: '<rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 4h14v13M9 12l3 2-3 2z"/>',
         favs: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
-        settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
+        settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+        news: '<path d="M12 3l2.2 5.3 5.8.5-4.4 3.8 1.4 5.6L12 15l-5 3.2 1.4-5.6L4 8.8l5.8-.5z"/>'
     };
     function drawRail() {
         clear(rail);
@@ -370,6 +371,8 @@
             const all = await (kind === 'live' ? liveCats() : kind === 'movie' ? filmCats() : seriesCats());
             const cp = catPref[kind] = catPref[kind] || { order: [], hidden: {} };
             let list = shapeCats(kind, all, true);
+            const shownFirst = () => { list = list.filter((c) => !cp.hidden[c.id]).concat(list.filter((c) => cp.hidden[c.id])); };     // shown rows on top, hidden ones below, in the same order
+            shownFirst();
             const box = h('div', 'cust'); main.appendChild(box);
             const save = () => { cp.order = list.map((c) => c.id); S.set('catpref', catPref); };
             function draw(focusKey) {
@@ -378,7 +381,7 @@
                     const row = h('div', 'crow'); row.appendChild(h('span', 'cn' + (cp.hidden[c.id] ? ' off' : ''), c.name));
                     const up = onClick(h('div', 'cb', '▲'), () => { if (i > 0) { const t = list[i - 1]; list[i - 1] = list[i]; list[i] = t; save(); draw(c.id + ':u'); } });
                     const dn = onClick(h('div', 'cb', '▼'), () => { if (i < list.length - 1) { const t = list[i + 1]; list[i + 1] = list[i]; list[i] = t; save(); draw(c.id + ':d'); } });
-                    const tg = onClick(h('div', 'cb wide', cp.hidden[c.id] ? 'Hidden' : 'Shown'), () => { if (cp.hidden[c.id]) delete cp.hidden[c.id]; else cp.hidden[c.id] = true; save(); draw(c.id + ':t'); });
+                    const tg = onClick(h('div', 'cb wide', cp.hidden[c.id] ? 'Hidden' : 'Shown'), () => { if (cp.hidden[c.id]) delete cp.hidden[c.id]; else cp.hidden[c.id] = true; shownFirst(); save(); draw(c.id + ':t'); });
                     row.appendChild(up); row.appendChild(dn); row.appendChild(tg); box.appendChild(row);
                     if (focusKey === c.id + ':u') target = up; if (focusKey === c.id + ':d') target = dn; if (focusKey === c.id + ':t') target = tg;
                 });
@@ -434,6 +437,13 @@
             inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 700); });
             inp.addEventListener('keydown', (e) => { if (e.keyCode === 13) { clearTimeout(tm); tm = setTimeout(run, 150); } });
             setFocus(inp); if (inp.value) run();
+        },
+        news() {
+            main.appendChild(h('h1', '', "What's new"));
+            RELEASES.forEach((r, i) => {
+                const b = h('div', 'rel'); b.appendChild(h('h2', '', 'Version ' + r.v + (i === 0 ? '   (this one)' : '') + (r.date ? '   ' + r.date : '')));
+                const ul = h('ul'); r.notes.forEach((n) => ul.appendChild(h('li', '', n))); b.appendChild(ul); main.appendChild(b);
+            });
         },
         settings() {
             main.appendChild(h('h1', '', 'Settings'));
@@ -497,6 +507,19 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
+    const APP_VERSION = '0.4.2';
+    /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
+    const RELEASES = [
+        { v: '0.4.2', date: '23 Dec 2026', notes: [
+            'Live TV safety buffer: the app reads the stream itself, keeps a cushion (30 s, set in Settings > Live buffer) and joins the pieces; a dropped connection is reopened while the picture keeps playing.',
+            'Stats: new Buffer row (on or off and why), real network speed in Mbps, no more "infinity".',
+            'Customise: rows you show stay on top, hidden ones move to the bottom by themselves.',
+            'Version number bottom right and this What\'s new page.'] },
+        { v: '0.4.1', date: '23 Dec 2026', notes: [
+            'Stats show HDR / Dolby Vision / HLG, Dolby Atmos and audio format, with where each was read from, and whether the TV reports HDR.',
+            'Picture size: Fill, Fit, Stretch, Zoom in and Original size (1:1); the Picture button shows the current one.'] }
+    ];
+    (() => { const v = $('ver'); if (v) v.textContent = 'v' + APP_VERSION; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version && v) v.textContent = 'v' + j.version; } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
     let P = null, barTimer = null, saveTimer = null, infoTimer = null;
     function showBar(keep) { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => { pbar.classList.add('hidden'); if (P) P.bf = false; }, keep ? 9000 : 5000); drawBar(); }
@@ -590,12 +613,18 @@
     function netText() {
         if (!P) return '';
         const out = [];
+        if (live) {
+            const st = live.stats(), br = live.bitrate();
+            out.push(st.mbps.toFixed(1) + ' Mbps coming in'); if (br) out.push('stream is ' + br.toFixed(1) + ' Mbps'); if (st.reconnects) out.push('reconnected ' + st.reconnects + 'x');
+            return out.join(', ');
+        }
         if (hls && netLog.length) {
             const now = Date.now(), r = netLog.filter((x) => now - x.at < 20000), tot = r.reduce((a, x) => a + x.b, 0), ms = r.reduce((a, x) => a + x.ms, 0);
             if (ms > 0) out.push((tot * 8 / ms / 1000).toFixed(1) + ' Mbps download (last pieces)');
             const l = hls.levels && hls.levels[Math.max(0, hls.currentLevel)]; if (l && l.bitrate) out.push('stream needs ' + (l.bitrate / 1e6).toFixed(1) + ' Mbps');
         } else {
             let be = 0; try { if (vid.buffered.length) be = vid.buffered.end(vid.buffered.length - 1); } catch (e) { /* none */ }
+            if (!isFinite(be)) return 'live stream';
             const now = Date.now(), pr = P.net;
             if (pr && now - pr.at >= 3000) {
                 const fill = Math.max(0, (be - pr.be) / ((now - pr.at) / 1000) + (vid.paused ? 0 : 1));     // seconds of picture loaded per second
@@ -611,42 +640,69 @@
         if (pinfo.classList.contains('hidden')) return;
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
-        const rows = [['Format', P && P.src ? (P.smooth ? 'Smooth: HLS with ' + opts.buf + ' s buffer' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        if (!isFinite(buf) || buf < 0) buf = 0;
+        const rows = [['Format', P && P.src ? (P.smooth ? 'Smooth: own buffer of ' + (P.cushion || 0) + ' s' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', P && P.type === 'live' ? (P.smooth ? (hls ? 'on, ' + (P.cushion || 0) + ' s behind live' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', P ? P.src.replace(/\/\/[^/]+\/(\w+)\/[^/]+\/[^/]+\//, '//server/$1/.../') : ''], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
     function toggleInfo() {
         if (pinfo.classList.contains('hidden')) { pinfo.classList.remove('hidden'); stat(); infoTimer = setInterval(stat, 1000); } else { pinfo.classList.add('hidden'); clearInterval(infoTimer); }
     }
-    /* Live with a cushion: the channel's HLS list played by hls.js, held `opts.buf` seconds behind the live edge and
-       buffered well ahead of that, so a slow moment on the line is eaten by the buffer and the pieces are joined by
-       the player. If it cannot start or breaks, the plain stream is played as before. */
-    let hls = null;
-    function killHls() { if (hls) { try { hls.destroy(); } catch (e) { /* gone */ } hls = null; } }
+    /* Live with a cushion. The stream is read by LocalLive (localhls.js), cut into small pieces and handed to hls.js as if it
+       were an HLS list; hls.js plays it `cap` seconds behind the live edge and joins the pieces. The first seconds are
+       spent filling that cushion (OK starts at once). A dropped connection is reopened by LocalLive while the cushion plays.
+       If anything cannot work (no hls.js, the TV refuses the pieces), the plain stream is played as before. */
+    let hls = null, live = null, fillTimer = null;
+    function killHls() {
+        clearInterval(fillTimer); fillTimer = null;
+        if (hls) { try { hls.destroy(); } catch (e) { /* gone */ } hls = null; }
+        if (live) { try { live.stop(); } catch (e) { /* gone */ } live = null; }
+    }
+    function plainLive(why) { if (!P) return; P.noHls = true; P.smooth = false; P.why = why || ''; startVideo(urlLive(P.id, 'ts'), true); }
+    function startHlsNow(cap) {
+        if (!P || !P.smooth || !live || hls) return;
+        clearInterval(fillTimer); fillTimer = null; pmsg.classList.add('hidden');
+        const H = window.Hls;
+        try {
+            const secs = Math.max(6, Math.min(cap, Math.floor(live.seconds())));
+            hls = new H({ loader: window.LocalLiveLoader(live), liveSyncDuration: secs, liveMaxLatencyDuration: secs * 4, maxBufferLength: secs + 10, maxMaxBufferLength: 120,
+                backBufferLength: 10, liveBackBufferLength: 10, maxBufferHole: 1.5, nudgeMaxRetry: 8, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 2, fragLoadingMaxRetry: 2,
+                enableWorker: false, lowLatencyMode: false, startFragPrefetch: true, liveDurationInfinity: true });
+            hls.on(H.Events.ERROR, (ev, d) => {
+                try { console.log('hls ' + (d && d.fatal ? 'FATAL ' : '') + (d && d.type) + ' ' + (d && d.details) + ' ' + ((d && d.reason) || '')); } catch (e) { /* no console */ }
+                if (!d || !d.fatal || !P || !hls) return;
+                if (d.type === H.ErrorTypes.MEDIA_ERROR && (P.hlsMedia = (P.hlsMedia || 0) + 1) <= 3) { try { hls.recoverMediaError(); } catch (e) { /* ignore */ } return; }
+                if (d.type === H.ErrorTypes.NETWORK_ERROR && (P.hlsTry = (P.hlsTry || 0) + 1) <= 3) { try { hls.startLoad(); } catch (e) { /* ignore */ } return; }
+                plainLive('player: ' + (d.details || d.type));
+            });
+            if (window.__LLDBG) Object.keys(H.Events).forEach((k) => { if (!/STATS|BUFFER_FLUSH|MEDIA_ATTACH|LEVEL_UPDATED|MANIFEST_PARSED|BUFFER_EOS/.test(k)) hls.on(H.Events[k], () => console.log('hls ev ' + k)); });
+            hls.attachMedia(vid); hls.loadSource('http://local.invalid/live.m3u8');
+            const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
+            P.cushion = secs;
+        } catch (e) { plainLive('start: ' + e); }
+    }
     function startVideo(src, plain) {
         P.src = src; pmsg.classList.add('hidden'); killHls();
-        if (P.type === 'live' && !plain && opts.buf > 0 && window.Hls && window.Hls.isSupported() && !P.noHls) {
+        if (P.type === 'live' && !plain && opts.buf > 0 && window.Hls && window.Hls.isSupported() && window.LocalLive && window.fetch && !P.noHls) {
             try {
-                const m3 = src.replace(/\.ts(\?.*)?$/, '.m3u8'); P.src = m3; P.smooth = true;
-                const H = window.Hls;
-                hls = new H({ liveSyncDuration: opts.buf, liveMaxLatencyDuration: opts.buf * 3, maxBufferLength: Math.max(30, opts.buf + 20), maxMaxBufferLength: 120,
-                    backBufferLength: 20, maxBufferHole: 1.5, nudgeMaxRetry: 8, manifestLoadingMaxRetry: 6, levelLoadingMaxRetry: 6, fragLoadingMaxRetry: 8,
-                    fragLoadingRetryDelay: 600, enableWorker: true, lowLatencyMode: false, startFragPrefetch: true, liveBackBufferLength: 20 });
-                hls.on(H.Events.ERROR, (ev, d) => {
-                    if (!d || !d.fatal || !P || !hls) return;
-                    if (/manifest/i.test(d.details || '')) { P.noHls = true; P.smooth = false; startVideo(urlLive(P.id, 'ts'), true); return; }     // no usable list: straight to the plain stream
-                    if (d.type === H.ErrorTypes.NETWORK_ERROR && (P.hlsTry = (P.hlsTry || 0) + 1) <= 4) { try { hls.startLoad(); } catch (e) { /* ignore */ } return; }
-                    if (d.type === H.ErrorTypes.MEDIA_ERROR && (P.hlsMedia = (P.hlsMedia || 0) + 1) <= 3) { try { hls.recoverMediaError(); } catch (e) { /* ignore */ } return; }
-                    P.noHls = true; P.smooth = false; startVideo(urlLive(P.id, 'ts'), true);      // give up on the buffer for this channel: the plain stream
-                });
-                const pid = P.id, nth = P.nth = (P.nth || 0) + 1;
-                setTimeout(() => { if (P && P.id === pid && P.nth === nth && P.smooth && vid.readyState < 3) { P.noHls = true; P.smooth = false; startVideo(urlLive(P.id, 'ts'), true); } }, 15000);     // nothing playing after 15 s: the plain stream
-                netLog = []; hls.on(H.Events.FRAG_LOADED, (ev, d) => { try { const st = d.frag.stats, ms = st.loading.end - st.loading.first || st.loading.end - st.loading.start; if (st.loaded > 0 && ms > 0) { netLog.push({ at: Date.now(), b: st.loaded, ms: ms }); if (netLog.length > 40) netLog.shift(); } } catch (e) { /* no stats */ } });
-                hls.attachMedia(vid); hls.loadSource(m3);
-                const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
+                const ts = src.replace(/\.m3u8(\?.*)?$/, '.ts'), pid = P.id, nth = P.nth = (P.nth || 0) + 1;
+                P.src = ts; P.smooth = true; P.cushion = 0;
+                live = new window.LocalLive(ts, { target: 3, keep: opts.buf + 12, maxBytes: 90e6 }); live.start();
+                const t0 = Date.now(); let capSet = 0;
+                fillTimer = setInterval(() => {
+                    if (!P || P.id !== pid || P.nth !== nth || !live) return;
+                    const sec = live.seconds(), br = live.bitrate();
+                    if (!capSet && sec >= 6 && br) capSet = Math.max(6, Math.min(opts.buf, Math.floor(80e6 * 8 / 1e6 / br)));     // a very high bitrate gets a shorter cushion (memory)
+                    const cap = capSet || opts.buf;
+                    pmsg.textContent = 'Building a safety buffer: ' + Math.floor(sec) + ' / ' + cap + ' s   (OK = start now)'; pmsg.classList.remove('hidden');
+                    if (capSet && sec >= cap) startHlsNow(cap);
+                    else if (Date.now() - t0 > 25000 && sec < 3) plainLive('no data');           // nothing useful read in 25 s
+                    else if (Date.now() - t0 > opts.buf * 3000 + 20000 && sec >= 6) startHlsNow(Math.floor(sec));
+                }, 500);
+                P.startNow = () => { if (live && live.seconds() >= 6) startHlsNow(Math.floor(live.seconds())); };
                 return;
-            } catch (e) { killHls(); P.smooth = false; P.src = src; }
-        }
+            } catch (e) { killHls(); P.smooth = false; P.src = src; P.why = 'could not start: ' + (e && e.message ? e.message : e); }
+        } else if (P.type === 'live' && !plain) P.why = !(opts.buf > 0) ? 'buffer is off' : !window.Hls ? 'no player library' : !window.Hls.isSupported() ? 'TV does not support it' : !window.LocalLive ? 'no stream reader' : P.noHls ? (P.why || 'switched off for this channel') : 'not used';
         P.smooth = false;
         vid.removeAttribute('src'); vid.src = src; vid.load();
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
@@ -708,7 +764,8 @@
         const t = vid.currentTime, now = Date.now();
         if (vid.paused && !P.bf && vid.readyState > 2) { wdPos = t; wdAt = now; return; }
         if (t !== wdPos) { wdPos = t; wdAt = now; if (P.fixing) { P.fixing = false; pmsg.classList.add('hidden'); } return; }
-        if (now - wdAt < (P.smooth ? 15000 : 7000) || P.src === undefined) return;
+        if (fillTimer) { wdAt = now; return; }                       // still filling the cushion: not stuck
+        if (now - wdAt < (P.smooth ? 20000 : 7000) || P.src === undefined) return;
         wdAt = now; P.fixes = (P.fixes || 0) + 1; P.fixing = true;
         pmsg.textContent = 'Stream stopped, reconnecting...'; pmsg.classList.remove('hidden');
         if (P.smooth && P.fixes % 3 === 0) { P.noHls = true; P.smooth = false; startVideo(urlLive(P.id, 'ts'), true); P.tried = 1; return; }
@@ -740,6 +797,7 @@
             }
             if (k === K.UP || k === K.CHUP) { P.type === 'live' ? zap(-1) : showBar(); return; }
             if (k === K.DOWN || k === K.CHDN) { if (P.type === 'live') zap(1); else { P.bf = true; P.bi = 0; showBar(true); } return; }
+            if (P.type === 'live' && k === K.OK && fillTimer && P.startNow) { P.startNow(); return; }
             if (P.type === 'live') {
                 if (k === K.LEFT || k === K.RIGHT || k === K.OK) { P.bf = true; P.bi = k === K.LEFT ? 0 : k === K.RIGHT ? 1 : 2; showBar(true); return; }
             } else {

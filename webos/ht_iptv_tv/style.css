@@ -129,3 +129,11 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .shelves { padding-left: 0; }
 .grid { padding: 18px 70px 70px 14px; }
 .pills { padding-left: 14px; }
+
+#ver { position: fixed; right: 26px; bottom: 16px; font-size: 20px; color: rgba(255,255,255,.38); letter-spacing: .5px; z-index: 5; pointer-events: none; }
+#player:not(.hidden) ~ #ver { display: none; }
+
+.rel { margin: 18px 0 26px; max-width: 1300px; }
+.rel h2 { font-size: 40px; margin: 0 0 10px; }
+.rel ul { margin: 0; padding-left: 34px; }
+.rel li { font-size: 28px; line-height: 1.45; color: #d2d8e6; margin: 6px 0; }
