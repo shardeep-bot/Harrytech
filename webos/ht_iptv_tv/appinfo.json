@@ -1,12 +1,12 @@
 {
   "id": "com.harrytech.iptv",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "vendor": "Harrytech",
   "type": "web",
   "main": "index.html",
   "title": "HT IPTV",
-  "icon": "icon.png",
-  "largeIcon": "largeIcon.png",
+  "icon": "icon-red.png",
+  "largeIcon": "largeIcon-red.png",
   "bgColor": "#000000",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true

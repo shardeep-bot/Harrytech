@@ -224,7 +224,7 @@
     };
     function drawRail() {
         clear(rail);
-        const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT IPTV">'; rail.appendChild(lg);
+        const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon-red.png" alt="HT IPTV">'; rail.appendChild(lg);
         RAIL.forEach((r) => {
             const b = h('div', 'rb' + (r[0] === railKey ? ' on' : '')); b.innerHTML = '<svg viewBox="0 0 24 24">' + IC[r[0]] + '</svg>'; b.appendChild(h('span', '', r[1]));
             onClick(b, () => { stack = []; open(r[0]); });
@@ -309,7 +309,7 @@
         login(arg) {
             const edit = arg && arg.id ? lists.filter((l) => l.id === arg.id)[0] : null;
             const type = (arg && arg.type) || (edit && edit.type) || 'xc';
-            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon.png" alt="HT IPTV">'; rail.appendChild(lg); }
+            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon-red.png" alt="HT IPTV">'; rail.appendChild(lg); }
             main.appendChild(h('h1', '', edit ? 'Edit playlist' : lists.length ? 'Add a playlist' : 'Sign in'));
             main.appendChild(h('div', 'sub', 'Use OK on a field to type with the on-screen keyboard.'));
             const pills = h('div', 'pills'); main.appendChild(pills);
@@ -605,15 +605,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.7.6';
+    const APP_VERSION = '0.7.7';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.7.7', date: '23 Dec 2026', notes: [
+            'The new logo is on the TV home screen too.'] },
         { v: '0.7.6', date: '23 Dec 2026', notes: [
-            'The category row on Live TV stays where you were.'] },
-        { v: '0.7.5', date: '23 Dec 2026', notes: [
-            'The picture size shows at the top for five seconds when a channel, movie or episode starts.',
-            'New red and black logo.',
-            'The favourite heart now matches on the tiles and in the player.'] }
+            'The category row on Live TV stays where you were.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
