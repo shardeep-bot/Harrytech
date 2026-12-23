@@ -146,3 +146,5 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #main.loginmain .field { margin-bottom: 12px; } #main.loginmain .field input { padding: 14px 24px; font-size: 28px; }
 .err { min-height: 34px; }
 #main.loginmain > .btn { align-self: flex-start; }
+
+.grid.favgrid { grid-template-columns: repeat(5, 1fr); padding: 14px 70px 22px 14px; }

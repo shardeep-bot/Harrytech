@@ -504,7 +504,7 @@
             const sv = h('div', 'shelves'); main.appendChild(sv); let any = false;
             [['Channels', 'ch'], ['Movies', 'movie'], ['Series', 'series']].forEach((k) => {
                 if (!favs[k[1]].length) return; any = true;
-                const s = h('div', 'shelf'); s.appendChild(h('h2', '', k[0])); const row = h('div', 'row');
+                const s = h('div', 'shelf'); s.appendChild(h('h2', '', k[0])); const row = h('div', k[1] === 'ch' ? 'grid favgrid' : 'row');      // channels as a grid, like Live TV
                 favs[k[1]].forEach((x, i) => row.appendChild(k[1] === 'ch' ? chCard(x, favs.ch, i) : poCard(x)));
                 s.appendChild(row); sv.appendChild(s);
             });
@@ -618,18 +618,16 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.7.3';
+    const APP_VERSION = '0.7.4';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.7.4', date: '23 Dec 2026', notes: [
+            'Live TV now plays through the new relay. If it fails on a channel, the app switches to the previous buffer or the direct stream by itself.',
+            'Favourite channels are shown as a grid.'] },
         { v: '0.7.3', date: '23 Dec 2026', notes: [
             'A new form of the live relay, for testing only; it stays off in normal viewing.',
             'Stats stay on when you change channel, until you switch them off.',
-            'Remote: Left and Right change channel (films: skip 10 seconds), Down opens the menu, Up closes it.'] },
-        { v: '0.7.2', date: '23 Dec 2026', notes: [
-            'Channels start faster again: the relay test is switched off until it plays without stopping.',
-            'Movies and series show the latest added first.',
-            'The stats panel shows the full stream address, with your login hidden.',
-            'Pure black background for the OLED screen.'] }
+            'Remote: Left and Right change channel (films: skip 10 seconds), Down opens the menu, Up closes it.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -779,8 +777,7 @@
     const noBuf = {};
     /* First choice: the relay (a small service in this app, ../ht_iptv_relay) does the joining and the TV's own player shows it,
        so every format the TV can play works. Without it, or if it fails, the buffer in this page is used, then the direct stream. */
-    /* Off until it plays without stopping on the TV; localStorage ht.relaytest = 1 turns it on for testing. */
-    let relayId = null, relayTimer = null, relayStats = null, relayDead = localStorage.getItem('ht.relaytest') === '1' ? '' : 'relay off';
+    let relayId = null, relayTimer = null, relayStats = null, relayDead = localStorage.getItem('ht.relayoff') === '1' ? 'relay off' : '';
     const noRelay = {};
     function relayCall(method, params, done) {
         let bridge = null, timer = null, over = false;
