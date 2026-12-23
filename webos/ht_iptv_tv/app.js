@@ -162,7 +162,7 @@
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'home';
-    const RAIL = [['home', 'Home'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['favs', 'Favourites'], ['search', 'Search'], ['settings', 'Settings'], ['news', 'Updates']];
+    const RAIL = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['search', 'Search'], ['settings', 'Settings'], ['news', 'Updates']];
     const IC = {
         home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
         live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
@@ -181,7 +181,9 @@
             onClick(b, () => { stack = []; open(r[0]); });
             rail.appendChild(b);
         });
+        rail.appendChild(h('div', 'rver', verText || ('v' + APP_VERSION)));
     }
+    let verText = '';
     function open(view, arg, keepStack) {
         if (here && keepStack) stack.push(here);
         here = { view: view, arg: arg };
@@ -209,8 +211,6 @@
     }
     function chCard(item, list, idx) {
         const c = onClick(h('div', 'card ch'), () => playLive(list, idx));
-        let hue = 0; for (let q = 0; q < item.name.length; q++) hue = (hue * 31 + item.name.charCodeAt(q)) % 360;
-        c.style.background = 'linear-gradient(145deg, hsl(' + hue + ',48%,24%), hsl(' + ((hue + 50) % 360) + ',52%,13%))';
         const lg = h('div', 'lg');
         const ini = h('span', 'ini', (item.name.replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
         if (item.icon) { const im = h('img'); im.src = item.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
@@ -514,19 +514,17 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.4.3';
+    const APP_VERSION = '0.4.4';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.4.4', date: '23 Dec 2026', notes: [
+            'New look for Live TV: every channel tile is the same soft glass, with the channel logo big in the middle instead of a different colour per channel.',
+            'Version number moved to the left menu, below Updates. Favourites now sits right below Home.'] },
         { v: '0.4.3', date: '23 Dec 2026', notes: [
             'Customise (Live TV, Movies, Series): "Hide all" and "Show all" at the top. After Hide all, switch on only what you want; categories your provider adds later start hidden.',
-            'Your login, favourites and shown/hidden choices are kept through updates; the install command also saves them on your Mac and puts them back if an update ever loses them.'] },
-        { v: '0.4.2', date: '23 Dec 2026', notes: [
-            'Live TV safety buffer: the app reads the stream itself, keeps a cushion (30 s, set in Settings > Live buffer) and joins the pieces; a dropped connection is reopened while the picture keeps playing.',
-            'Stats: new Buffer row (on or off and why), real network speed in Mbps, no more "infinity".',
-            'Customise: rows you show stay on top, hidden ones move to the bottom by themselves.',
-            'Version number bottom right and this What\'s new page.'] }
+            'Your login, favourites and shown/hidden choices are kept through updates; the install command also saves them on your Mac and puts them back if an update ever loses them.'] }
     ];
-    (() => { const v = $('ver'); if (v) v.textContent = 'v' + APP_VERSION; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version && v) v.textContent = 'v' + j.version; } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
+    (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
     let P = null, barTimer = null, saveTimer = null, infoTimer = null;
     function showBar(keep) { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => { pbar.classList.add('hidden'); if (P) P.bf = false; }, keep ? 9000 : 5000); drawBar(); }
