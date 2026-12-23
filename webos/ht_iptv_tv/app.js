@@ -618,17 +618,16 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.7.2';
+    const APP_VERSION = '0.7.3';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.7.3', date: '23 Dec 2026', notes: [
+            'A new form of the live relay, for testing only; it stays off in normal viewing.'] },
         { v: '0.7.2', date: '23 Dec 2026', notes: [
             'Channels start faster again: the relay test is switched off until it plays without stopping.',
             'Movies and series show the latest added first.',
             'The stats panel shows the full stream address, with your login hidden.',
-            'Pure black background for the OLED screen.'] },
-        { v: '0.7.1', date: '23 Dec 2026', notes: [
-            'Live TV tiles move faster: lighter tile design and logos are loaded only when needed.',
-            'The stats panel now shows the stream\u2019s video and sound encoding.'] }
+            'Pure black background for the OLED screen.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');

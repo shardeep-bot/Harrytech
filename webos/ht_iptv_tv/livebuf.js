@@ -29,7 +29,7 @@
         }
 
         function payload(p) { var o = 4; if (p[3] & 0x20) o += 1 + p[4]; return (p[3] & 0x10) && o < TS ? o : -1; }
-        function send(list, isVideo) {
+        function send(list, isVideo, key, table) {
             var d = new Uint8Array(list.length * TS), i, pid;
             for (i = 0; i < list.length; i++) {
                 d.set(list[i], i * TS);
@@ -37,7 +37,7 @@
                 if (d[i * TS + 3] & 0x10) cc[pid] = ((cc[pid] === undefined ? 15 : cc[pid]) + 1) & 15;      // counters run on across the join
                 d[i * TS + 3] = (d[i * TS + 3] & 0xf0) | (cc[pid] || 0);
             }
-            out(d, media, isVideo);
+            out(d, media, isVideo, key, table);
         }
         function finish(pid) {
             var s = pids[pid], list = s.pes; s.pes = null;
@@ -58,13 +58,14 @@
             s.rejoin = false;
             if (t !== null) s.last = t;
             if (isVideo && t !== null) { if (vLast !== null) { d = diff(t, vLast); if (d > 0 && d < 120) media += d; } vLast = t; }
-            send(list, isVideo);
+            // can a player start at this picture? the stream's own mark (random access), or a full start picture
+            send(list, isVideo, isVideo && ((!!(p[3] & 0x20) && p[4] > 0 && !!(p[5] & 0x40)) || (s.type === 0x1b && firstSlice(list) === 5)));
         }
         function packet(p) {
             var pid = ((p[1] & 0x1f) << 8) | p[2], pusi = p[1] & 0x40, o = payload(p), s, e, end, k;
             if (pid === 0) {
                 if (pusi && o >= 0) { s = o + 1 + p[o]; if (p[s] === 0 && s + 12 <= TS) { end = s + 3 + (((p[s + 1] & 15) << 8) | p[s + 2]) - 4; for (k = s + 8; k + 4 <= end && k + 4 <= TS; k += 4) if ((p[k] << 8 | p[k + 1]) !== 0) { pmtPid = ((p[k + 2] & 31) << 8) | p[k + 3]; break; } } }
-                send([p], false); return;
+                send([p], false, false, 'pat'); return;
             }
             if (pid === pmtPid) {
                 if (pusi && o >= 0) {
@@ -75,7 +76,7 @@
                         while (k + 5 <= end && k + 5 <= TS) { e = ((p[k + 1] & 31) << 8) | p[k + 2]; if (!pids[e]) { pids[e] = { pes: null, last: null, rejoin: false, type: p[k] }; types.push(p[k]); } k += 5 + (((p[k + 3] & 15) << 8) | p[k + 4]); }
                     }
                 }
-                send([p], false); return;
+                send([p], false, false, 'pmt'); return;
             }
             s = pids[pid];
             if (!s) return;                                                                   // other tables and padding
