@@ -156,3 +156,7 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #pres { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); white-space: nowrap; background: rgba(10,12,22,.78); border: 1px solid rgba(255,255,255,.18); border-radius: 40px; padding: 14px 36px; font-size: 30px; font-weight: 700; color: #fff; z-index: 7; }
 #rail .logo img { width: 86px; height: 86px; border-radius: 22px; }
 #rail .logo { padding-bottom: 24px; }
+.legal { max-width: 1500px; }
+.legal h2 { font-size: 26px; margin: 14px 0 4px; }
+.legal p { font-size: 23px; line-height: 1.4; color: #c6ccd9; }
+.disclaimer { max-width: 1100px; margin-top: 18px; font-size: 21px; line-height: 1.4; color: #aab2c3; }

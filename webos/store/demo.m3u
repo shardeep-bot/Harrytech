@@ -1,0 +1,13 @@
+#EXTM3U
+# Demo playlist for testers. Live channel: iReplay.TV test stream (https://ireplay.tv), Blender open movies, Creative Commons Attribution.
+# The movie and series clips are our own generated test patterns.
+#EXTINF:-1 group-title="Demo live",Blender Open Movies (ireplay.tv)
+https://ireplay.tv/test/blender.m3u8
+#EXTINF:-1 group-title="Demo movies",Test Movie One (2026)
+https://raw.githubusercontent.com/shardeep-bot/Harrytech/main/webos/store/demo/movie-one.mp4
+#EXTINF:-1 group-title="Demo movies",Test Movie Two (2025)
+https://raw.githubusercontent.com/shardeep-bot/Harrytech/main/webos/store/demo/movie-two.mp4
+#EXTINF:-1 group-title="Demo series",Test Show S01E01 First
+https://raw.githubusercontent.com/shardeep-bot/Harrytech/main/webos/store/demo/episode-1.mp4
+#EXTINF:-1 group-title="Demo series",Test Show S01E02 Second
+https://raw.githubusercontent.com/shardeep-bot/Harrytech/main/webos/store/demo/episode-2.mp4

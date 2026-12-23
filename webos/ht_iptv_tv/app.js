@@ -22,7 +22,10 @@
     const own = (k) => (acc && acc.id !== 'p0' ? k + '.' + acc.id : k);
     let favs, resume, catPref;
     let opts = S.get('opts', {});
-    opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: true, hide4k: false, hide3d: false, statsOn: false, langs: {} }, opts);
+    // a TV that already had a playlist before these two settings existed keeps what it did; a new install starts neutral
+    if (acc) { if (opts.hindi === undefined) opts.hindi = true; if (opts.showLogin === undefined) opts.showLogin = true; }
+    opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: false, hide4k: false, hide3d: false, statsOn: false, showLogin: false, langs: {} }, opts);
+    S.set('opts', opts);
     function loadProfile() {
         favs = S.get(own('favs'), { ch: [], movie: [], series: [] });
         resume = S.get(own('resume'), {});             // key -> { pos, dur, at, item }
@@ -400,7 +403,7 @@
                     use(l, data); if (note) toast(note);
                 } catch (e) { busy = false; err.textContent = e.message; }
             });
-            main.appendChild(go); setFocus(n);
+            main.appendChild(go); main.appendChild(h('div', 'disclaimer', 'HT IPTV is only a player. It provides no channels, films or series. You are responsible for making sure the streams you add are legal for you to use.')); setFocus(n);
         },
         lists() {
             main.appendChild(h('h1', '', 'Playlists'));
@@ -588,6 +591,18 @@
             };
             searchRun();
         },
+        legal() {
+            main.appendChild(h('h1', '', 'Legal'));
+            const box = h('div', 'legal'); main.appendChild(box);
+            [['Disclaimer', 'HT IPTV is only a player. It provides no channels, films or series. You are responsible for making sure the streams you add are legal for you to use. We have no link with any provider.'],
+                ['Kept on this TV', 'Playlist addresses, user names, passwords, favourites, watch progress, hidden categories and settings.'],
+                ['Collected by us', 'Nothing. No account, no analytics, no tracking, no advertising.'],
+                ['Connections', 'The app connects to the servers in your playlists and to the logo, poster and stream addresses they list. Those providers see your IP address and what you request.'],
+                ['Delete', 'Remove a playlist on the Playlists screen, or delete the app to remove everything.'],
+                ['No guarantee', 'Playback depends on your provider, network and TV. The app is provided as it is. Your legal rights as a consumer are not affected.'],
+                ['Credits', 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
+            const ok = onClick(h('div', 'btn alt', 'Back'), () => back()); main.appendChild(ok); setFocus(ok);
+        },
         news() {
             main.appendChild(h('h1', '', "What's new"));
             RELEASES.forEach((r, i) => {
@@ -605,6 +620,8 @@
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
             row('Hide 3D categories', () => (opts.hide3d ? 'yes' : 'no'), () => { opts.hide3d = !opts.hide3d; });
             row('Stream stats always on', () => (opts.statsOn ? 'on' : 'off'), () => { opts.statsOn = !opts.statsOn; });
+            row('Show login in stream statistics', () => (opts.showLogin ? 'yes' : 'no'), () => { opts.showLogin = !opts.showLogin; });
+            main.appendChild(onClick(h('div', 'btn alt', 'Privacy and terms'), () => open('legal', null, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Countries and languages'), () => open('langs', null, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Customise Live TV'), () => open('custom', { kind: 'live' }, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Customise Movies'), () => open('custom', { kind: 'movie' }, true)));
@@ -616,6 +633,7 @@
             main.appendChild(onClick(h('div', 'btn alt', 'Playlists'), () => open('lists', null, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Forget watch progress'), () => { resume = {}; S.set(own('resume'), resume); toast('Watch progress cleared'); }));
             main.appendChild(h('div', 'sub', 'Remote keys while watching: OK shows the bar, left/right skip 10 seconds, up/down change channel, Info shows stream details, red adds a favourite.'));
+            const list = h('div', 'cust'); while (main.children.length > 1) list.appendChild(main.children[1]); main.appendChild(list);      // longer than the screen: scrolls
         }
     };
 
@@ -674,13 +692,14 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.0.5';
+    const APP_VERSION = '1.1.0';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.1.0', date: '23 Dec 2026', notes: [
+            'Privacy and terms are in Settings, with a disclaimer where playlists are added.',
+            'Settings can show or hide your login in the stream statistics.'] },
         { v: '1.0.5', date: '23 Dec 2026', notes: [
-            'Fixed: Favourites showed an error once something was half watched.'] },
-        { v: '1.0.4', date: '23 Dec 2026', notes: [
-            'Back returns to the exact spot you opened something from.'] }
+            'Fixed: Favourites showed an error once something was half watched.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -797,8 +816,15 @@
         }
         return out.join(', ') || 'measuring...';
     }
-    // the whole address, login included, because the owner asked to see all of it in his own statistics
-    function sourceText() { return (P && P.src) || ''; }
+    // the address of what is playing; the login in it is hidden unless switched on in Settings
+    function sourceText() {
+        if (!P || !P.src) return '';
+        if (opts.showLogin) return P.src;
+        const u = String(P.src).replace(/\/\/[^/@]*@/, '//•••@').replace(/([?&](?:user|username|pass|password|token|key)=)[^&]*/gi, '$1•••');
+        const x = /^(https?:\/\/[^/]+(?:\/[^?#]*?)??)\/(live|movie|series)\/[^/]+\/[^/]+\/([^/]+)$/i.exec(u);
+        if (x) return x[1] + '/' + x[2] + '/•••/•••/' + x[3];
+        return u.replace(/^(https?:\/\/[^/]+)\/[^/]+\/[^/]+\/(\d+(\.\w+)?)$/, '$1/•••/•••/$2');
+    }
     function encodingText() {
         if (!P) return '-';
         if (P.type === 'file') { const pr = P.mk && P.mk.probe; const v = pr && pr.v && pr.v.codec_name, a = pr && pr.a && pr.a.codec_name; return v || a ? (v || '?') + ' / ' + (a || '?') : 'not told by the provider'; }
