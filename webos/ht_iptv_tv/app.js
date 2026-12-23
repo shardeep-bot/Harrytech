@@ -143,6 +143,7 @@
         let l = cats.filter((c) => {
             if (all) return true;
             if (cp.hidden[c.id]) return false;
+            if (cp.hideNew && cp.seen && !cp.seen[c.id]) return false;           // after Hide all: categories the provider adds later start hidden
             if (opts.hide4k && /\b(4k|uhd|2160)/i.test(c.name)) return false;
             if (opts.hide3d && /\b3d\b/i.test(c.name)) return false;
             const p = prefixOf(c.name); if (p && opts.langs[p] === false) return false;
@@ -370,6 +371,7 @@
             main.appendChild(h('div', 'sub', 'Move a row with the arrows, or hide it. Press Back when you are done.'));
             const all = await (kind === 'live' ? liveCats() : kind === 'movie' ? filmCats() : seriesCats());
             const cp = catPref[kind] = catPref[kind] || { order: [], hidden: {} };
+            if (cp.hideNew && cp.seen) all.forEach((c) => { if (!cp.seen[c.id]) { cp.seen[c.id] = 1; cp.hidden[c.id] = true; } });
             let list = shapeCats(kind, all, true);
             const shownFirst = () => { list = list.filter((c) => !cp.hidden[c.id]).concat(list.filter((c) => cp.hidden[c.id])); };     // shown rows on top, hidden ones below, in the same order
             shownFirst();
@@ -377,11 +379,16 @@
             const save = () => { cp.order = list.map((c) => c.id); S.set('catpref', catPref); };
             function draw(focusKey) {
                 clear(box); let target = null;
+                const top = h('div', 'crow');
+                const hideAll = onClick(h('div', 'cb wide', 'Hide all'), () => { cp.seen = {}; list.forEach((c) => { cp.hidden[c.id] = true; cp.seen[c.id] = 1; }); cp.hideNew = true; shownFirst(); save(); draw('top:h'); });
+                const showAll = onClick(h('div', 'cb wide', 'Show all'), () => { cp.hidden = {}; cp.hideNew = false; save(); draw('top:s'); });
+                top.appendChild(h('span', 'cn', 'All categories')); top.appendChild(hideAll); top.appendChild(showAll); box.appendChild(top);
+                if (focusKey === 'top:h') target = hideAll; if (focusKey === 'top:s') target = showAll;
                 list.forEach((c, i) => {
                     const row = h('div', 'crow'); row.appendChild(h('span', 'cn' + (cp.hidden[c.id] ? ' off' : ''), c.name));
                     const up = onClick(h('div', 'cb', '▲'), () => { if (i > 0) { const t = list[i - 1]; list[i - 1] = list[i]; list[i] = t; save(); draw(c.id + ':u'); } });
                     const dn = onClick(h('div', 'cb', '▼'), () => { if (i < list.length - 1) { const t = list[i + 1]; list[i + 1] = list[i]; list[i] = t; save(); draw(c.id + ':d'); } });
-                    const tg = onClick(h('div', 'cb wide', cp.hidden[c.id] ? 'Hidden' : 'Shown'), () => { if (cp.hidden[c.id]) delete cp.hidden[c.id]; else cp.hidden[c.id] = true; shownFirst(); save(); draw(c.id + ':t'); });
+                    const tg = onClick(h('div', 'cb wide', cp.hidden[c.id] ? 'Hidden' : 'Shown'), () => { if (cp.hidden[c.id]) delete cp.hidden[c.id]; else cp.hidden[c.id] = true; if (cp.seen) cp.seen[c.id] = 1; shownFirst(); save(); draw(c.id + ':t'); });
                     row.appendChild(up); row.appendChild(dn); row.appendChild(tg); box.appendChild(row);
                     if (focusKey === c.id + ':u') target = up; if (focusKey === c.id + ':d') target = dn; if (focusKey === c.id + ':t') target = tg;
                 });
@@ -507,17 +514,17 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.4.2';
+    const APP_VERSION = '0.4.3';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '0.4.3', date: '23 Dec 2026', notes: [
+            'Customise (Live TV, Movies, Series): "Hide all" and "Show all" at the top. After Hide all, switch on only what you want; categories your provider adds later start hidden.',
+            'Your login, favourites and shown/hidden choices are kept through updates; the install command also saves them on your Mac and puts them back if an update ever loses them.'] },
         { v: '0.4.2', date: '23 Dec 2026', notes: [
             'Live TV safety buffer: the app reads the stream itself, keeps a cushion (30 s, set in Settings > Live buffer) and joins the pieces; a dropped connection is reopened while the picture keeps playing.',
             'Stats: new Buffer row (on or off and why), real network speed in Mbps, no more "infinity".',
             'Customise: rows you show stay on top, hidden ones move to the bottom by themselves.',
-            'Version number bottom right and this What\'s new page.'] },
-        { v: '0.4.1', date: '23 Dec 2026', notes: [
-            'Stats show HDR / Dolby Vision / HLG, Dolby Atmos and audio format, with where each was read from, and whether the TV reports HDR.',
-            'Picture size: Fill, Fit, Stretch, Zoom in and Original size (1:1); the Picture button shows the current one.'] }
+            'Version number bottom right and this What\'s new page.'] }
     ];
     (() => { const v = $('ver'); if (v) v.textContent = 'v' + APP_VERSION; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version && v) v.textContent = 'v' + j.version; } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
