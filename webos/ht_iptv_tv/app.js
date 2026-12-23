@@ -622,7 +622,8 @@
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
         { v: '0.7.3', date: '23 Dec 2026', notes: [
-            'A new form of the live relay, for testing only; it stays off in normal viewing.'] },
+            'A new form of the live relay, for testing only; it stays off in normal viewing.',
+            'Stats stay on when you change channel, until you switch them off.'] },
         { v: '0.7.2', date: '23 Dec 2026', notes: [
             'Channels start faster again: the relay test is switched off until it plays without stopping.',
             'Movies and series show the latest added first.',
@@ -768,6 +769,7 @@
     }
     function toggleInfo() {
         if (pinfo.classList.contains('hidden')) { pinfo.classList.remove('hidden'); stat(); infoTimer = setInterval(stat, 1000); } else { pinfo.classList.add('hidden'); clearInterval(infoTimer); }
+        opts.statsOn = !pinfo.classList.contains('hidden'); S.set('opts', opts);     // stays as chosen: other channels, next time
     }
     /* Live with a cushion. LiveBuf (livebuf.js) reads the stream, reconnects by itself, leaves out what the provider sends
        twice and holds the rest in memory. mpegts.js takes it from there a few seconds ahead of the picture, as one unbroken
