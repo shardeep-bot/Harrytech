@@ -2,7 +2,6 @@ package com.harrytech.iptv;
 
 import android.net.Uri;
 
-import androidx.annotation.NonNull;
 import androidx.media3.common.C;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.BaseDataSource;
@@ -112,7 +111,7 @@ final class LiveJoinSource extends BaseDataSource {
     }
 
     @Override
-    public long open(@NonNull DataSpec spec) throws IOException {
+    public long open(DataSpec spec) throws IOException {
         uri = spec.uri;
         transferInitializing(spec);
         // the first connection is made here, so a refused stream is reported to the player as an error
@@ -125,7 +124,7 @@ final class LiveJoinSource extends BaseDataSource {
     }
 
     @Override
-    public int read(@NonNull byte[] target, int offset, int length) throws IOException {
+    public int read(byte[] target, int offset, int length) throws IOException {
         if (length == 0) return 0;
         while (head == null || headAt >= head.length) {
             if (reader == null) return C.RESULT_END_OF_INPUT;
