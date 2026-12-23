@@ -605,10 +605,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '0.7.7';
+    const APP_VERSION = '1.0.0';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
-        { v: '0.7.7', date: '23 Dec 2026', notes: [
+        { v: '1.0.0', date: '23 Dec 2026', notes: [
+            'First full release.',
             'The new logo is on the TV home screen too.'] },
         { v: '0.7.6', date: '23 Dec 2026', notes: [
             'The category row on Live TV stays where you were.'] }
