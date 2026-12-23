@@ -155,3 +155,4 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #topsearch.f.focus, #topsearch.f:focus { transform: none; position: absolute; border-color: #fff; box-shadow: 0 0 0 3px #fff; background: rgba(255,255,255,.16); }
 #main:not(.loginmain) > h1 { max-width: 390px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pres { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); white-space: nowrap; background: rgba(10,12,22,.78); border: 1px solid rgba(255,255,255,.18); border-radius: 40px; padding: 14px 36px; font-size: 30px; font-weight: 700; color: #fff; z-index: 7; }
+#rail .logo b, .loginmain .logo b, .logo b { background: none; -webkit-text-fill-color: #fff; color: #fff; }
