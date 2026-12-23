@@ -91,7 +91,7 @@ function Relay(o) {
         var s = cur, now = Date.now(), b = 0, i;
         if (!s) return { on: false };
         for (i = 0; i < s.rate.length; i++) if (now - s.rate[i][0] < 5000) b += s.rate[i][1];
-        return { on: true, id: s.id, heldMB: s.qBytes / 1e6, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: !!s.res };
+        return { on: true, id: s.id, encoding: s.splicer.encoding(), heldMB: s.qBytes / 1e6, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: !!s.res };
     };
     this.shutdown = function () { stop(); if (server) server.close(); server = null; };
 }

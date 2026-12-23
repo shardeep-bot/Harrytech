@@ -15,7 +15,18 @@
     function diff(a, b) { var d = (a - b) % WRAP; if (d > WRAP / 2) d -= WRAP; if (d < -WRAP / 2) d += WRAP; return d / HZ; }
 
     function Splicer(out) {
-        var carry = new Uint8Array(0), pmtPid = -1, pids = {}, cc = {}, vPid = -1, media = 0, vLast = null, dropped = 0;
+        var carry = new Uint8Array(0), pmtPid = -1, pids = {}, cc = {}, vPid = -1, media = 0, vLast = null, dropped = 0, types = [], idr = false, pictures = 0;
+        var VIDEO = { 0x01: 'MPEG-1', 0x02: 'MPEG-2', 0x1b: 'H.264', 0x24: 'H.265 (HEVC)' }, AUDIO = { 0x03: 'MP2', 0x04: 'MP2', 0x0f: 'AAC', 0x11: 'AAC', 0x81: 'AC-3 (Dolby Digital)', 0x87: 'E-AC-3 (Dolby Digital Plus)' };
+
+        /* does this H.264 picture start with a full start picture (IDR)? Looks at its first slice only. */
+        function firstSlice(list) {
+            var i, p, o, k, t;
+            for (i = 0; i < list.length && i < 40; i++) {
+                p = list[i]; o = payload(p); if (o < 0) continue;
+                for (k = o; k + 3 < TS; k++) if (p[k] === 0 && p[k + 1] === 0 && p[k + 2] === 1) { t = p[k + 3] & 31; if (t === 1 || t === 5) return t; }
+            }
+            return 0;
+        }
 
         function payload(p) { var o = 4; if (p[3] & 0x20) o += 1 + p[4]; return (p[3] & 0x10) && o < TS ? o : -1; }
         function send(list, isVideo) {
@@ -38,6 +49,7 @@
                 if (vPid < 0 && sid >= 0xe0 && sid <= 0xef) vPid = pid;
             }
             isVideo = pid === vPid;
+            if (isVideo && s.type === 0x1b && !idr) { pictures++; if (firstSlice(list) === 5) idr = true; }
             if (t !== null && s.last !== null) {
                 d = diff(t, s.last);
                 if (s.rejoin && d <= 0.0001 && d > -180) { dropped++; return; }              // seen before
@@ -60,7 +72,7 @@
                     if (p[s] === 2) {
                         end = s + 3 + (((p[s + 1] & 15) << 8) | p[s + 2]) - 4;
                         k = s + 12 + (((p[s + 10] & 15) << 8) | p[s + 11]);
-                        while (k + 5 <= end && k + 5 <= TS) { e = ((p[k + 1] & 31) << 8) | p[k + 2]; if (!pids[e]) pids[e] = { pes: null, last: null, rejoin: false }; k += 5 + (((p[k + 3] & 15) << 8) | p[k + 4]); }
+                        while (k + 5 <= end && k + 5 <= TS) { e = ((p[k + 1] & 31) << 8) | p[k + 2]; if (!pids[e]) { pids[e] = { pes: null, last: null, rejoin: false, type: p[k] }; types.push(p[k]); } k += 5 + (((p[k + 3] & 15) << 8) | p[k + 4]); }
                     }
                 }
                 send([p], false); return;
@@ -83,6 +95,14 @@
         };
         this.rejoin = function () { var k; carry = new Uint8Array(0); for (k in pids) { pids[k].pes = null; pids[k].rejoin = true; } };
         this.media = function () { return media; };
+        this.encoding = function () {
+            var v = '', a = [], i;
+            for (i = 0; i < types.length; i++) {
+                if (VIDEO[types[i]] && !v) v = VIDEO[types[i]] + (types[i] === 0x1b ? idr ? ', full start pictures' : pictures > 250 ? ', refresh points only' : '' : '');
+                else if (AUDIO[types[i]] && a.indexOf(AUDIO[types[i]]) < 0) a.push(AUDIO[types[i]]);
+            }
+            return v || a.length ? (v || 'video type not listed') + ' / ' + (a.join(', ') || 'audio type not listed') : '';
+        };
         this.dropped = function () { return dropped; };
     }
 
@@ -138,7 +158,7 @@
         this.stats = function () {
             var now = Date.now(), b = 0, i, a = seen[0], z = seen[seen.length - 1];
             for (i = 0; i < rate.length; i++) if (now - rate[i][0] < 5000) b += rate[i][1];
-            return { mbps: b * 8 / 5 / 1e6, reconnects: Math.max(0, connects - 1), dropped: splicer.dropped(), bytes: total,
+            return { encoding: splicer.encoding(), mbps: b * 8 / 5 / 1e6, reconnects: Math.max(0, connects - 1), dropped: splicer.dropped(), bytes: total,
                 bitrate: a && z && z[1] > a[1] + 3 ? (z[2] - a[2]) * 8 / (z[1] - a[1]) / 1e6 : 0 };
         };
         this.bitrate = function () { return self.stats().bitrate; };
