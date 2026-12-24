@@ -290,11 +290,19 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void close() { ui.post(MainActivity.this::release); }
 
+        /** The Exit button: the player is let go and the app is closed and taken off the recent list. */
+        @JavascriptInterface
+        public void exit() { ui.post(() -> { release(); finishAndRemoveTask(); }); }
+
         @JavascriptInterface
         public void play(boolean on) { ui.post(() -> { if (player != null) { player.setPlayWhenReady(on); report("timeupdate"); } }); }
 
         @JavascriptInterface
         public void seek(double seconds) { ui.post(() -> { if (player != null) player.seekTo((long) (seconds * 1000)); }); }
+
+        /** Smart buffer: play a little slower (the pitch is kept) so that the buffer ahead grows. */
+        @JavascriptInterface
+        public void rate(double speed) { ui.post(() -> { if (player != null) player.setPlaybackSpeed((float) speed); }); }
 
         @JavascriptInterface
         public void fit(String mode) {

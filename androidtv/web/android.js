@@ -15,7 +15,7 @@
     def('src', function () { return src; }, function (v) { src = String(v || ''); });
     video.removeAttribute = function (name) { if (name === 'src') src = ''; else Element.prototype.removeAttribute.call(video, name); };
     video.load = function () {
-        reset();
+        reset(); video.playbackRate = 1;
         if (opened) { N.close(); opened = false; }
         if (!src) return;
         opened = true;
@@ -33,6 +33,8 @@
         var has = s.ready > 0 || s.ahead > 0;
         return { length: has ? 1 : 0, start: function () { return s.time; }, end: function () { return s.time + s.ahead; } };
     });
+    var rate = 1;
+    def('playbackRate', function () { return rate; }, function (v) { v = Number(v) || 1; if (v !== rate) { rate = v; N.rate(v); } });
     video.getVideoPlaybackQuality = function () { return { totalVideoFrames: s.frames, droppedVideoFrames: s.dropped }; };
 
     var VIDEO = { 'video/avc': 'H.264', 'video/hevc': 'H.265 (HEVC)', 'video/mpeg2': 'MPEG-2', 'video/av01': 'AV1', 'video/x-vnd.on2.vp9': 'VP9', 'video/dolby-vision': 'Dolby Vision' };
@@ -40,6 +42,7 @@
     var net = { at: 0, bytes: 0, mbps: 0 };
 
     window.HTAndroid = {
+        exit: function () { if (opened) { N.close(); opened = false; } N.exit(); },
         on: function (name, state) {
             if (!opened) return;                                   // a late word from a stream already closed
             for (var k in state) s[k] = state[k];

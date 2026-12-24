@@ -242,7 +242,8 @@
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
         settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
         lists: '<path d="M4 6h12M4 12h12M4 18h8M18 14v6l4-3z"/>',
-        news: '<path d="M12 3l2.2 5.3 5.8.5-4.4 3.8 1.4 5.6L12 15l-5 3.2 1.4-5.6L4 8.8l5.8-.5z"/>'
+        news: '<path d="M12 3l2.2 5.3 5.8.5-4.4 3.8 1.4 5.6L12 15l-5 3.2 1.4-5.6L4 8.8l5.8-.5z"/>',
+        exit: '<path d="M12 3v9M7 6.3a8 8 0 1 0 10 0"/>'
     };
     function drawRail() {
         clear(rail);
@@ -252,8 +253,12 @@
             onClick(b, () => { stack = []; open(r[0]); });
             rail.appendChild(b);
         });
+        const off = h('div', 'rb'); off.innerHTML = '<svg viewBox="0 0 24 24">' + IC.exit + '</svg>'; off.appendChild(h('span', '', 'Exit'));
+        onClick(off, exitApp); rail.appendChild(off);
         rail.appendChild(h('div', 'rver', verText || ('v' + APP_VERSION)));
     }
+    /* switch the app off: playback stops and the app is closed, not left running in the background */
+    function exitApp() { saveResume(); stopPlayer(true); if (window.HTAndroid) window.HTAndroid.exit(); else window.close(); }
     let verText = '';
     /* the search field at the top of every screen */
     const top = $('topsearch');
@@ -699,7 +704,7 @@
             row('Show channels of quality', qualityName, () => { nextQuality(); paintFilters(); });
             row('Show channels with sound', soundName, () => { nextSound(); paintFilters(); });
             row('Live buffer', () => (opts.buf ? 'on (smooth)' : 'off (direct stream)'), () => { opts.buf = opts.buf ? 0 : 30; });
-            if (!window.HTAndroid) row('Smart buffer', () => (opts.smart ? 'on' : 'off'), () => { opts.smart = !opts.smart; if (opts.smart) { noSlow = false; S.del('noslow'); } });
+            row('Smart buffer', () => (opts.smart ? 'on' : 'off'), () => { opts.smart = !opts.smart; if (opts.smart) { noSlow = false; S.del('noslow'); } });
             row('Live quality', () => (opts.live === 'hls' ? 'HLS (m3u8, often lower quality)' : 'Original stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
@@ -777,17 +782,16 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.3.0';
+    const APP_VERSION = '1.3.1';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.3.1', date: '24 Dec 2026', notes: [
+            'Exit button in the left menu closes the app.'] },
         { v: '1.3.0', date: '24 Dec 2026', notes: [
             'New start-up animation with its own sound.',
             'Channel tiles show SD, HD, FHD or 4K, plus surround sound and HDR, once you have watched the channel.',
             'Filter channels by picture quality and sound, next to search or in Settings.',
             'Smart buffer: a 20 second reserve for channels that keep buffering. Switch it in the channel menu or Settings.'] },
-        { v: '1.2.0', date: '24 Dec 2026', notes: [
-            'Sign in from your phone: scan the QR code on the sign-in screen.',
-            'Fixed: the search box no longer covers the title of a film or series.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -804,7 +808,7 @@
             opts.smart = !opts.smart; if (opts.smart) { noSlow = false; S.del('noslow'); } S.set('opts', opts);
             const bi = P.bi, bf = P.bf; toast('Smart buffer ' + (opts.smart ? 'on' : 'off'));
             playLive(P.list, P.idx); P.bi = bi; P.bf = bf; showBar(true); } };
-        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB].concat(window.HTAndroid ? [] : [sbB]);
+        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB, sbB];
         return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
             { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB];
     }
@@ -933,7 +937,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', window.HTAndroid ? 'holds up to 30 s ahead' : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : smart ? ', smart buffer ' + Math.round(Math.max(smart.behind, smart.gained)) + ' s behind live' + (smart.rate < 1 ? ' (building)' : '') : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', window.HTAndroid ? (opts.smart && P && P.type === 'live' ? 'smart buffer, ' + Math.round(buf) + ' s ahead' + (vid.playbackRate < 1 ? ' (building)' : '') : 'holds up to 30 s ahead') : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : smart ? ', smart buffer ' + Math.round(Math.max(smart.behind, smart.gained)) + ' s behind live' + (smart.rate < 1 ? ' (building)' : '') : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
@@ -1015,6 +1019,17 @@
             });
         }, 3000);
     }
+    /* Google TV: the Android player keeps everything it has been sent, so playing 5% slower adds to what is buffered
+       ahead; normal speed again once TARGET seconds are there, and slower again if a stall used them up. */
+    function smartAndroid(pid) {
+        clearInterval(smartTimer); let rate = 1;
+        smartTimer = setInterval(() => {
+            if (!P || P.id !== pid || vid.paused || vid.readyState < 3) return;
+            const ahead = vid.buffered.length ? vid.buffered.end(0) - vid.currentTime : 0;
+            const want = ahead >= TARGET ? 1 : ahead < TARGET - 6 ? SLOW : rate;
+            if (want !== rate) { rate = want; vid.playbackRate = want; }
+        }, 3000);
+    }
     function relayFail(why) { if (!P || !P.relay) return; noRelay[P.id] = why; startVideo(urlLive(P.id, 'ts')); }
     function killHls() {
         clearInterval(fillTimer); fillTimer = null; clearTimeout(frameTimer); frameTimer = null; clearTimeout(relayTimer); relayTimer = null; clearInterval(smartTimer); smartTimer = null; smart = null; try { vid.playbackRate = 1; } catch (e) { /* ignore */ }
@@ -1065,6 +1080,7 @@
         } else if (P.type === 'live' && !plain) P.why = !(opts.buf > 0) ? 'buffer is off' : !can ? 'TV does not support it' : notTs ? 'this playlist stream is not a .ts stream' : noBuf[P.id] || 'not used';
         P.smooth = false;
         vid.removeAttribute('src'); vid.src = src; vid.load();
+        if (window.HTAndroid && P.type === 'live' && opts.smart) smartAndroid(P.id);
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
     }
     function openPlayer(p) {
