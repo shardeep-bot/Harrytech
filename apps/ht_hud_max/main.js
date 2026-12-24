@@ -959,6 +959,10 @@ function startHud(ctx) {
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
             add('SPEED CAMERAS', () => 'shown ' + tcaN + 'x, last ' + tcaLast);   // 0.7.67: the traffic light camera rows are gone from this page
             add('GONG', () => (gong && /fail|not available/i.test(gong.info()) ? gong.info() : '__skip__'), () => '#FF5A4E');   // 0.7.55: only shown when it failed, to make room
+            // 1.1.2: what the car sends with the next turn (to find the exit's name, e.g. from Google Maps); screen only, never logged
+            const nf = () => (directions && directions.fields ? directions.fields() : null);
+            add('TURN TEXT', () => { const x = nf(); return x ? x.texts || 'no text in this turn' : 'no turn now (start a route)'; }, '#FFD12E');
+            add('TURN DATA', () => { const x = nf(); return x ? x.rest : '__skip__'; });
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
             return { rows, log: logBuf.slice() };

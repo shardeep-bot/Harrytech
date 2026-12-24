@@ -259,6 +259,22 @@ function decodeEvent(e) {
  * A queryContent reply: { ok, error, events: [decoded...], raw: number of events }. ok false: an error reply or no
  * view (the turn isn't known; not the same as "no turns ahead").
  */
+/**
+ * Every field of one turn as the car sent it, for the app's own Diagnostic page (to find where a phone app puts an
+ * exit's name). Texts first. Shown on the screen only, never logged.
+ */
+function fieldsOf(body) {
+    const texts = [], rest = [];
+    const walk = (v, path, depth) => {
+        if (texts.length + rest.length > 60 || v === null || v === undefined || v === '') return;
+        if (typeof v === 'string') texts.push(path + '="' + safeLog(v).slice(0, 60) + '"');
+        else if (typeof v !== 'object') rest.push(path + '=' + v);
+        else if (depth < 5) Object.keys(v).slice(0, 20).forEach((k) => walk(v[k], path ? path + '.' + k : k, depth + 1));
+    };
+    try { walk(body, '', 0); } catch (e) { /* what there is */ }
+    return { texts: texts.join('  '), rest: rest.join('  ') };
+}
+
 function decodeEvents(reply) {
     const out = { ok: false, error: null, events: [], raw: 0, uids: [], alerts: [], kinds: [] };
     if (!isObj(reply)) { out.error = 'no reply'; return out; }
@@ -272,6 +288,7 @@ function decodeEvents(reply) {
         const body = e && isObj(e.maneuver) ? e.maneuver : e, m = decodeEvent(body);
         try { const k = unionOf(body); if (k) { out.kinds.push(k.kind); if (ALERT_KIND[k.kind]) out.alerts.push(alertOf(k)); } } catch (x) { /* no alert */ }
         if (!m) return;
+        if (!out.events.length) out.first = fieldsOf(body);
         // each event's uid (CarPlay numbers its turns 1, 2, 3...: an older turn has a smaller one), null without
         const u = unionOf(body), uid = u && u.body ? Number(u.body.uid) : NaN;
         out.events.push(m); out.uids.push(isFinite(uid) ? uid : null);
@@ -446,6 +463,7 @@ function Tracker() {
     let turn = null, turnAt = 0, dart = null, dartAt = 0, lanes = null, lanesAt = -Infinity, lastErr = null;
     let rinfo = null, rinfoAt = -Infinity;
     let alertList = [], alertsAt = -Infinity, lastKinds = [];
+    let lastFields = null, fieldsAt = -Infinity;
     // the last readable turn (giving way counts from it), the last reply of any kind, the current turn's identity
     let lastTurnAt = -Infinity, lastDataAt = -Infinity, turnKey = '';
     // given way for this route; when the directions were last asked for (coming back on after a pause restarts the count)
@@ -525,6 +543,7 @@ function Tracker() {
             if (!r.ok) { lastErr = r.error; return r; }
             lastErr = null; lastDataAt = now;
             alertList = r.alerts || []; alertsAt = now; lastKinds = r.kinds || [];
+            if (r.first) { lastFields = r.first; fieldsAt = now; }
             try { rinfo = Object.assign(routeOfReply(reply), { src: 'events' }); rinfoAt = now; } catch (e) { /* no numbers */ }
             turn = r.events[0] ? Object.assign({}, r.events[0], { then: staleThen(r.uids) ? null : thenOf(r.events[0], r.events[1]) }) : null; turnAt = now;
             seen(turn, now);
@@ -537,6 +556,8 @@ function Tracker() {
         /** The alerts (camera, limit, traffic) in the last reply, none when it is older than 5 s. */
         alerts(now) { return now - alertsAt <= 5000 ? alertList : []; },
         kinds() { return lastKinds; },
+        /** The next turn's fields as sent (fieldsOf), none when older than 15 s. */
+        fields(now) { return lastFields && now - fieldsAt <= 15000 ? lastFields : null; },
                 routeInfo(now) { return rinfo && now - rinfoAt <= 15000 ? rinfo : null; },
         /** The next turn, with its lanes, or null. Phone turns first, then BMW's own. */
         current(now) {
@@ -727,6 +748,7 @@ function start(ctx, log, opts) {
         /** Alerts the car lists ahead (see alertOf), the kinds seen in its last reply for the app screen. */
         alerts() { try { return T.alerts(mono()); } catch (e) { return []; } },
         kinds() { try { return T.kinds(); } catch (e) { return []; } },
+        fields() { try { return T.fields(mono()); } catch (e) { return null; } },
         /** The route's numbers (see routeNumbers); one log line about every 20 s while there are some (30 at most). */
         route() {
             try {

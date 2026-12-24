@@ -12,15 +12,38 @@ const RW = N.RW, RH = N.RH;
 // black and white, like the ETA card (black is see-through on the glass); only the road markers carry colour (Europe: A red, N yellow, E green, S / M blue, B / D yellow)
 const SHIELD = { A: ['#D3212D', '#FFFFFF'], N: ['#FFD100', '#000000'], E: ['#0A8F45', '#FFFFFF'], S: ['#1F5FBF', '#FFFFFF'], M: ['#1F5FBF', '#FFFFFF'], B: ['#FFD100', '#000000'], D: ['#FFD100', '#000000'] };
 const CODE = /(?:^|[\s,;/(])([ANESMBD])\s?-?(\d{1,3})(?=$|[\s,;/)])/gi;
-/** the road numbers in a street text (A2, N201, E35 ...) and the text without them */
-function codesOf(t) {
-    const codes = [];
-    const rest = t.replace(CODE, (all, l, n) => { codes.push(l.toUpperCase() + n); return ' '; });
-    return { codes: codes.slice(0, 3), rest: codes.length ? rest.replace(/[\s,;/-]+/g, ' ').trim() : t };
+/** the words and road numbers (A2, N201, E35 ...) of a street text, in the order written (1.1.2: the numbers moved to the front) */
+function partsOf(t) {
+    return t.replace(CODE, (all, l, n) => ' \u0001' + l.toUpperCase() + n + ' ').split(/\s+/)
+        .filter((w) => w && !/^[,;\/()-]+$/.test(w))
+        .map((w) => (w.charAt(0) === '\u0001' ? { code: w.slice(1) } : { word: w }));
 }
 const B = { font: 'bsc', literal: true }, R = { font: 'bsc', literal: true };     // Barlow, as the rest of Max 2 / 3, at its baked sizes only (15, 24, 34)
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 
+const shieldW = (cv, code) => Math.round(cv.textWidth(code, 15, B) + 12);
+/** The parts over lines at most w wide, at this size; a part too wide for a line is shortened */
+function flow(cv, parts, size, w) {
+    const gap = size > 15 ? 7 : 5, lines = [];
+    let line = [], used = 0;
+    parts.forEach((p) => {
+        let t = p.word, pw = p.code ? shieldW(cv, p.code) : cv.textWidth(t, size, B);
+        while (!p.code && pw > w && t.length > 1) { t = t.slice(0, -1); pw = cv.textWidth(t + '...', size, B); if (pw <= w) t += '...'; }
+        if (line.length && used + gap + pw > w) { lines.push(line); line = []; used = 0; }
+        const x = line.length ? used + gap : 0;
+        line.push({ code: p.code, word: t, x, w: pw }); used = x + pw;
+    });
+    if (line.length) lines.push(line);
+    return lines;
+}
+function drawLine(cv, line, x, y, size, col) {
+    line.forEach((p) => {
+        if (!p.code) { cv.text(p.word, x + p.x, y, size, col, B); return; }
+        const sh = SHIELD[p.code.charAt(0)] || SHIELD.N, up = size > 15 ? 3 : 0;
+        cv.roundRect(x + p.x, y - 14 - up, p.w, 19, 5, sh[0]);
+        cv.text(p.code, x + p.x + p.w / 2, y - up, 15, sh[1], { font: 'bsc', literal: true, align: 'center' });
+    });
+}
 function drawSign(cv, m, opts) {
     cv.clear();
     if (!m) return null;
@@ -43,28 +66,32 @@ function drawSign(cv, m, opts) {
         N.drawArrow(cv, th, tx + 12, y - 6, 0.26, col, dim);
         if (gap) cv.text(gap, tx + 28, y, 15, soft, R);
     }
-    // the street or junction name: road numbers as coloured markers, the rest bold beside them (one line); with no marker up to two lines
+    // the street or junction name, road numbers as coloured markers where the text has them; one large line when it fits, else
+    // wrapped small (1.1.2: it was cut at one line). With lanes there is room for two lines, without them for three or four
     const road = m.road ? N.foldText(m.road) : '';
+    const low = hasL ? 113 : RH - 2;                    // the lowest text baseline
+    let last = 74;
     if (road) {
-        const c = codesOf(road);
-        if (c.codes.length) {
-            let bx = 10;
-            c.codes.forEach((code) => {
-                const sh = SHIELD[code.charAt(0)] || SHIELD.N, tw = cv.textWidth(code, 15, B), w = Math.round(tw + 12);
-                cv.roundRect(bx, 76, w, 22, 5, sh[0]);
-                cv.text(code, bx + w / 2, 92, 15, sh[1], { font: 'bsc', literal: true, align: 'center' });
-                bx += w + 5;
-            });
-            if (c.rest) { const t = N.wrap(cv, c.rest, 24, RW - bx - 6, B, 1)[0] || N.wrap(cv, c.rest, 15, RW - bx - 6, B, 1)[0]; if (t) cv.text(t, bx + 2, 95, cv.textWidth(t, 24, B) <= RW - bx - 6 ? 24 : 15, col, B); }
-        } else {
-            // one line at 24 when it fits, else up to two at 15
-            const one = N.wrap(cv, road, 24, RW - 12, B, 1);
-            if (one.length && one[0] === road) cv.text(road, 6, 96, 24, col, B);
-            else N.wrap(cv, road, 15, RW - 12, B, 2).forEach((l, i) => cv.text(l, 6, 86 + i * 16, 15, col, B));
+        const parts = partsOf(road), marked = parts.some((p) => p.code), W = RW - 12;
+        const one = flow(cv, parts, 24, W);
+        if (one.length === 1 && !one[0].some((p) => !p.code && /\.\.\.$/.test(p.word))) { drawLine(cv, one[0], 6, 96, 24, col); last = 96; }
+        else {
+            const y0 = marked ? 92 : 86, step = marked ? 20 : 16, max = Math.floor((low - y0) / step) + 1;
+            const lines = flow(cv, parts, 15, W);
+            if (lines.length > max) {
+                const l = lines[max - 1], room = W - cv.textWidth('...', 15, B);
+                while (l.length > 1 && l[l.length - 1].x + l[l.length - 1].w > room) l.pop();
+                const e = l[l.length - 1];
+                l.push({ word: '...', x: e.x + e.w, w: 0 });
+            }
+            lines.slice(0, max).forEach((l, i) => { last = y0 + i * step; drawLine(cv, l, 6, last, 15, col); });
         }
     }
-    // where the exit leads (the car's own towards / destination text, when it sends one), small under the road
-    if (m.towards) { const t = N.wrap(cv, N.foldText(m.towards), 15, RW - 12, B, 1)[0]; if (t) cv.text(t, 6, hasL ? 108 : 112, 15, soft, R); }
+    // where the exit leads (the car's own towards / destination text, when it sends one), small under the road, if there is room
+    if (m.towards) {
+        const y = Math.max(hasL ? 108 : 112, last + 17);
+        if (y <= low + 1) { const t = N.wrap(cv, N.foldText(m.towards), 15, RW - 12, B, 1)[0]; if (t) cv.text(t, 6, y, 15, soft, R); }
+    }
     // the lanes on the band
     if (hasL) {
         const L = N.laneWindow(m.lanes), n = Math.min(L.lanes.length, 6), w = Math.min(32, (RW - 16) / n), k = Math.min(1.05, w / 22 * 1.05);
