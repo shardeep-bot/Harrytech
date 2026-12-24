@@ -12,6 +12,7 @@ HT IPTV is a media player for Google TV and Android TV. It plays playlists that 
 HT IPTV provides no channels, films, series or subscriptions. You need your own playlist from a provider, and you are responsible for making sure you have the right to watch what you add.
 
 - Add an Xtream login or an M3U link, and switch between several playlists
+- Scan a QR code and type your details on your phone instead of with the remote
 - Live TV, movies and series in one app
 - A short buffer that reconnects live streams behind the picture
 - Favourites and continue watching

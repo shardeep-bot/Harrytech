@@ -40,6 +40,11 @@ import androidx.media3.ui.PlayerView;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Map;
+
 /** The screens are a web page (the same as on the LG TV); the picture is Android's own player, underneath it. */
 @UnstableApi
 public class MainActivity extends Activity {
@@ -52,6 +57,8 @@ public class MainActivity extends Activity {
     private volatile boolean editing;
     private boolean okDown, okLong;
     private int generation;
+    private PairServer pair;
+    private volatile boolean pairing;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -99,7 +106,25 @@ public class MainActivity extends Activity {
         setContentView(root);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         web.requestFocus();
+        pair = new PairServer(asset("pair.html"), this::paired);
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    private String asset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] part = new byte[4096];
+            for (int n; (n = in.read(part)) > 0; ) b.write(part, 0, n);
+            return b.toString("UTF-8");
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /* the phone has sent sign-in details: hand them to the sign-in screen */
+    private void paired(Map<String, String> details) {
+        final String json = new JSONObject(details).toString();
+        ui.post(() -> js("paired(" + json + ")"));
     }
 
     private void js(String code) { web.evaluateJavascript("window.HTAndroid&&HTAndroid." + code, null); }
@@ -282,6 +307,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String pairStart() {
+            pairing = true;
+            String url = pair.start();
+            return url == null ? "" : url;
+        }
+
+        @JavascriptInterface
+        public void pairStop() { pairing = false; pair.stop(); }
+
+        @JavascriptInterface
+        public void pairResult(String error) { pair.result(error); }
+
+        @JavascriptInterface
         public void editing(boolean on) { editing = on; }
 
         @JavascriptInterface
@@ -293,10 +331,18 @@ public class MainActivity extends Activity {
         super.onStop();
         js("leave()");                 // stop and remember the place: the connection is not held in the background
         release();
+        pair.stop();                   // no sign-in page while the app is not on screen
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (pairing) pair.start();
     }
 
     @Override
     protected void onDestroy() {
+        pair.stop();
         release();
         web.destroy();
         super.onDestroy();

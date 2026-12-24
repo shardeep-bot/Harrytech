@@ -263,6 +263,7 @@
     top.addEventListener('keydown', (e) => { if (e.keyCode === 13) typed(150); });
     top.addEventListener('click', (e) => { e.stopPropagation(); setFocus(top); });
     function open(view, arg, keepStack) {
+        if (window.HTPair && view !== 'login') window.HTPair.stop();   // Android: sign-in from a phone
         top.classList.toggle('hidden', view === 'login'); if (view !== 'search') top.value = '';
         if (here && keepStack) stack.push(leave());
         here = { view: view, arg: arg };
@@ -378,8 +379,8 @@
             } else a = mk(edit && edit.type === 'm3u' ? 'Playlist link (leave empty to keep it)' : 'Playlist link (http://...)', 'password', '');
             const err = h('div', 'err'); main.appendChild(err);
             let busy = false;
-            const go = onClick(h('div', 'btn', edit ? 'Save' : 'Sign in'), async () => {
-                if (busy) return; busy = true;
+            const submit = async (fromPhone) => {
+                if (busy) { if (fromPhone) window.HTPair.result('The TV is already signing in.'); return; } busy = true;
                 err.textContent = type === 'm3u' ? 'Reading the playlist...' : 'Signing in...';
                 try {
                     let l, data = null, note = '';
@@ -400,10 +401,24 @@
                     const at = edit ? lists.indexOf(edit) : -1;
                     if (at >= 0) lists[at] = l; else lists.push(l);
                     S.set('lists', lists);
+                    if (fromPhone) window.HTPair.result('');
                     use(l, data); if (note) toast(note);
-                } catch (e) { busy = false; err.textContent = e.message; }
-            });
-            main.appendChild(go); main.appendChild(h('div', 'disclaimer', 'HT IPTV is only a player. It provides no channels, films or series. You are responsible for making sure the streams you add are legal for you to use.')); setFocus(n);
+                } catch (e) { busy = false; err.textContent = e.message; if (fromPhone) window.HTPair.result(e.message); }
+            };
+            const go = onClick(h('div', 'btn', edit ? 'Save' : 'Sign in'), () => submit(false));
+            main.appendChild(go);
+            if (window.HTPair) {
+                const fill = (d) => {
+                    n.value = d.name || n.value;
+                    if (type === 'xc') { a.value = d.server || ''; u.value = d.user || ''; p.value = d.password || ''; } else a.value = d.link || '';
+                    submit(true);
+                };
+                window.HTPair.show(main, (d) => {
+                    const want = d.type === 'm3u' ? 'm3u' : 'xc';
+                    if (want === type) fill(d); else { here = null; open('login', { type: want, id: arg && arg.id, phone: d }); }
+                });
+                if (arg && arg.phone) { const d = arg.phone; delete arg.phone; fill(d); }
+            } main.appendChild(h('div', 'disclaimer', 'HT IPTV is only a player. It provides no channels, films or series. You are responsible for making sure the streams you add are legal for you to use.')); setFocus(n);
         },
         lists() {
             main.appendChild(h('h1', '', 'Playlists'));

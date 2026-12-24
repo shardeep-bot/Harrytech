@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HT IPTV sign in</title>
+<style>
+body{margin:0;background:#000;color:#fff;font:17px/1.4 system-ui,sans-serif;padding:24px;max-width:460px;margin:auto}
+h1{font-size:28px}label{display:block;margin:14px 0 4px;color:#b8b8c0;font-size:14px}
+input{width:100%;box-sizing:border-box;padding:13px;border-radius:12px;border:1px solid #333;background:#141417;color:#fff;font-size:16px}
+.tabs{display:flex;gap:8px}button{border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:700;color:#fff;background:#222228;flex:1}
+button.on,#go{background:linear-gradient(90deg,#7c5cff,#2fb8ff)}#go{width:100%;margin-top:20px}#msg{margin-top:16px}small{color:#888;display:block;margin-top:18px}
+[hidden]{display:none}
+</style></head><body>
+<h1>Sign in on your TV</h1>
+<div class="tabs"><button type="button" id="txc" class="on">Xtream login</button><button type="button" id="tm3u">M3U link</button></div>
+<form id="f" autocomplete="off">
+<label for="name">Name (optional)</label><input id="name" name="name">
+<div id="xc"><label for="server">Server address</label><input id="server" name="server" placeholder="example.com:8080" autocapitalize="none" autocorrect="off">
+<label for="user">User name</label><input id="user" name="user" autocapitalize="none" autocorrect="off">
+<label for="password">Password</label><input id="password" name="password" type="password"></div>
+<div id="m3u" hidden><label for="link">Playlist link</label><input id="link" name="link" type="url" placeholder="http://..." autocapitalize="none" autocorrect="off"></div>
+<button id="go">Sign in</button>
+</form>
+<div id="msg"></div>
+<small>Sent straight to your TV over your home Wi-Fi. HT IPTV is only a player: you are responsible for making sure the streams you add are legal for you to use.</small>
+<script>
+var type='xc',$=function(i){return document.getElementById(i)};
+function tab(t){type=t;$('txc').className=t==='xc'?'on':'';$('tm3u').className=t==='m3u'?'on':'';$('xc').hidden=t!=='xc';$('m3u').hidden=t!=='m3u'}
+$('txc').onclick=function(){tab('xc')};$('tm3u').onclick=function(){tab('m3u')};
+$('f').onsubmit=function(e){e.preventDefault();
+ var keys=type==='xc'?['name','server','user','password']:['name','link'];
+ var body='type='+type+keys.map(function(k){return '&'+k+'='+encodeURIComponent($(k).value)}).join('');
+ $('go').disabled=true;$('msg').textContent='Signing in on the TV...';
+ var x=new XMLHttpRequest();x.open('POST',location.pathname);x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+ x.onload=function(){$('go').disabled=false;var ok=x.status===200&&x.responseText==='OK';$('msg').textContent=ok?'Done. Look at your TV.':x.responseText;if(ok)$('f').hidden=true};
+ x.onerror=function(){$('go').disabled=false;$('msg').textContent='Could not reach the TV. Check the phone is on the same Wi-Fi and the TV still shows the code.'};
+ x.send(body)};
+</script></body></html>

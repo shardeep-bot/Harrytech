@@ -36,19 +36,20 @@ android {
 // copy the screens and load android.js (the bridge to the Android player) before app.js
 def web = tasks.register('webAssets') {
     def out = layout.buildDirectory.dir('web').get().asFile
-    inputs.dir(ui); inputs.dir(rootProject.file('web')); outputs.dir(out)
+    inputs.dir(ui); inputs.dir(rootProject.file('web')); inputs.dir(rootProject.file('pair')); outputs.dir(out)
     doLast {
         delete out
         copy {
             from(ui) { include 'index.html', 'style.css', 'app.js', 'm3u.js', 'appinfo.json', 'largeIcon-red.png' }
             from(rootProject.file('web'))
+            from(rootProject.file('pair'))
             into out
         }
         def page = new File(out, 'index.html')
         def html = page.text
                 .replace('<script src="mpegts.js"></script>\n', '')
                 .replace('<script src="livebuf.js"></script>\n', '')
-                .replace('<script src="app.js"></script>', '<script src="android.js"></script>\n<script src="app.js"></script>')
+                .replace('<script src="app.js"></script>', ['android', 'qrcodegen', 'pair', 'app'].collect { "<script src=\"${it}.js\"></script>" }.join('\n'))
         if (!html.contains('android.js')) throw new GradleException('index.html changed: android.js was not added')
         page.text = html
     }
