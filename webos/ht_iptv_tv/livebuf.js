@@ -15,7 +15,7 @@
     function diff(a, b) { var d = (a - b) % WRAP; if (d > WRAP / 2) d -= WRAP; if (d < -WRAP / 2) d += WRAP; return d / HZ; }
 
     function Splicer(out) {
-        var carry = new Uint8Array(0), pmtPid = -1, pids = {}, cc = {}, vPid = -1, media = 0, vLast = null, dropped = 0, types = [], idr = false, pictures = 0, surround = '';
+        var carry = new Uint8Array(0), pmtPid = -1, pids = {}, cc = {}, vPid = -1, media = 0, vLast = null, dropped = 0, types = [], idr = false, pictures = 0, surround = '', hdr = '', hdrTries = 0;
         var VIDEO = { 0x01: 'MPEG-1', 0x02: 'MPEG-2', 0x1b: 'H.264', 0x24: 'H.265 (HEVC)' }, AUDIO = { 0x03: 'MP2', 0x04: 'MP2', 0x0f: 'AAC', 0x11: 'AAC', 0x81: 'AC-3 (Dolby Digital)', 0x87: 'E-AC-3 (Dolby Digital Plus)' };
 
         /* does this H.264 picture start with a full start picture (IDR)? Looks at its first slice only. */
@@ -28,6 +28,79 @@
             return 0;
         }
 
+        /* HDR, from the H.265 picture description (SPS) that comes with a start picture: its "transfer" (16 HDR10, 18 HLG);
+           HLG made to play on older TVs says so in an extra note (SEI 147) instead. '' for SDR, null when none was in this run */
+        function hdrOf(list) {
+            var es = [], i, p, o, k, t, j, v = null, alt = false;
+            for (i = 0; i < list.length && es.length < 6000; i++) {
+                p = list[i]; o = payload(p); if (o < 0) continue;
+                if (i === 0 && p[o] === 0 && p[o + 1] === 0 && p[o + 2] === 1) o += 9 + p[o + 8];
+                for (k = o; k < TS; k++) es.push(p[k]);
+            }
+            for (k = 0; k + 5 < es.length; k++) {
+                if (es[k] !== 0 || es[k + 1] !== 0 || es[k + 2] !== 1) continue;
+                t = (es[k + 3] >> 1) & 63;
+                if (t !== 33 && t !== 39) continue;
+                for (j = k + 5, o = []; j < es.length && o.length < 1500; j++) {
+                    if (es[j] === 0 && es[j + 1] === 0 && es[j + 2] === 1) break;
+                    if (es[j] === 3 && es[j - 1] === 0 && es[j - 2] === 0) continue;      // the byte put in to keep start codes apart
+                    o.push(es[j]);
+                }
+                if (t === 33) v = transfer(o);
+                else if (o[0] === 147 && o[2] === 18) alt = true;
+            }
+            if (v === null) return null;
+            return v === 16 ? 'HDR10' : v === 18 || alt ? 'HLG' : '';
+        }
+        /* the transfer number in an H.265 SPS (after its two header bytes), 0 when it gives none */
+        function transfer(b) {
+            var at = 0, i, j, max, prof = [], lev = [], w, sets, counts = [], n, neg, pos, used, inter, bits;
+            function u(c) { var r = 0; while (c--) { if (at >= b.length * 8) throw 0; r = r * 2 + ((b[at >> 3] >> (7 - (at & 7))) & 1); at++; } return r; }
+            function ue() { var z = 0; while (!u(1)) { if (++z > 31) throw 0; } return Math.pow(2, z) - 1 + (z ? u(z) : 0); }
+            try {
+                u(4); max = u(3); u(1); u(88); u(8);
+                for (i = 0; i < max; i++) { prof.push(u(1)); lev.push(u(1)); }
+                if (max) for (i = max; i < 8; i++) u(2);
+                for (i = 0; i < max; i++) { if (prof[i]) u(88); if (lev[i]) u(8); }
+                ue(); if (ue() === 3) u(1); ue(); ue();
+                if (u(1)) { ue(); ue(); ue(); ue(); }
+                ue(); ue(); bits = ue() + 4;
+                for (i = u(1) ? 0 : max; i <= max; i++) { ue(); ue(); ue(); }
+                ue(); ue(); ue(); ue(); ue(); ue();
+                if (u(1) && u(1)) {                                                        // scaling lists, given here
+                    for (i = 0; i < 4; i++) for (j = 0; j < 6; j += i === 3 ? 3 : 1) {
+                        if (!u(1)) { ue(); continue; }
+                        n = Math.min(64, 1 << (4 + (i << 1))); if (i > 1) ue();
+                        while (n--) ue();
+                    }
+                }
+                u(2);
+                if (u(1)) { u(8); ue(); ue(); u(1); }
+                sets = ue(); if (sets > 64) return 0;
+                for (i = 0; i < sets; i++) {                                               // the reference picture sets, only to get past them
+                    inter = i ? u(1) : 0;
+                    if (inter) {
+                        u(1); ue();
+                        for (j = 0, n = 0; j <= counts[i - 1]; j++) { used = u(1); if (used || u(1)) n++; }
+                        counts.push(n);
+                    } else {
+                        neg = ue(); pos = ue(); if (neg + pos > 32) return 0;
+                        for (j = 0; j < neg + pos; j++) { ue(); u(1); }
+                        counts.push(neg + pos);
+                    }
+                }
+                if (u(1)) { n = ue(); for (i = 0; i < n && i < 33; i++) { u(bits); u(1); } }
+                u(2);
+                if (!u(1)) return 0;                                                       // no display notes
+                if (u(1) && u(8) === 255) u(32);
+                if (u(1)) u(1);
+                if (!u(1)) return 0;
+                u(4);
+                if (!u(1)) return 0;
+                u(8); w = u(8);
+                return w;
+            } catch (e) { return 0; }
+        }
         function payload(p) { var o = 4; if (p[3] & 0x20) o += 1 + p[4]; return (p[3] & 0x10) && o < TS ? o : -1; }
         /* how many speakers the sound is made for (5.1, 7.1), read from the first sound header of a run; '' when stereo or not found */
         function speakers(list, type) {
@@ -86,6 +159,8 @@
             isVideo = pid === vPid;
             if (!surround && (s.type === 0x0f || s.type === 0x81 || s.type === 0x87)) surround = speakers(list, s.type);
             if (isVideo && s.type === 0x1b && !idr) { pictures++; if (firstSlice(list) === 5) idr = true; }
+            // looked for on the first pictures, then at start pictures now and then (a channel can switch)
+            if (isVideo && s.type === 0x24 && (hdrTries++ < 300 || (!!(p[3] & 0x20) && p[4] > 0 && !!(p[5] & 0x40)))) { var h = hdrOf(list); if (h !== null) { hdr = h; hdrTries = 300; } }
             if (t !== null && s.last !== null) {
                 d = diff(t, s.last);
                 if (s.rejoin && d <= 0.0001 && d > -180) { dropped++; return; }              // seen before
@@ -140,6 +215,7 @@
             }
             return v || a.length ? (v || 'video type not listed') + ' / ' + (a.join(', ') || 'audio type not listed') + (surround ? ' ' + surround : '') : '';
         };
+        this.hdr = function () { return hdr; };
         this.dropped = function () { return dropped; };
     }
 
@@ -195,7 +271,7 @@
         this.stats = function () {
             var now = Date.now(), b = 0, i, a = seen[0], z = seen[seen.length - 1];
             for (i = 0; i < rate.length; i++) if (now - rate[i][0] < 5000) b += rate[i][1];
-            return { encoding: splicer.encoding(), mbps: b * 8 / 5 / 1e6, reconnects: Math.max(0, connects - 1), dropped: splicer.dropped(), bytes: total,
+            return { encoding: splicer.encoding(), hdr: splicer.hdr(), mbps: b * 8 / 5 / 1e6, reconnects: Math.max(0, connects - 1), dropped: splicer.dropped(), bytes: total,
                 bitrate: a && z && z[1] > a[1] + 3 ? (z[2] - a[2]) * 8 / (z[1] - a[1]) / 1e6 : 0 };
         };
         this.bitrate = function () { return self.stats().bitrate; };

@@ -397,6 +397,7 @@
         t.sound = [kind, sp].filter(Boolean).join(' ');
         t.hdr = /dolby vision/i.test(info.range) ? 'DV' : /hdr|hlg/i.test(info.range) && !/^SDR/.test(info.range) ? (/hlg/i.test(info.range) ? 'HLG' : 'HDR') : '';
         const old = seen[id];
+        if (old && !t.hdr && P.relay && !(relayStats && relayStats.encoding)) t.hdr = old.hdr;       // not read yet
         // the sound is read a moment after the picture: until then what was known stays
         if (old && (!enc || /reading|not known/.test(enc))) { t.sound = t.sound || old.sound; }
         if (old && old.res === t.res && old.sound === t.sound && old.hdr === t.hdr) return;
@@ -835,14 +836,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.3.4';
+    const APP_VERSION = '1.3.5';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.3.5', date: '24 Dec 2026', notes: [
+            'HDR tag on live channels is now read from the stream itself.'] },
         { v: '1.3.4', date: '24 Dec 2026', notes: [
             'Quality and sound tags on movie and series posters too.'] },
-        { v: '1.3.3', date: '24 Dec 2026', notes: [
-            'New Refresh button on Movies and Series to get the latest content from your provider.',
-            'Search, Quality, Sound, Refresh and Customise are in one row at the top.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -910,7 +910,10 @@
         const pv = P && P.mk && P.mk.probe && P.mk.probe.v, pa = P && P.mk && P.mk.probe && P.mk.probe.a;
         // picture
         const vc = lvl ? String(lvl.videoCodec || '') : '', vr = lvl ? String(lvl.videoRange || '') : '';
+        // read from the stream itself by the live buffer (the LG player keeps it to itself)
+        const own = P && P.type === 'live' && !window.HTAndroid ? (P.relay ? relayStats && relayStats.hdr : live ? live.stats().hdr : '') : '';
         if (/^(dvh1|dvhe|dav1)/i.test(vc)) { r.range = 'Dolby Vision'; r.rangeFrom = 'stream'; }
+        else if (own) { r.range = own === 'HLG' ? 'HLG HDR' : own; r.rangeFrom = 'stream'; }
         else if (/PQ/i.test(vr)) { r.range = 'HDR10'; r.rangeFrom = 'stream'; }
         else if (/HLG/i.test(vr)) { r.range = 'HLG HDR'; r.rangeFrom = 'stream'; }
         else if (/^(hvc1|hev1)\.2/i.test(vc)) { r.range = '10-bit (likely HDR)'; r.rangeFrom = 'stream'; }
