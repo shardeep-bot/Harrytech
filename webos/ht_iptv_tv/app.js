@@ -21,14 +21,16 @@
     if (acc) S.set('acc', acc);
     const own = (k) => (acc && acc.id !== 'p0' ? k + '.' + acc.id : k);
     let favs, resume, catPref;
+    let seen = {};
     let opts = S.get('opts', {});
     // a TV that already had a playlist before these two settings existed keeps what it did; a new install starts neutral
     if (acc) { if (opts.hindi === undefined) opts.hindi = true; if (opts.showLogin === undefined) opts.showLogin = true; }
-    opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: false, hide4k: false, hide3d: false, statsOn: false, showLogin: false, langs: {} }, opts);
+    opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: false, hide4k: false, hide3d: false, statsOn: false, showLogin: false, smart: false, quality: '', sound: '', langs: {} }, opts);
     S.set('opts', opts);
     function loadProfile() {
         favs = S.get(own('favs'), { ch: [], movie: [], series: [] });
         resume = S.get(own('resume'), {});             // key -> { pos, dur, at, item }
+        seen = S.get(own('seen'), {});                 // channel id -> { res, sound, hdr }, as last watched
         catPref = S.get(own('catpref'), { live: { order: [], hidden: {} }, movie: { order: [], hidden: {} }, series: { order: [], hidden: {} } });
     }
     loadProfile();
@@ -212,7 +214,7 @@
             if (all) return true;
             if (cp.hidden[c.id]) return false;
             if (cp.hideNew && cp.seen && !cp.seen[c.id]) return false;           // after Hide all: categories the provider adds later start hidden
-            if (opts.hide4k && /\b(4k|uhd|2160)/i.test(c.name)) return false;
+            if (opts.hide4k && !(kind === 'live' && opts.quality === '4K') && /\b(4k|uhd|2160)/i.test(c.name)) return false;
             if (opts.hide3d && /\b3d\b/i.test(c.name)) return false;
             const p = prefixOf(c.name); if (p && opts.langs[p] === false) return false;
             return true;
@@ -262,9 +264,38 @@
     top.addEventListener('input', () => typed(700));
     top.addEventListener('keydown', (e) => { if (e.keyCode === 13) typed(150); });
     top.addEventListener('click', (e) => { e.stopPropagation(); setFocus(top); });
+    /* show only channels of one picture size or sound: next to the search field and in Settings */
+    const QUALITY = ['', '4K', 'FHD', 'HD', 'SD'], SOUND = [['', 'All'], ['dolby', 'Dolby'], ['surround', '5.1 / 7.1']];
+    const qualityName = () => opts.quality || 'All';
+    const soundName = () => (SOUND.filter((x) => x[0] === opts.sound)[0] || SOUND[0])[1];
+    const filtering = () => !!(opts.quality || opts.sound);
+    const nextQuality = () => { opts.quality = QUALITY[(QUALITY.indexOf(opts.quality) + 1) % QUALITY.length]; };
+    const nextSound = () => { opts.sound = SOUND[(SOUND.findIndex((x) => x[0] === opts.sound) + 1) % SOUND.length][0]; };
+    function topFilter(id, label, value, next) {
+        const b = h('div', 'btn alt top tfilter'); b.id = id;
+        b._paint = () => { b.textContent = label + ': ' + value(); b.classList.toggle('on', value() !== 'All'); };
+        onClick(b, () => { next(); S.set('opts', opts); paintFilters(); stack = []; here = null; open('live').then(() => setFocus(b)); });
+        document.getElementById('app').appendChild(b); return b;
+    }
+    const filterBtns = [topFilter('fq', 'Quality', qualityName, nextQuality), topFilter('fs', 'Sound', soundName, nextSound)];
+    const paintFilters = () => filterBtns.forEach((b) => b._paint());
+    paintFilters();
+    /* a watched channel goes by what it turned out to be; one not watched yet by what its name says */
+    function passes(it) {
+        const n = String(it.name), t = seen[it.id];
+        if (opts.quality) {
+            const res = t ? t.res : /\b(4k|uhd|2160p?)\b/i.test(n) ? '4K' : /\b(fhd|1080[pi]?)\b/i.test(n) ? 'FHD' : /\b(hd|720p?)\b/i.test(n) ? 'HD' : /\bsd\b/i.test(n) ? 'SD' : '';
+            if (res !== opts.quality) return false;
+        }
+        if (opts.sound) {
+            const a = t ? t.sound : n;
+            if (opts.sound === 'dolby' ? !/dolby|atmos|truehd/i.test(a) : !/\b[57]\.1\b/.test(a)) return false;
+        }
+        return true;
+    }
     function open(view, arg, keepStack) {
         if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
-        top.classList.toggle('hidden', view === 'login'); if (view !== 'search') top.value = '';
+        top.classList.toggle('hidden', view === 'login'); filterBtns.forEach((b) => b.classList.toggle('hidden', view === 'login')); if (view !== 'search') top.value = '';
         if (here && keepStack) stack.push(leave());
         here = { view: view, arg: arg };
         if (RAIL.some((r) => r[0] === view)) railKey = view;
@@ -306,7 +337,7 @@
             if (p.here.view === 'favs' || left === 'custom' || left === 'langs') { here = p.here; redraw(p.key); return true; }
             here = p.here; searchRun = p.run; if (railKey !== p.rail) { railKey = p.rail; drawRail(); }
             clear(main); main.className = p.cls; p.nodes.forEach((n) => main.appendChild(n));
-            top.classList.toggle('hidden', here.view === 'login'); top.value = p.q;
+            top.classList.toggle('hidden', here.view === 'login'); filterBtns.forEach((b) => b.classList.toggle('hidden', here.view === 'login')); top.value = p.q;
             p.scroll.forEach((x) => { x[0].scrollTop = x[1]; x[0].scrollLeft = x[2]; });
             main.querySelectorAll('.focus').forEach((e) => e.classList.remove('focus'));
             main.querySelectorAll('[data-fav]').forEach((e) => { const i = e.dataset.fav.indexOf(':'); paintHearts(e.dataset.fav.slice(0, i), e.dataset.fav.slice(i + 1)); });
@@ -327,12 +358,36 @@
         const b = onClick(h('div', 'btn alt top', 'Customise'), () => open('custom', { kind: kind }, true)); hd.appendChild(b);
         main.appendChild(hd);
     }
+    /* a channel tile's yellow tags: what the stream turned out to be when it was last watched */
+    function drawTags(card, id) {
+        const box = card.querySelector('.tags'), t = seen[id]; if (!box) return;
+        box.querySelectorAll('.tg').forEach((n) => n.remove());
+        if (t) [t.res, t.sound, t.hdr].forEach((x) => { if (x) box.appendChild(h('span', 'tg', x)); });
+    }
+    /* notes what is playing: size from the player, sound and HDR from the stream (stereo and SDR get no tag) */
+    function noteSeen() {
+        if (!P || P.type !== 'live' || !(vid.currentTime > 0) || !vid.videoWidth || vid.paused) return;
+        const w = vid.videoWidth, ht = vid.videoHeight, id = P.id, info = streamInfo(), enc = encodingText();
+        if (P.relay) relayCall('stats', {}, (r) => { if (r && r.returnValue && P && P.id === id) relayStats = r; });
+        const t = { res: w >= 3200 || ht >= 1800 ? '4K' : w >= 1800 || ht >= 1000 ? 'FHD' : w >= 1200 || ht >= 700 ? 'HD' : 'SD' };
+        const a = enc + ' ' + (info.audioFrom === 'title' ? '' : info.audio);
+        const kind = /atmos/i.test(a) ? 'ATMOS' : /truehd/i.test(a) ? 'TRUEHD' : /digital plus|e-?ac-?3|ec-3/i.test(a) ? 'DOLBY+' : /dolby digital|ac-?3/i.test(a) ? 'DOLBY' : /\bDTS\b/i.test(a) ? 'DTS' : '';
+        const sp = /7\.1|\b8 ch/.test(a) ? '7.1' : /5\.1|\b6 ch/.test(a) ? '5.1' : '';
+        t.sound = [kind, sp].filter(Boolean).join(' ');
+        t.hdr = /dolby vision/i.test(info.range) ? 'DV' : /hdr|hlg/i.test(info.range) && !/^SDR/.test(info.range) ? (/hlg/i.test(info.range) ? 'HLG' : 'HDR') : '';
+        const old = seen[id];
+        // the sound is read a moment after the picture: until then what was known stays
+        if (old && (!enc || /reading|not known/.test(enc))) { t.sound = t.sound || old.sound; }
+        if (old && old.res === t.res && old.sound === t.sound && old.hdr === t.hdr) return;
+        seen[id] = t; S.set(own('seen'), seen);
+        document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((c) => drawTags(c, id));
+    }
     function chCard(item, list, idx) {
         const c = onClick(h('div', 'card ch'), () => playLive(list, idx));
         const lg = h('div', 'lg');
         const ini = h('span', 'ini', (item.name.replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
         if (item.icon) { const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = item.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
-        c.appendChild(lg); c.appendChild(h('div', 'nm', item.name)); c.appendChild(h('div', 'live', 'LIVE'));
+        c.appendChild(lg); c.appendChild(h('div', 'nm', item.name)); const tags = h('div', 'tags'); tags.appendChild(h('span', 'live', 'LIVE')); c.appendChild(tags); drawTags(c, item.id);
         const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh); c.dataset.fav = 'ch:' + item.id;
         c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); };
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
@@ -447,6 +502,18 @@
             if (here !== at) return;
             if (!cats.length) { main.appendChild(h('div', 'msg', 'No live categories to show. Check Customise or Settings > Countries.')); return; }
             main.appendChild(h('div', 'hint', window.HTAndroid ? 'Hold OK or use the heart to mark a favourite' : 'Red button or the heart marks a favourite'));
+            if (filtering()) {                                          // every shown category at once, in their order
+                const host = h('div'); main.appendChild(host); host.appendChild(h('div', 'msg', 'Loading channels...'));
+                const all = await allLive();
+                if (here !== at) return;
+                const rank = {}; cats.forEach((c, i) => { rank[c.id] = i; });
+                const list = all.filter((x) => rank[x.cat] !== undefined && passes(x)).sort((a, b) => rank[a.cat] - rank[b.cat]);
+                clear(host);
+                host.appendChild(h('div', 'sub', list.length + ' channels  \u00b7  Quality: ' + qualityName() + '  \u00b7  Sound: ' + soundName() + '.  Channels you have not watched are matched by their name.'));
+                bigGrid(list, (it, i) => chCard(it, list, i), 5, host);
+                const first = host.querySelector('.f'); if (first) setFocus(first);
+                return;
+            }
             const has = (id) => cats.some((c) => c.id === id);
             const sel = (arg && arg.cat) || (has(lastCat[own('live')]) ? lastCat[own('live')] : cats[0].id);       // where you were last
             lastCat[own('live')] = sel;
@@ -600,7 +667,7 @@
                         if (rest.length) known.push({ name: 'Other', list: rest });
                         known.forEach((g) => { const sh = h('div', 'shelf'); sh.appendChild(h('h2', '', label + '  \u00b7  ' + g.name + ' (' + g.list.length + ')')); const row = h('div', 'row'); g.list.forEach((x, i) => row.appendChild(mk(x, i, g.list))); sh.appendChild(row); out.appendChild(sh); });
                     };
-                    add('series', 'Series', se, sc, (x) => poCard(x)); add('movie', 'Movies', fi, vc, (x) => poCard(x)); add('live', 'Channels', ch, lc, (x, i, l) => chCard(x, l, i));
+                    add('series', 'Series', se, sc, (x) => poCard(x)); add('movie', 'Movies', fi, vc, (x) => poCard(x)); add('live', 'Channels', ch.filter(passes), lc, (x, i, l) => chCard(x, l, i));
                     if (!any) out.appendChild(h('div', 'msg', 'No match.'));
                 } catch (e) { if (e.auth) fail(e); else { clear(out); out.appendChild(h('div', 'msg', e.message)); } }
             };
@@ -629,7 +696,10 @@
             main.appendChild(h('h1', '', 'Settings'));
             const row = (label, get, fn) => { const b = onClick(h('div', 'btn alt', label + ': ' + get()), () => { fn(); S.set('opts', opts); b.textContent = label + ': ' + get(); }); main.appendChild(b); main.appendChild(h('br')); return b; };
             row('Picture size', fitName, () => { cycleFit(); });
+            row('Show channels of quality', qualityName, () => { nextQuality(); paintFilters(); });
+            row('Show channels with sound', soundName, () => { nextSound(); paintFilters(); });
             row('Live buffer', () => (opts.buf ? 'on (smooth)' : 'off (direct stream)'), () => { opts.buf = opts.buf ? 0 : 30; });
+            if (!window.HTAndroid) row('Smart buffer', () => (opts.smart ? 'on' : 'off'), () => { opts.smart = !opts.smart; if (opts.smart) { noSlow = false; S.del('noslow'); } });
             row('Live quality', () => (opts.live === 'hls' ? 'HLS (m3u8, often lower quality)' : 'Original stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
@@ -707,15 +777,17 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.2.0';
+    const APP_VERSION = '1.3.0';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.3.0', date: '24 Dec 2026', notes: [
+            'New start-up animation with its own sound.',
+            'Channel tiles show SD, HD, FHD or 4K, plus surround sound and HDR, once you have watched the channel.',
+            'Filter channels by picture quality and sound, next to search or in Settings.',
+            'Smart buffer: a 20 second reserve for channels that keep buffering. Switch it in the channel menu or Settings.'] },
         { v: '1.2.0', date: '24 Dec 2026', notes: [
             'Sign in from your phone: scan the QR code on the sign-in screen.',
             'Fixed: the search box no longer covers the title of a film or series.'] },
-        { v: '1.1.0', date: '23 Dec 2026', notes: [
-            'Privacy and terms are in Settings, with a disclaimer where playlists are added.',
-            'Settings can show or hide your login in the stream statistics.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -727,7 +799,12 @@
         const favB = { t: (heartOn(fk[0], fk[1]) ? '♥ Favourite' : '♡ Favourite'), go() { favNow(); drawBar(); } };
         const stB = { t: 'Stats', go() { toggleInfo(); } };
         const fitB = { t: 'Picture: ' + (fitName().split(' (')[0]), go() { cycleFit(); } };
-        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB];
+        // on or off while watching: the channel is opened again, so off behaves exactly as without the feature
+        const sbB = { t: 'Smart buffer: ' + (opts.smart ? 'on' : 'off'), go() {
+            opts.smart = !opts.smart; if (opts.smart) { noSlow = false; S.del('noslow'); } S.set('opts', opts);
+            const bi = P.bi, bf = P.bf; toast('Smart buffer ' + (opts.smart ? 'on' : 'off'));
+            playLive(P.list, P.idx); P.bi = bi; P.bf = bf; showBar(true); } };
+        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB].concat(window.HTAndroid ? [] : [sbB]);
         return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
             { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB];
     }
@@ -796,7 +873,7 @@
         // sound
         const ac = lvl ? String(lvl.audioCodec || '') : '';
         const nameOf = (c) => (/ec-3|eac3/i.test(c) ? 'Dolby Digital Plus' : /ac-3|ac3/i.test(c) ? 'Dolby Digital' : /truehd|mlpa/i.test(c) ? 'Dolby TrueHD' : /dts/i.test(c) ? 'DTS' : /mp4a\.40\.(2|29)|aac/i.test(c) ? 'AAC' : /mp4a\.40\.5/i.test(c) ? 'HE-AAC' : /mp4a\.6b|mp3|mpga/i.test(c) ? 'MP3' : /mp2|mp4a\.69/i.test(c) ? 'MP2' : c);
-        if (ac) { r.audio = nameOf(ac) + (mi && mi.audioChannelCount ? ' ' + mi.audioChannelCount + ' ch' : ''); r.audioFrom = 'stream'; }
+        if (ac) { r.audio = nameOf(ac) + (lvl && lvl.audioChannelCount ? ' ' + lvl.audioChannelCount + ' ch' : ''); r.audioFrom = 'stream'; }
         else if (pa) {
             const cn = String(pa.codec_name || ''); r.audio = nameOf(cn) + (pa.channels ? ' ' + pa.channels + ' ch' : '') + (/atmos/i.test(String(pa.profile || '')) || tg.atmos ? ' with Dolby Atmos' : ''); r.audioFrom = 'file info';
         }
@@ -856,7 +933,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', window.HTAndroid ? 'holds up to 30 s ahead' : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? ', holding ' + relayStats.heldMB.toFixed(0) + ' MB' : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', window.HTAndroid ? 'holds up to 30 s ahead' : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : smart ? ', smart buffer ' + Math.round(Math.max(smart.behind, smart.gained)) + ' s behind live' + (smart.rate < 1 ? ' (building)' : '') : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
@@ -887,18 +964,60 @@
         const pid = P.id, nth = P.nth = (P.nth || 0) + 1, mine = () => P && P.id === pid && P.nth === nth;
         P.src = ts; P.smooth = true; P.relay = true; relayStats = null;
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
-        relayCall('open', { url: ts, agent: navigator.userAgent }, (r) => {
+        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: opts.smart && noSlow ? TARGET : 0, smart: !!opts.smart }, (r) => {
             if (!mine()) { if (r && r.id && !(P && P.relay)) relayCall('close', { id: r.id }); return; }
             if (!r || !r.returnValue || !r.url) { relayDead = 'relay did not start' + (r && r.errorText ? ': ' + r.errorText : ''); startVideo(ts); return; }
             relayId = r.id;
-            vid.src = r.url; vid.load();
-            const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
-            relayTimer = setTimeout(() => { if (mine() && !vid.paused && !(vid.currentTime > 0)) relayFail('no picture through the relay'); }, 15000);
+            const play = () => {
+                vid.src = r.url; vid.load();
+                const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
+                relayTimer = setTimeout(() => { if (mine() && !vid.paused && !(vid.currentTime > 0)) relayFail('no picture through the relay'); }, 15000);
+            };
+            if (!(opts.smart && noSlow)) { play(); if (opts.smart) smartStart(mine); return; }
+            const since = Date.now();                                   // the extra reserve: collected before the picture starts
+            pmsg.textContent = 'Building a reserve...';
+            fillTimer = setInterval(() => {
+                if (!mine()) return;
+                relayCall('stats', {}, (st) => {
+                    if (!mine() || !fillTimer) return;
+                    if (st && st.returnValue && st.on && !st.ready && Date.now() - since < 45000) { pmsg.textContent = 'Building a reserve... ' + Math.round(st.collected) + ' s'; return; }
+                    clearInterval(fillTimer); fillTimer = null; pmsg.textContent = 'Opening...'; play();
+                });
+            }, 1000);
         });
+    }
+    /* Smart buffer: start at once and play 5% slower until the player is TARGET seconds behind the newest picture, which
+       is then there to play from when the provider stalls. A TV that ignores the slower speed is noted, and from the next
+       channel on the reserve is collected before the picture starts instead. */
+    const TARGET = 20, SLOW = 0.95;
+    let noSlow = S.get('noslow', false), smartTimer = null, smart = null;
+    function smartStart(mine) {
+        clearInterval(smartTimer); smart = { rate: 1, behind: 0, gained: 0, stalls: 0, check: null };
+        const setRate = (r) => { smart.rate = r; smart.check = null; try { vid.playbackRate = r; } catch (e) { /* not on this TV */ } };
+        smartTimer = setInterval(() => {
+            if (!mine() || !P.relay) return;
+            relayCall('stats', {}, (st) => {
+                if (!mine() || !smart || !st || !st.returnValue || !st.on) return;
+                relayStats = st; smart.behind = st.behind || 0;
+                if (vid.paused || !(vid.currentTime > 0) || vid.readyState < 3) { smart.check = null; return; }
+                // never slow for longer than it takes to gain the reserve; after a stall it is built again
+                if ((P.stalls || 0) !== smart.stalls) { smart.stalls = P.stalls || 0; smart.gained = 0; }
+                const want = smart.behind < TARGET && smart.gained < TARGET;
+                if (want) { if (smart.rate === 1 || vid.playbackRate !== SLOW) setRate(SLOW); smart.gained += 3 * (1 - SLOW); }
+                else if (smart.rate !== 1) setRate(1);
+                if (smart.rate === 1) return;
+                // did the picture really run slower? measured over 30 s without a stall
+                const now = Date.now(), t = vid.currentTime, stalls = P.stalls || 0, c = smart.check;
+                if (!c || c.stalls !== stalls || t < c.t) { smart.check = { at: now, t: t, stalls: stalls }; return; }
+                if (now - c.at < 30000) return;
+                if ((t - c.t) / ((now - c.at) / 1000) > 0.98) { noSlow = true; S.set('noslow', true); setRate(1); clearInterval(smartTimer); }
+                else smart.check = { at: now, t: t, stalls: stalls };
+            });
+        }, 3000);
     }
     function relayFail(why) { if (!P || !P.relay) return; noRelay[P.id] = why; startVideo(urlLive(P.id, 'ts')); }
     function killHls() {
-        clearInterval(fillTimer); fillTimer = null; clearTimeout(frameTimer); frameTimer = null; clearTimeout(relayTimer); relayTimer = null;
+        clearInterval(fillTimer); fillTimer = null; clearTimeout(frameTimer); frameTimer = null; clearTimeout(relayTimer); relayTimer = null; clearInterval(smartTimer); smartTimer = null; smart = null; try { vid.playbackRate = 1; } catch (e) { /* ignore */ }
         if (relayId) { relayCall('close', { id: relayId }); relayId = null; }
         if (live) { try { live.stop(); } catch (e) { /* gone */ } live = null; }
         if (mp) { try { mp.destroy(); } catch (e) { /* gone */ } mp = null; }
@@ -984,6 +1103,7 @@
         clearTimeout(resTimer); resTimer = setTimeout(() => el.classList.add('hidden'), 5000);
     }
     vid.addEventListener('timeupdate', showRes);
+    vid.addEventListener('timeupdate', () => { if (P && P.type === 'live' && Date.now() - (P.seenAt || 0) > 3000) { P.seenAt = Date.now(); noteSeen(); } });
     function stopPlayer(silent) {
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
@@ -1068,7 +1188,8 @@
         const inInput = cur && cur.tagName === 'INPUT';
         if (k === K.BACK || k === K.ESC || (k === K.BS && !inInput)) { e.preventDefault(); if (inInput) cur.blur(); if (!back() && k === K.BACK && window.webOS && webOS.platformBack) webOS.platformBack(); return; }
         if (k === K.RED) { if (cur && cur._fav) { e.preventDefault(); cur._fav(); } return; }
-        if (k === K.UP || k === K.DOWN || ((k === K.LEFT || k === K.RIGHT) && !inInput)) {
+        const pastText = inInput && k === K.RIGHT && cur.selectionStart === cur.value.length;     // on to the filters
+        if (k === K.UP || k === K.DOWN || pastText || ((k === K.LEFT || k === K.RIGHT) && !inInput)) {
             e.preventDefault(); if (!cur) { firstFocus(); return; }
             const n = nearest(k === K.UP ? 'up' : k === K.DOWN ? 'down' : k === K.LEFT ? 'left' : 'right'); if (n) setFocus(n); return;
         }
@@ -1078,6 +1199,9 @@
     setInterval(() => { if (P && P.type === 'file' && !vid.paused) saveResume(); }, 15000);
 
     /* ---------- start ---------- */
+    // the start-up sound plays once; it is taken away when it ends, or at once if something is played before that
+    (() => { const s = $('spsnd'); if (!s) return; const off = () => { if (!s.parentNode) return; s.pause(); s.removeAttribute('src'); s.load(); s.parentNode.removeChild(s); };
+        s.addEventListener('ended', off); $('video').addEventListener('loadstart', off); })();
     applyFit();
     if (acc) open('live'); else open('login');
 })();

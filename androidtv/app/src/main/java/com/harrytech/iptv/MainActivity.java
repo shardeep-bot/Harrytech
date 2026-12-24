@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setTextZoom(100);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setMediaPlaybackRequiresUserGesture(false);      // the start-up sound
         agent = s.getUserAgentString();
         web.addJavascriptInterface(new Bridge(), "HTNative");
         web.setWebViewClient(new android.webkit.WebViewClient() {

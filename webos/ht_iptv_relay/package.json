@@ -1,1 +1,1 @@
-{ "name": "com.harrytech.iptv.relay", "version": "0.8.0", "main": "service.js", "description": "HT IPTV live relay" }
+{ "name": "com.harrytech.iptv.relay", "version": "0.9.0", "main": "service.js", "description": "HT IPTV live relay" }

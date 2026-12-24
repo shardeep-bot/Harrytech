@@ -1,6 +1,6 @@
 {
   "id": "com.harrytech.iptv",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "vendor": "Harrytech",
   "type": "web",
   "main": "index.html",
@@ -8,6 +8,7 @@
   "icon": "icon-red.png",
   "largeIcon": "largeIcon-red.png",
   "bgColor": "#000000",
+  "splashBackground": "splash.png",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true
 }

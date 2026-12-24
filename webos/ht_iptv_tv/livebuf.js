@@ -15,7 +15,7 @@
     function diff(a, b) { var d = (a - b) % WRAP; if (d > WRAP / 2) d -= WRAP; if (d < -WRAP / 2) d += WRAP; return d / HZ; }
 
     function Splicer(out) {
-        var carry = new Uint8Array(0), pmtPid = -1, pids = {}, cc = {}, vPid = -1, media = 0, vLast = null, dropped = 0, types = [], idr = false, pictures = 0;
+        var carry = new Uint8Array(0), pmtPid = -1, pids = {}, cc = {}, vPid = -1, media = 0, vLast = null, dropped = 0, types = [], idr = false, pictures = 0, surround = '';
         var VIDEO = { 0x01: 'MPEG-1', 0x02: 'MPEG-2', 0x1b: 'H.264', 0x24: 'H.265 (HEVC)' }, AUDIO = { 0x03: 'MP2', 0x04: 'MP2', 0x0f: 'AAC', 0x11: 'AAC', 0x81: 'AC-3 (Dolby Digital)', 0x87: 'E-AC-3 (Dolby Digital Plus)' };
 
         /* does this H.264 picture start with a full start picture (IDR)? Looks at its first slice only. */
@@ -29,6 +29,41 @@
         }
 
         function payload(p) { var o = 4; if (p[3] & 0x20) o += 1 + p[4]; return (p[3] & 0x10) && o < TS ? o : -1; }
+        /* how many speakers the sound is made for (5.1, 7.1), read from the first sound header of a run; '' when stereo or not found */
+        function speakers(list, type) {
+            var es = [], i, p, o, k, b, n, bit, m, lfe;
+            for (i = 0; i < list.length && es.length < 600; i++) {
+                p = list[i]; o = payload(p); if (o < 0) continue;
+                if (i === 0 && p[o] === 0 && p[o + 1] === 0 && p[o + 2] === 1) o += 9 + p[o + 8];
+                for (k = o; k < TS; k++) es.push(p[k]);
+            }
+            for (k = 0; k + 8 < es.length; k++) {
+                if (type === 0x0f && es[k] === 0xff && (es[k + 1] & 0xf6) === 0xf0) {
+                    n = ((es[k + 2] & 1) << 2) | (es[k + 3] >> 6);
+                    return n === 6 ? '5.1' : n === 7 ? '7.1' : '';
+                }
+                if ((type === 0x81 || type === 0x87) && es[k] === 0x0b && es[k + 1] === 0x77) {
+                    b = es[k + 5] >> 3;                                   // bsid: up to 10 is AC-3, above it E-AC-3
+                    if (b <= 10) {
+                        m = es[k + 6] >> 5; bit = 3;
+                        if ((m & 1) && m !== 1) bit += 2;
+                        if (m & 4) bit += 2;
+                        if (m === 2) bit += 2;
+                        lfe = (((es[k + 6] << 8) | es[k + 7]) >> (15 - bit)) & 1;
+                    } else { m = (es[k + 4] >> 1) & 7; lfe = es[k + 4] & 1; }
+                    n = [2, 1, 2, 3, 3, 4, 4, 5][m] + lfe;
+                    return n === 6 ? '5.1' : n === 8 ? '7.1' : '';
+                }
+            }
+            return '';
+        }
+        /* a stream's kind in the table; DVB lists Dolby sound as private data (6) with a descriptor that names it */
+        function dolby(p, k) {
+            var i = k + 5, end = i + (((p[k + 3] & 15) << 8) | p[k + 4]);
+            if (p[k] !== 0x06) return p[k];
+            for (; i + 2 <= end && i + 2 <= TS; i += 2 + p[i + 1]) { if (p[i] === 0x6a) return 0x81; if (p[i] === 0x7a) return 0x87; }
+            return p[k];
+        }
         function send(list, isVideo, key, table) {
             var d = new Uint8Array(list.length * TS), i, pid;
             for (i = 0; i < list.length; i++) {
@@ -49,6 +84,7 @@
                 if (vPid < 0 && sid >= 0xe0 && sid <= 0xef) vPid = pid;
             }
             isVideo = pid === vPid;
+            if (!surround && (s.type === 0x0f || s.type === 0x81 || s.type === 0x87)) surround = speakers(list, s.type);
             if (isVideo && s.type === 0x1b && !idr) { pictures++; if (firstSlice(list) === 5) idr = true; }
             if (t !== null && s.last !== null) {
                 d = diff(t, s.last);
@@ -73,7 +109,7 @@
                     if (p[s] === 2) {
                         end = s + 3 + (((p[s + 1] & 15) << 8) | p[s + 2]) - 4;
                         k = s + 12 + (((p[s + 10] & 15) << 8) | p[s + 11]);
-                        while (k + 5 <= end && k + 5 <= TS) { e = ((p[k + 1] & 31) << 8) | p[k + 2]; if (!pids[e]) { pids[e] = { pes: null, last: null, rejoin: false, type: p[k] }; types.push(p[k]); } k += 5 + (((p[k + 3] & 15) << 8) | p[k + 4]); }
+                        while (k + 5 <= end && k + 5 <= TS) { e = ((p[k + 1] & 31) << 8) | p[k + 2]; if (!pids[e]) { pids[e] = { pes: null, last: null, rejoin: false, type: dolby(p, k) }; types.push(pids[e].type); } k += 5 + (((p[k + 3] & 15) << 8) | p[k + 4]); }
                     }
                 }
                 send([p], false, false, 'pmt'); return;
@@ -102,7 +138,7 @@
                 if (VIDEO[types[i]] && !v) v = VIDEO[types[i]] + (types[i] === 0x1b ? idr ? ', full start pictures' : pictures > 250 ? ', refresh points only' : '' : '');
                 else if (AUDIO[types[i]] && a.indexOf(AUDIO[types[i]]) < 0) a.push(AUDIO[types[i]]);
             }
-            return v || a.length ? (v || 'video type not listed') + ' / ' + (a.join(', ') || 'audio type not listed') : '';
+            return v || a.length ? (v || 'video type not listed') + ' / ' + (a.join(', ') || 'audio type not listed') + (surround ? ' ' + surround : '') : '';
         };
         this.dropped = function () { return dropped; };
     }
