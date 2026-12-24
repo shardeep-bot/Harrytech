@@ -346,6 +346,7 @@
             p.scroll.forEach((x) => { x[0].scrollTop = x[1]; x[0].scrollLeft = x[2]; });
             main.querySelectorAll('.focus').forEach((e) => e.classList.remove('focus'));
             main.querySelectorAll('[data-fav]').forEach((e) => { const i = e.dataset.fav.indexOf(':'); paintHearts(e.dataset.fav.slice(0, i), e.dataset.fav.slice(i + 1)); });
+            main.querySelectorAll('.card.po').forEach(drawVodTags);
             if (p.from && main.contains(p.from)) setFocus(p.from); else firstFocus();
             return true;
         }
@@ -381,6 +382,11 @@
     }
     /* notes what is playing: size from the player, sound and HDR from the stream (stereo and SDR get no tag) */
     function noteSeen() {
+        if (P && P.type === 'file' && P.mk && vid.currentTime > 0 && vid.videoWidth && !vid.paused) {      // a film or episode: its picture as played
+            const series = P.mk.kind === 'episode', sid = series ? P.mk.seriesId : P.mk.id;
+            if (sid != null) keepVodTags(series ? 'series' : 'movie', sid, { res: resOfSize(vid.videoWidth, vid.videoHeight) });
+            return;
+        }
         if (!P || P.type !== 'live' || !(vid.currentTime > 0) || !vid.videoWidth || vid.paused) return;
         const w = vid.videoWidth, ht = vid.videoHeight, id = P.id, info = streamInfo(), enc = encodingText();
         if (P.relay) relayCall('stats', {}, (r) => { if (r && r.returnValue && P && P.id === id) relayStats = r; });
@@ -396,6 +402,39 @@
         if (old && old.res === t.res && old.sound === t.sound && old.hdr === t.hdr) return;
         seen[id] = t; S.set(own('seen'), seen);
         document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((c) => drawTags(c, id));
+    }
+    /* films and series: the tags kept from watching or from the title's page, else what the name says */
+    const vodKey = (kind, id) => (kind === 'movie' ? 'm:' : 's:') + id;
+    const resOfSize = (w, ht) => (!w && !ht ? '' : w >= 3200 || ht >= 1800 ? '4K' : w >= 1800 || ht >= 1000 ? 'FHD' : w >= 1200 || ht >= 700 ? 'HD' : 'SD');
+    function soundOf(a) {
+        const kind = /atmos/i.test(a) ? 'ATMOS' : /truehd/i.test(a) ? 'TRUEHD' : /digital plus|\bddp\b|\bdd\+|e-?ac-?3|ec-3/i.test(a) ? 'DOLBY+' : /dolby|\bac-?3/i.test(a) ? 'DOLBY' : /\bDTS\b/i.test(a) ? 'DTS' : '';
+        const sp = /7\.1|\b8 ch/.test(a) ? '7.1' : /5\.1|\b6 ch/.test(a) ? '5.1' : '';
+        return [kind, sp].filter(Boolean).join(' ');
+    }
+    function nameTags(n) {
+        n = String(n || '');
+        return { res: /\b(4k|uhd|2160p?)\b/i.test(n) ? '4K' : /\b(fhd|1080[pi]?)\b/i.test(n) ? 'FHD' : /\b(hd|720p?)\b/i.test(n) ? 'HD' : /\bsd\b/i.test(n) ? 'SD' : '',
+            sound: soundOf(n), hdr: /\b(dv|dovi|dolby[ ._-]?vision)\b/i.test(n) ? 'DV' : /\bhdr/i.test(n) ? 'HDR' : /\bhlg\b/i.test(n) ? 'HLG' : '' };
+    }
+    function drawVodTags(card) {
+        const box = card.querySelector('.tags'), tt = card.querySelector('.tt'); if (!box || !card.dataset.fav) return;
+        const i = card.dataset.fav.indexOf(':'), t = seen[vodKey(card.dataset.fav.slice(0, i), card.dataset.fav.slice(i + 1))] || {}, n = nameTags(tt && tt.textContent);
+        box.textContent = '';
+        ['res', 'sound', 'hdr'].forEach((k) => { const x = t[k] || n[k]; if (x) box.appendChild(h('span', 'tg', x)); });
+    }
+    function keepVodTags(kind, id, t) {
+        const key = vodKey(kind, id), old = seen[key] || {};
+        const now = { res: t.res || old.res || '', sound: t.sound || old.sound || '', hdr: t.hdr || old.hdr || '' };
+        if (!(now.res || now.sound || now.hdr) || (now.res === old.res && now.sound === old.sound && now.hdr === old.hdr)) return;
+        seen[key] = now; S.set(own('seen'), seen);
+        document.querySelectorAll('.card.po[data-fav="' + kind + ':' + id + '"]').forEach(drawVodTags);
+    }
+    /* what the provider says about a file (its title's page) */
+    function learnVod(kind, id, v, a) {
+        v = v || {}; a = a || {};
+        keepVodTags(kind, id, { res: resOfSize(Number(v.width) || 0, Number(v.height) || 0),
+            sound: a.codec_name ? soundOf([a.codec_name, a.profile, a.channels ? a.channels + ' ch' : ''].join(' ')) : '',
+            hdr: v.color_transfer === 'smpte2084' ? 'HDR' : v.color_transfer === 'arib-std-b67' ? 'HLG' : '' });
     }
     function chCard(item, list, idx) {
         const c = onClick(h('div', 'card ch'), () => playLive(list, idx));
@@ -415,6 +454,7 @@
         const hh = h('div', 'heart' + (heartOn(item.kind, item.id) ? ' on' : ''), heartOn(item.kind, item.id) ? '♥' : '♡'); im.appendChild(hh); c.dataset.fav = item.kind + ':' + item.id;
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
         c.appendChild(h('div', 'tt', item.name)); c.appendChild(h('div', 'ye', item.year || ' '));
+        im.appendChild(h('div', 'tags')); drawVodTags(c);
         c._fav = () => { toggleFav(item.kind, { id: item.id, name: item.name, poster: item.poster, year: item.year, ext: item.ext, kind: item.kind }); };
         return c;
     }
@@ -557,6 +597,7 @@
             const i = (j && j.info) || {}, d = (j && j.movie_data) || {};
             const ext = /^[a-z0-9]{2,5}$/i.test(d.container_extension || '') ? String(d.container_extension).toLowerCase() : (item.ext || 'mp4');
             const poster = (/^https?:/i.test(i.movie_image || '') ? i.movie_image : item.poster) || '';
+            learnVod('movie', item.id, i.video, i.audio);
             detailShell(item, poster, i, () => {
                 const key = 'movie:' + item.id, r = resume[key];
                 const mk = { kind: 'movie', id: item.id, ext: ext, name: item.name, poster: poster, year: item.year, probe: { v: i.video || null, a: i.audio || null, br: Number(i.bitrate) || 0 } };
@@ -574,6 +615,8 @@
             const seasons = Object.keys(eps).map((k) => ({ n: Number(k) || 0, list: arr(eps[k]).filter((e) => e && e.id).sort((a, b) => (Number(a.episode_num) || 0) - (Number(b.episode_num) || 0)) })).filter((x) => x.list.length).sort((a, b) => a.n - b.n);
             const poster = (/^https?:/i.test(i.cover || '') ? i.cover : item.poster) || '';
             let season = (here.arg && here.arg._s) || (seasons[0] && seasons[0].n);
+            const first = seasons.reduce((l, x) => l.concat(x.list), []).filter((e) => e.info && (e.info.video || e.info.audio))[0];
+            if (first) learnVod('series', item.id, first.info.video, first.info.audio);
             detailShell(item, poster, i, () => {
                 const w = h('div');
                 const fv = onClick(h('div', 'btn alt', heartOn('series', item.id) ? '♥ In favourites' : '♡ Add to favourites'), () => { toggleFav('series', { id: item.id, name: item.name, poster: poster, year: item.year, kind: 'series' }); }); fv.dataset.fav = 'series:' + item.id;
@@ -792,15 +835,14 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.3.3';
+    const APP_VERSION = '1.3.4';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.3.4', date: '24 Dec 2026', notes: [
+            'Quality and sound tags on movie and series posters too.'] },
         { v: '1.3.3', date: '24 Dec 2026', notes: [
             'New Refresh button on Movies and Series to get the latest content from your provider.',
             'Search, Quality, Sound, Refresh and Customise are in one row at the top.'] },
-        { v: '1.3.2', date: '24 Dec 2026', notes: [
-            'Fixed: Smart buffer no longer changes the playback speed.',
-            'Longer start-up animation that lasts as long as its sound.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1102,7 +1144,7 @@
         clearTimeout(resTimer); resTimer = setTimeout(() => el.classList.add('hidden'), 5000);
     }
     vid.addEventListener('timeupdate', showRes);
-    vid.addEventListener('timeupdate', () => { if (P && P.type === 'live' && Date.now() - (P.seenAt || 0) > 3000) { P.seenAt = Date.now(); noteSeen(); } });
+    vid.addEventListener('timeupdate', () => { if (P && Date.now() - (P.seenAt || 0) > 3000) { P.seenAt = Date.now(); noteSeen(); } });
     function stopPlayer(silent) {
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }

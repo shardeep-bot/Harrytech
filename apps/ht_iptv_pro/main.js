@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -360,6 +360,32 @@ mgu.run({
             let seen = {};
             try { seen = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')) || {}; } catch (e) { seen = {}; }
             const resOf = (w, h) => (w >= 3200 || h >= 2000 ? '4K' : w >= 1800 || h >= 1000 ? 'FHD' : w >= 1200 || h >= 700 ? 'HD' : 'SD');
+            /* films ('m:' id) and series ('s:' id): kept from watching, else what the name says */
+            function learnVod() {
+                const pb = st && st.playback, f = playingFilm;
+                if (!pb || pb.state !== 'playing' || pb.kind !== 'film' || !f || !pb.film || !pb.video || !(pb.video.w >= 16 && pb.video.h >= 16)) return;
+                const id = f.kind === 'series' ? f.series : f.id;
+                if (id == null || String(pb.film.id) !== String(f.id)) return;
+                const key = (f.kind === 'series' ? 's:' : 'm:') + id, a = String((pb.audio && pb.audio.codec) || ''), old = seen[key] || {};
+                const res = resOf(pb.video.w, pb.video.h), sound = /e-?ac-?3|ec-3/i.test(a) ? 'DOLBY+' : /ac-?3/i.test(a) ? 'DOLBY' : old.sound || '';
+                if (old.res === res && old.sound === sound) return;
+                seen[key] = { res, sound };
+                try { fs.writeFileSync(SEEN_FILE, JSON.stringify(seen)); } catch (e) { /* kept for this run */ }
+            }
+            function vodTags(cv, kind, it, x, y) {
+                const t = seen[(kind === 'series' ? 's:' : 'm:') + it.id] || {}, n = String(it.name || '');
+                const res = t.res || (/\b(4k|uhd)\b/i.test(n) ? '4K' : /\b(fhd|1080p?)\b/i.test(n) ? 'FHD' : /\b(hd|720p?)\b/i.test(n) ? 'HD' : /\bsd\b/i.test(n) ? 'SD' : '');
+                const sound = t.sound || (/atmos/i.test(n) ? 'ATMOS' : /dolby|\bdd\+?\b/i.test(n) ? 'DOLBY' : /\b5\.1\b/.test(n) ? '5.1' : '');
+                let tx = x + 6, ty = y + 6;
+                [res, sound].forEach((label) => {
+                    if (!label) return;
+                    const w = cv.textWidth(label, 15, B) + 14;
+                    if (tx + w > x + 100 && tx > x + 6) { tx = x + 6; ty += 28; }
+                    cv.roundRect(tx, ty, w, 24, 6, '#ffd60a');
+                    cv.text(label, tx + w / 2, ty + 18, 15, '#000000', Object.assign({ align: 'center' }, B));
+                    tx += w + 6;
+                });
+            }
             function learnChannel() {
                 const pb = st && st.playback;
                 if (!pb || pb.state !== 'playing' || pb.kind === 'film' || !playingCh || !pb.channel || String(pb.channel.uuid) !== String(playingCh.id)) return;
@@ -714,9 +740,12 @@ mgu.run({
             }
             function posterAt(cv, kind, it, x, y, size) {
                 const lg = it.poster ? logoOf({ id: (kind === 'series' ? 's' : 'f') + it.id, icon: it.poster, cover: true }, size) : null;
-                if (lg) { cv.image(lg.id, x, y, size[0], size[1]); return; }
-                cv.roundRect(x, y, size[0], size[1], 10, '#2c2c30');
-                cv.text(fit(cv, short(it.name || ''), 15, size[0] - 16, B), x + size[0] / 2, y + size[1] / 2 + 6, 15, C.grey, Object.assign({ align: 'center' }, B));
+                if (lg) cv.image(lg.id, x, y, size[0], size[1]);
+                else {
+                    cv.roundRect(x, y, size[0], size[1], 10, '#2c2c30');
+                    cv.text(fit(cv, short(it.name || ''), 15, size[0] - 16, B), x + size[0] / 2, y + size[1] / 2 + 6, 15, C.grey, Object.assign({ align: 'center' }, B));
+                }
+                if (size[0] >= 100) vodTags(cv, kind, it, x, y);
             }
             /** 0.6.2: a heart on a poster's top right corner: a tap adds / removes the film or series as a favourite (registered before the poster's own tap) */
             function posterHeart(cv, kind, it, x, y, pw) {
@@ -1913,6 +1942,7 @@ mgu.run({
                     cv.text(s, W / 2, A.bottom - 34, 19, C.text, Object.assign({ align: 'center' }, B));
                 }
                 learnChannel();
+                learnVod();
                 drawSplash(cv, fullH);
                 await ui.image('MAIN_GFX', cv);
             }));
