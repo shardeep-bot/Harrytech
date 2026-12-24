@@ -74,3 +74,7 @@ from that repository's `packages/aurelm-tvhplayer@1.0.1.tgz` (sha256 `2c6e03bdâ€
 A provider may answer an API call with a redirect: the car showed "Could not load the details: <host>:80 answered HTTP 302" for a film
 (the original IPTV stops there, so a film's details, and with them the film, never load). `xtream.js` now follows up to 3 redirects and
 logs where they go.
+
+## 0.1.8
+
+The sign-in page on the phone also takes an Xtream M3U link (`get.php?username=..&password=..`): the server, user and password are read from it. The link itself is not kept or logged. Other M3U playlists are not supported.

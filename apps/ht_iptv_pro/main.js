@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const W = 1600, H = 520;
 const VID = 7, VIDEO_FILE = '/dev/shm/mgu-video-ht-iptv';
@@ -1676,7 +1676,7 @@ mgu.run({
                     'It is never stored in the app or sent anywhere else.', '',
                     '1.  Connect the iPhone to the car with wireless CarPlay (the car Wi-Fi).',
                     '2.  Tap Sign in, then scan the code with the phone\'s camera.',
-                    '3.  Enter the server, the user name and the password your provider gave you.'];
+                    '3.  Enter your server, user name and password, or paste your M3U link.'];
                 lines.forEach((l, i) => cv.text(fit(cv, l, 19, tw, M), lx, A.y + 110 + i * 32, 19, i < 2 ? C.grey : C.text, M));
                 const by = A.y + 110 + lines.length * 32 + 20;
                 cv.roundRect(lx, by, 220, 56, 28, C.accent);

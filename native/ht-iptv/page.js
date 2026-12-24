@@ -4,6 +4,8 @@
  * Xtream server's address, the user and the password, as the provider gave them. Xtream has no access token, so the
  * password is kept on the head unit (root's, 0600) and nowhere else. From aurelm-tvhplayer's page.js (GPL-3.0-or-later).
  */
+const url = require('url');
+
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const STYLE = 'body{font:17px -apple-system,system-ui,sans-serif;margin:0;padding:24px 16px;background:#101418;color:#eef2f5}' +
@@ -25,9 +27,10 @@ function form(o) {
         'The login stays on this car\'s head unit only.</p>' +
         (v.error ? '<div class="msg bad">' + esc(v.error) + '</div>' : '') +
         '<form method="post" action="' + esc(v.action) + '" autocomplete="on">' +
-        '<label for="s">Server address</label><input id="s" name="server" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="http://example.com:8080" value="' + esc(v.server) + '" required>' +
-        '<label for="u">User name</label><input id="u" name="user" autocapitalize="off" autocorrect="off" autocomplete="username" value="' + esc(v.user) + '" required>' +
+        '<label for="s">Server address</label><input id="s" name="server" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="http://example.com:8080" value="' + esc(v.server) + '">' +
+        '<label for="u">User name</label><input id="u" name="user" autocapitalize="off" autocorrect="off" autocomplete="username" value="' + esc(v.user) + '">' +
         '<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password">' +
+        '<label for="m">Or paste your M3U link instead</label><input id="m" name="link" type="password" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="http://.../get.php?username=...">' +
         '<button type="submit">Sign in</button></form>' +
         '<p class="hint">The server address as your provider wrote it, with its port. Without http:// or https://, http is tried first.</p>');
 }
@@ -40,4 +43,17 @@ function done(o) {
 
 const closed = () => page('IPTV on the iDrive', '<h1>This page is closed</h1><p>Open it again from the IPTV app on the iDrive (Sign in).</p>');
 
-module.exports = { form, done, closed, esc };
+/**
+ * The login inside an Xtream M3U link (get.php?username=..&password=..): { server, user, password }, or null for any other
+ * link. The link is not echoed, logged or kept.
+ */
+function fromLink(text) {
+    let u;
+    try { u = url.parse(String(text || '').trim(), true); } catch (e) { return null; }
+    const q = u.query || {}, user = q.username, password = q.password;
+    if (!/^https?:$/i.test(u.protocol || '') || !u.host || typeof user !== 'string' || typeof password !== 'string' || !user || !password) return null;
+    const m = /^(.*)\/(get|player_api)\.php$/i.exec(u.pathname || '');
+    return m ? { server: u.protocol.toLowerCase() + '//' + u.host + m[1], user, password } : null;
+}
+
+module.exports = { form, done, closed, esc, fromLink };

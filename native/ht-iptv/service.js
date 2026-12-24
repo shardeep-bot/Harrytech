@@ -53,7 +53,7 @@ const nftm = require('./nft');
 const pagem = require('./page');
 const { createPlayer } = require('./player');
 
-const VERSION = '0.1.7';
+const VERSION = '0.1.8';
 const PAGE_PORT = 8493;   // aurelm: Emby 8490, TVH (bmw-test-apps) 8491, TVH Player 8492: all may be open at once
 const PAGE_MINUTES = 10;
 const IDLE_MS = 10 * 60 * 1000;
@@ -299,9 +299,16 @@ function createService(opts) {
         req.on('data', (d) => { body += d; if (body.length > 8192) req.destroy(); });
         req.on('end', () => {
             const f = qs.parse(body);
-            const server = String(f.server || '').trim(), user = String(f.user || '').trim();
+            let server = String(f.server || '').trim(), user = String(f.user || '').trim(), password = String(f.password || '');
+            // an M3U link (in its own field, or pasted as the server address) carries the login
+            const link = String(f.link || '').trim() || (/\.php\?/i.test(server) ? server : '');
+            if (link) {
+                const got = pagem.fromLink(link);
+                if (!got) return send(200, pagem.form({ action, user, error: 'This link has no user name and password in it. Enter the server, the user name and the password instead.' }));
+                server = got.server; user = got.user; password = got.password;
+            }
             log('sign-in at ' + ((/^(?:https?:\/\/)?([^/:]+)/i.exec(server) || [])[1] || '?'));
-            signIn(server, user, String(f.password || '')).then((r) => {
+            signIn(server, user, password).then((r) => {
                 st.lastSignIn = { at: now(), ok: r.ok, server, error: r.ok ? null : r.error };
                 if (!r.ok) { log('sign-in failed: ' + r.error); return send(200, pagem.form({ action, server, user, error: r.error })); }
                 account = r.account;
