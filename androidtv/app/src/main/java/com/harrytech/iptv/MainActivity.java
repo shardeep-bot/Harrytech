@@ -290,10 +290,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void close() { ui.post(MainActivity.this::release); }
 
-        /** The Exit button: the player is let go and the app is closed and taken off the recent list. */
-        @JavascriptInterface
-        public void exit() { ui.post(() -> { release(); finishAndRemoveTask(); }); }
-
         @JavascriptInterface
         public void play(boolean on) { ui.post(() -> { if (player != null) { player.setPlayWhenReady(on); report("timeupdate"); } }); }
 
