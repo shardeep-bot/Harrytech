@@ -263,7 +263,7 @@
     top.addEventListener('keydown', (e) => { if (e.keyCode === 13) typed(150); });
     top.addEventListener('click', (e) => { e.stopPropagation(); setFocus(top); });
     function open(view, arg, keepStack) {
-        if (window.HTPair && view !== 'login') window.HTPair.stop();   // Android: sign-in from a phone
+        if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
         top.classList.toggle('hidden', view === 'login'); if (view !== 'search') top.value = '';
         if (here && keepStack) stack.push(leave());
         here = { view: view, arg: arg };
@@ -707,14 +707,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.1.0';
+    const APP_VERSION = '1.2.0';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.2.0', date: '24 Dec 2026', notes: [
+            'Sign in from your phone: scan the QR code on the sign-in screen.',
+            'Fixed: the search box no longer covers the title of a film or series.'] },
         { v: '1.1.0', date: '23 Dec 2026', notes: [
             'Privacy and terms are in Settings, with a disclaimer where playlists are added.',
-            'Settings can show or hide your login in the stream statistics.'] },
-        { v: '1.0.5', date: '23 Dec 2026', notes: [
-            'Fixed: Favourites showed an error once something was half watched.'] }
+            'Settings can show or hide your login in the stream statistics.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');

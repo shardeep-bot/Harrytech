@@ -40,7 +40,7 @@ def web = tasks.register('webAssets') {
     doLast {
         delete out
         copy {
-            from(ui) { include 'index.html', 'style.css', 'app.js', 'm3u.js', 'appinfo.json', 'largeIcon-red.png' }
+            from(ui) { include 'index.html', 'style.css', 'app.js', 'm3u.js', 'qrcodegen.js', 'pair.js', 'appinfo.json', 'largeIcon-red.png' }
             from(rootProject.file('web'))
             from(rootProject.file('pair'))
             into out
@@ -49,7 +49,7 @@ def web = tasks.register('webAssets') {
         def html = page.text
                 .replace('<script src="mpegts.js"></script>\n', '')
                 .replace('<script src="livebuf.js"></script>\n', '')
-                .replace('<script src="app.js"></script>', ['android', 'qrcodegen', 'pair', 'app'].collect { "<script src=\"${it}.js\"></script>" }.join('\n'))
+                .replace('<script src="qrcodegen.js"></script>', '<script src="android.js"></script>\n<script src="qrcodegen.js"></script>')
         if (!html.contains('android.js')) throw new GradleException('index.html changed: android.js was not added')
         page.text = html
     }
