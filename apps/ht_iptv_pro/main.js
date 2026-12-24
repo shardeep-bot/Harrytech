@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.1.1';
+const VERSION = '0.1.3';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const W = 1600, H = 520;
 const VID = 7, VIDEO_FILE = '/dev/shm/mgu-video-ht-iptv';
@@ -102,6 +102,7 @@ mgu.run({
             let st = null, svcErr = null, svcErrCode = null;        // the service's status, or why there is none
             let cats = [], catsAt = 0, catSel = null;
             const lists = {};                                       // cat id -> { at, channels } | { error }
+            let phoneSince = 0;                                     // when the QR page was asked for while already signed in
             const now = {};                                         // stream id -> { now, next } (from the service)
             const wantNow = new Set();
             let page = 'home', toast = null, overlayUntil = 0, panel = null, guideFor = null;
@@ -111,7 +112,7 @@ mgu.run({
             let detail = null, playingFilm = null;
             const isFilm = () => !!(st && st.playback && st.playback.kind === 'film');
             // where each film and episode stopped (resume), kept on the head unit with the app's data
-            const RESUME_FILE = path.join(ctx.dataDir, 'resume.json');
+            let RESUME_FILE = path.join(ctx.dataDir, 'resume.json');
             let resume = {}, resumeSaved = 0;
             try { resume = JSON.parse(fs.readFileSync(RESUME_FILE, 'utf8')) || {}; } catch (e) { /* none yet */ }
             const say = (text, ms) => { toast = { text, until: Date.now() + (ms || 3000) }; };
@@ -123,7 +124,7 @@ mgu.run({
             const langOK = (name) => isHi(name) || LANGS.kept(name, langSet());
 
             /* favourites: the app's data folder */
-            const FAV_FILE = path.join(ctx.dataDir, 'favourites.json');
+            let FAV_FILE = path.join(ctx.dataDir, 'favourites.json');
             let favs = [];
             try { favs = JSON.parse(fs.readFileSync(FAV_FILE, 'utf8')).filter((c) => c && c.id); } catch (e) { favs = []; }
             const isFav = (id) => favs.some((c) => c.id === id);
@@ -135,7 +136,7 @@ mgu.run({
             }
 
             // 0.3.0: favourite films and series (the channels' list above is for channels only), kept with the app's data
-            const VFAV_FILE = path.join(ctx.dataDir, 'favourites_vod.json');
+            let VFAV_FILE = path.join(ctx.dataDir, 'favourites_vod.json');
             let vfavs = [], favTab = 'live';
             try { vfavs = JSON.parse(fs.readFileSync(VFAV_FILE, 'utf8')).filter((f) => f && f.id != null && (f.kind === 'movies' || f.kind === 'series')); } catch (e) { vfavs = []; }
             const isVFav = (kind, id) => vfavs.some((f) => f.kind === kind && String(f.id) === String(id));
@@ -147,7 +148,7 @@ mgu.run({
             }
 
             // 0.5.0: what to show: categories switched off here are left out of Live TV, Movies and Series (set once, kept)
-            const HIDE_FILE = path.join(ctx.dataDir, 'hidden.json');
+            let HIDE_FILE = path.join(ctx.dataDir, 'hidden.json');
             let hidden = { live: [], movies: [], series: [], ch: [] };
             try { const h = JSON.parse(fs.readFileSync(HIDE_FILE, 'utf8')); ['live', 'movies', 'series', 'ch'].forEach((k) => { if (Array.isArray(h[k])) hidden[k] = h[k].map(String); }); } catch (e) { /* none yet */ }
             const isHidden = (kind, id) => hidden[kind].indexOf(String(id)) >= 0;
@@ -161,7 +162,7 @@ mgu.run({
             const isChHidden = (id) => hidden.ch.indexOf(String(id)) >= 0;
             const chOK = (list) => list.filter((c) => !isChHidden(c.id));
             // 0.7.0: the order of the categories, set in Customise (up / down), kept per Live TV, Movies, Series; what is not listed follows in the provider's order
-            const ORDER_FILE = path.join(ctx.dataDir, 'order.json');
+            let ORDER_FILE = path.join(ctx.dataDir, 'order.json');
             let order = { live: [], movies: [], series: [] };
             try { const o = JSON.parse(fs.readFileSync(ORDER_FILE, 'utf8')); ['live', 'movies', 'series'].forEach((k) => { if (Array.isArray(o[k])) order[k] = o[k].map(String); }); } catch (e) { /* none yet */ }
             function byOrder(kind, list) {
@@ -178,6 +179,48 @@ mgu.run({
                 try { fs.writeFileSync(ORDER_FILE, JSON.stringify(order)); } catch (e) { log.warn('order: ' + e.message); }
             }
             let edKind = 'live', edFrom = 'home', edMode = 'cats', edCat = null, edSel = null, edFollow = false;
+
+            /* each profile keeps its own favourites, resume places, hidden categories and order; the first ('p0') keeps the plain names */
+            let curProfile = null, removing = null;
+            function loadProfile(pid) {
+                const tail = !pid || pid === 'p0' ? '' : '_' + String(pid).replace(/[^a-z0-9]/gi, '');
+                const at = (n) => path.join(ctx.dataDir, n + tail + '.json');
+                const read = (f, otherwise) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) || otherwise; } catch (e) { return otherwise; } };
+                RESUME_FILE = at('resume'); FAV_FILE = at('favourites'); VFAV_FILE = at('favourites_vod'); HIDE_FILE = at('hidden'); ORDER_FILE = at('order');
+                resume = read(RESUME_FILE, {});
+                const f = read(FAV_FILE, []), v = read(VFAV_FILE, []), h = read(HIDE_FILE, {}), o = read(ORDER_FILE, {});
+                favs = Array.isArray(f) ? f.filter((c) => c && c.id) : [];
+                vfavs = Array.isArray(v) ? v.filter((x) => x && x.id != null && (x.kind === 'movies' || x.kind === 'series')) : [];
+                ['live', 'movies', 'series', 'ch'].forEach((k) => { hidden[k] = Array.isArray(h[k]) ? h[k].map(String) : []; });
+                ['live', 'movies', 'series'].forEach((k) => { order[k] = Array.isArray(o[k]) ? o[k].map(String) : []; });
+            }
+            function drawProfiles(cv, A, x0) {
+                const right = A.right, list = (st && st.profiles) || [];
+                cv.text('Profiles', x0 + 8, A.y + 42, 36, C.text, B);
+                list.slice(0, 5).forEach((p, i) => {
+                    const y = A.y + 68 + i * 66, on = st.profile === p.id, w = right - x0;
+                    cv.roundRect(x0, y, w, 58, 18, on ? C.accentDim : C.card);
+                    cv.text(fit(cv, p.user, 22, w - 420, B), x0 + 22, y + 26, 22, C.text, B);
+                    cv.text(fit(cv, p.host, 16, w - 420, M), x0 + 22, y + 49, 16, C.grey, M);
+                    cv.roundRect(right - 340, y + 8, 150, 42, 21, on ? C.accent : C.pill);
+                    cv.text(on ? 'In use' : 'Use', right - 265, y + 36, 19, C.text, Object.assign({ align: 'center' }, B));
+                    if (!on) btn(cv, 'prof_use_' + p.id, right - 340, y + 8, 150, 42, () => svc.ask({ cmd: 'profile-use', id: p.id }).then(poll, (e) => say(e.message)), 21);
+                    const sure = removing && removing.id === p.id && Date.now() - removing.at < 4000;
+                    cv.roundRect(right - 176, y + 8, 160, 42, 21, sure ? C.red : C.pill);
+                    cv.text(sure ? 'Press again' : 'Remove', right - 96, y + 36, 19, C.text, Object.assign({ align: 'center' }, B));
+                    btn(cv, 'prof_del_' + p.id, right - 176, y + 8, 160, 42, () => {
+                        if (!(removing && removing.id === p.id && Date.now() - removing.at < 4000)) { removing = { id: p.id, at: Date.now() }; return; }
+                        removing = null;
+                        svc.ask({ cmd: 'profile-remove', id: p.id }).then(poll, (e) => say(e.message));
+                    }, 21);
+                });
+                const by = A.y + 68 + Math.min(5, list.length) * 66 + 6;
+                if (list.length < 5) {
+                    cv.roundRect(x0, by, 320, 52, 26, C.accent);
+                    cv.text('Add a profile (QR code)', x0 + 160, by + 34, 21, C.text, Object.assign({ align: 'center' }, B));
+                    btn(cv, 'prof_add', x0, by, 320, 52, phoneSignIn, 26);
+                } else cv.text('5 profiles at most. Remove one to add another.', x0 + 8, by + 30, 18, C.grey, M);
+            }
 
             /* ---------- the service ---------- */
             const signedIn = () => !!(st && st.account);
@@ -196,12 +239,35 @@ mgu.run({
                         if (catSel === null && cats.length) { const o = orderedCats(); catSel = (favs.length ? o[0] : cats.filter((c) => /qu[eé]bec/i.test(c.name))[0] || o[0]).id; }
                     }
                     if (!signedIn() && page !== 'signin' && page !== 'soon') page = 'signin';
-                    if (signedIn() && page === 'signin') { page = 'home'; say('Signed in'); }
+                    // another profile in use: its own favourites and the rest, and nothing of the other's on the screen
+                    if (signedIn() && (st.profile || null) !== curProfile) {
+                        const first = curProfile === null;
+                        curProfile = st.profile || null;
+                        loadProfile(curProfile);
+                        if (!first) forget();
+                    }
+                    // signed in already: the QR page stays until the phone has sent a login that worked
+                    const fresh = !!(phoneSince && st.lastSignIn && st.lastSignIn.ok && st.lastSignIn.at >= phoneSince);
+                    if (fresh) forget();
+                    if (signedIn() && page === 'signin' && (fresh || !phoneSince)) { phoneSince = 0; page = 'home'; say('Signed in'); }
                 } catch (e) {
                     svcErr = e.message; svcErrCode = e.code || null;
                 }
                 polling = false;
                 audioSync();
+            }
+            /* another account: nothing of the old one stays on the screen */
+            function forget() {
+                Object.keys(logos).forEach((k) => { delete logos[k]; }); logoQueue.length = 0; slotUse.length = 0;
+                Object.keys(now).forEach((k) => { delete now[k]; });
+                playingCh = null; playingFilm = null; detail = null; zapList = []; search.results = null; search.asked = '';
+                cats = []; catsAt = 0; catSel = null; Object.keys(lists).forEach((k) => { delete lists[k]; });
+                Object.keys(vod).forEach((k) => { vod[k].cats = null; vod[k].sel = null; vod[k].lists = {}; });
+            }
+            function phoneSignIn() {
+                phoneSince = signedIn() ? Date.now() : 0;
+                go('signin');
+                svc.ask({ cmd: 'signin-open' }).then(poll, (e) => say(e.message));
             }
             setInterval(guard('poll', poll), 1500);
             poll();
@@ -823,7 +889,7 @@ mgu.run({
             function rail(cv, A) {
                 const x = A.x, w = 108;
                 cv.roundRect(x, A.y, w, A.h, 28, C.rail);
-                const items = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['series', 'Series'], ['movies', 'Movies']];
+                const items = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['series', 'Series'], ['movies', 'Movies'], ['profiles', 'Profiles']];
                 const step = Math.min(96, (A.h - 40) / items.length);
                 items.forEach((it, i) => {
                     const cy = A.y + 24 + i * step + step / 2;
@@ -839,13 +905,16 @@ mgu.run({
             let liveView = 'grid';   // 0.7.2: Live TV as shelves (a row of channels per category), "See all" opens the category as a grid
             function go(p) {
                 panel = null;
+                if (p !== 'signin' && phoneSince) { phoneSince = 0; svc.ask({ cmd: 'signin-close' }).catch(() => {}); }
                 
                 if (p === 'series' || p === 'movies') { loadVodCats(p); if (page === p) vod[p].view = 'shelves'; }
                 page = p;
                 if (p === 'search') { search.kb = search.kb || new KB.Keyboard('abc'); }
             }
             function icon(cv, kind, cx, cy, col) {
-                if (kind === 'home') {
+                if (kind === 'profiles') {                                  // a person
+                    cv.circle(cx, cy - 8, 7, col); cv.arc(cx, cy + 14, 10, 13.5, -90, 90, col);
+                } else if (kind === 'home') {
                     cv.line(cx - 15, cy + 1, cx, cy - 13, 3.5, col); cv.line(cx, cy - 13, cx + 15, cy + 1, 3.5, col);
                     cv.strokeRoundRect(cx - 11, cy - 2, 22, 17, 3, 3.5, col); cv.fillRect(cx - 3, cy + 6, 6, 9, col);
                 } else if (kind === 'favs') {
@@ -1671,7 +1740,7 @@ mgu.run({
                 }
                 const pg = st && st.page;
                 const lx = x0 + 20, tw = Math.round((right - x0) * 0.55);
-                cv.text('Sign in to your IPTV', lx, A.y + 60, 36, C.text, B);
+                cv.text(signedIn() ? 'Add a profile' : 'Sign in to your IPTV', lx, A.y + 60, 36, C.text, B);
                 const lines = ['Your login goes from your phone to this car only.',
                     'It is never stored in the app or sent anywhere else.', '',
                     '1.  Connect the iPhone to the car with wireless CarPlay (the car Wi-Fi).',
@@ -1716,7 +1785,7 @@ mgu.run({
             ui.onClick('BTN_LIVE', guard('live', () => go('live')));
             ui.onClick('BTN_WATCH', guard('watch', () => { if (playingCh) { page = 'player'; overlayUntil = Date.now() + 6000; } }));
             ui.onClick('BTN_STOP', guard('stop', stopPlay));
-            ui.onClick('BTN_SIGNIN', guard('signin', () => { go('signin'); svc.ask({ cmd: 'signin-open' }).then(poll, () => {}); }));
+            ui.onClick('BTN_SIGNIN', guard('signin', phoneSignIn));
             ctx.loop('MAIN', 10, guard('draw', async () => {
                 const cv = ctx.canvas(W, H), A = FS.area(cv), fullH = H + (cv.extra || 0);
                 if (cv.chrome) G.frame(cv, ctx.theme(), ['IPTV Pro'], 0, []);
@@ -1733,6 +1802,7 @@ mgu.run({
                     const x0 = A.x + 128;
                     if (page === 'signin' || (!signedIn() && page !== 'soon')) drawSignin(cv, A, x0);
                     else if (page === 'home') drawHome(cv, A, x0);
+                    else if (page === 'profiles') drawProfiles(cv, A, x0);
                     else if (page === 'mycats') drawCustomise(cv, A, x0);
                     else if (page === 'favs') drawFavs(cv, A, x0);
                     else if (page === 'live') drawLive(cv, A, x0);

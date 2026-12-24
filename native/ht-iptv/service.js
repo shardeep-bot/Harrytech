@@ -53,7 +53,7 @@ const nftm = require('./nft');
 const pagem = require('./page');
 const { createPlayer } = require('./player');
 
-const VERSION = '0.1.8';
+const VERSION = '0.1.9';
 const PAGE_PORT = 8493;   // aurelm: Emby 8490, TVH (bmw-test-apps) 8491, TVH Player 8492: all may be open at once
 const PAGE_MINUTES = 10;
 const IDLE_MS = 10 * 60 * 1000;
@@ -100,6 +100,11 @@ function createService(opts) {
     }
     let account = readJson('account.json');
     if (account && (!account.server || !account.user)) account = null;
+    // profiles: every login kept (accounts.json), one of them in use (account.json); both root's, 0600
+    const MAX_PROFILES = 5;
+    let accounts = ((readJson('accounts.json') || {}).list || []).filter((a) => a && a.pid && a.server && a.user);
+    if (account && !account.pid) account.pid = 'p0';
+    if (account && !accounts.some((a) => a.pid === account.pid)) accounts.unshift(account);
     let prefs = readJson('prefs.json') || null;
 
     const st = { version: VERSION, client: { state: account ? 'starting' : 'signed-out' }, page: { open: false }, lastSignIn: null, error: null, playback: null };
@@ -292,7 +297,7 @@ function createService(opts) {
         if (!pageToken || p !== '/' + pageToken) return send(404, pagem.closed());
         const action = '/' + pageToken;
         const last = account ? account.server : (st.lastSignIn && st.lastSignIn.server);
-        if (req.method === 'GET') return send(200, pagem.form({ action, server: last, user: account ? account.user : '' }));
+        if (req.method === 'GET') return send(200, pagem.form({ action, server: account ? '' : last, user: '' }));   // signed in: a new profile, nothing filled in
         if (req.method !== 'POST') return send(405, pagem.closed());
         let body = '';
         req.setEncoding('utf8');
@@ -311,9 +316,9 @@ function createService(opts) {
             signIn(server, user, password).then((r) => {
                 st.lastSignIn = { at: now(), ok: r.ok, server, error: r.ok ? null : r.error };
                 if (!r.ok) { log('sign-in failed: ' + r.error); return send(200, pagem.form({ action, server, user, error: r.error })); }
-                account = r.account;
-                writeJson('account.json', account);
-                toChild({ op: 'run', account });
+                const kept = addProfile(r.account);
+                if (!kept) return send(200, pagem.form({ action, error: MAX_PROFILES + ' profiles are kept already. Remove one in the car first.' }));
+                activate(kept);
                 send(200, pagem.done({ serverName: account.serverName, user: account.user, expires: account.expires }));
                 setTimeout(() => closePage('signed in'), 2000);
             });
@@ -335,9 +340,56 @@ function createService(opts) {
                 expires: account.expires || null, maxConnections: account.maxConnections || null } : null,
             categories: { at: cats.at, count: cats.categories.length },
             logos: logoStats,
+            profile: account ? account.pid : null,
+            profiles: accounts.map((a) => ({ id: a.pid, host: (/^https?:\/\/([^/]+)/i.exec(a.server) || [])[1] || '?', user: a.user })),
             page: Object.assign({}, st.page, st.page.open ? { url: pageUrl(), left: Math.max(0, Math.round((st.page.until - now()) / 1000)) } : {}),
             log: lines.slice(-14),
         });
+    }
+    /* ---------- profiles ---------- */
+    function saveProfiles() {
+        try {
+            writeJson('accounts.json', { list: accounts });
+            if (account) writeJson('account.json', account); else { try { fs.unlinkSync(file('account.json')); } catch (e) { /* none */ } }
+        } catch (e) { log('profiles: ' + e.message); }
+    }
+    /* a login that worked: the same server and user keeps its profile; null when there is no room for another */
+    function addProfile(a) {
+        const i = accounts.findIndex((x) => x.server === a.server && x.user === a.user);
+        if (i < 0 && accounts.length >= MAX_PROFILES) return null;
+        let pid = i >= 0 ? accounts[i].pid : 'p0';
+        if (i < 0 && accounts.length) pid = 'p' + crypto.randomBytes(4).toString('hex');
+        const kept = Object.assign({}, a, { pid });
+        if (i >= 0) accounts[i] = kept; else accounts.push(kept);
+        return kept;
+    }
+    /* nothing of the account that was in use stays: guide, logos, categories, what plays */
+    function drop() {
+        Object.keys(epgKept).forEach((k) => { delete epgKept[k]; });
+        // another server's channels have other logos
+        try { fs.readdirSync(logoDir).forEach((n) => fs.unlinkSync(path.join(logoDir, n))); } catch (e) { /* none */ }
+        st.playback = null;
+        cats = { at: null, categories: [] };
+    }
+    function activate(a) {
+        const changed = !account || account.pid !== a.pid;
+        account = a;
+        saveProfiles();
+        if (changed) { toChild({ op: 'stop' }); drop(); st.client = { state: 'starting' }; }
+        startChild();
+        toChild({ op: 'run', account });
+    }
+    function removeProfile(pid) {
+        const was = account && account.pid === pid;
+        accounts = accounts.filter((a) => a.pid !== pid);
+        if (!was) return saveProfiles();
+        log('signing out (that login is deleted from this head unit)');
+        if (accounts.length) return activate(accounts[0]);
+        toChild({ op: 'signout' });
+        account = null;
+        drop();
+        st.client = { state: 'signed-out' };
+        saveProfiles();
     }
     async function command(m) {
         bump();
@@ -345,18 +397,12 @@ function createService(opts) {
         if (cmd === 'signin-open') await openPage();
         else if (cmd === 'signin-close') closePage('closed from the app');
         else if (cmd === 'signout') {
-            if (account) {
-                log('signing out (the login is deleted from this head unit)');
-                toChild({ op: 'signout' });
-                account = null;
-                try { fs.unlinkSync(file('account.json')); } catch (e) { /* none */ }
-                Object.keys(epgKept).forEach((k) => { delete epgKept[k]; });
-                // another server's channels have other logos
-                try { fs.readdirSync(logoDir).forEach((n) => fs.unlinkSync(path.join(logoDir, n))); } catch (e) { /* none */ }
-                st.playback = null;
-                cats = { at: null, categories: [] };
-                st.client = { state: 'signed-out' };
-            }
+            if (account) removeProfile(account.pid);
+        } else if (cmd === 'profile-use') {
+            const a = accounts.filter((x) => x.pid === String(m.id))[0];
+            if (a && (!account || account.pid !== a.pid)) activate(a);
+        } else if (cmd === 'profile-remove') {
+            removeProfile(String(m.id));
         } else if (cmd === 'categories') {
             return { at: cats.at, categories: cats.categories };
         } else if (cmd === 'channels') {

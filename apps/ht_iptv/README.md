@@ -43,3 +43,5 @@ leschi's MGU Media Client (park check, keyboard, PNG decoder; MIT), jpeg-js (BSD
 Nayuki's QR code generator (MIT); fonts: Inter (OFL). The sound route (source 287 to the front speakers) is
 Moonride's, as aurelmarius' TVH Player uses it. The service is built from aurelmarius' TVH Player service
 (GPL-3.0-or-later).
+
+0.7.6: Profiles in the side bar: add one with the QR code, switch, remove (up to 5). Needs IPTV service 0.1.9.

@@ -6,6 +6,10 @@ account and IPTV service (`native/ht-iptv`, 0.1.7 or newer, which gives this app
 HT IPTV Pro is only a player: it provides no channels, films or series. You are responsible for the streams you use.
 The picture shows only while parked; the sound goes on while you drive.
 
+0.1.2: a Sign in button in the side bar shows the QR code while signed in, to change the login.
+
 0.1.0: new icon and colours, films and series by year, search results under their category, picture size shown for
 five seconds, disclaimer at sign-in, about 5 s of live TV held so a dropped connection is opened again while the
 picture goes on. Not yet tried on a car.
+
+0.1.3: Profiles in the side bar: add one with the QR code, switch, remove (up to 5). Needs IPTV service 0.1.9.

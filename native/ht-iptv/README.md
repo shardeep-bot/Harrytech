@@ -78,3 +78,7 @@ logs where they go.
 ## 0.1.8
 
 The sign-in page on the phone also takes an Xtream M3U link (`get.php?username=..&password=..`): the server, user and password are read from it. The link itself is not kept or logged. Other M3U playlists are not supported.
+
+## 0.1.9
+
+Profiles: up to 5 logins are kept (accounts.json, root's, 0600), one in use. Commands `profile-use` and `profile-remove`; `signout` removes the one in use and takes the next.
