@@ -288,8 +288,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { warmGbx: 'Gearbox temp (warming)', warmOil: 'Oil temp (warming)', warmClt: 'Coolant temp (warming)', tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', outside: 'Outside temp', parking: 'Parking view', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmGbx', 'warmOil', 'warmClt', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca'];
+const PART_NAMES = { tank: 'Fuel left', ethanol: 'Ethanol blend', fuelQ: 'Fuel health', warmGbx: 'Gearbox temp (warming)', warmOil: 'Oil temp (warming)', warmClt: 'Coolant temp (warming)', tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', outside: 'Outside temp', parking: 'Parking view', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmGbx', 'warmOil', 'warmClt', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca', 'tank', 'ethanol', 'fuelQ'];
 const NAV_BOX = { x: 350, y: 62, w: 206, h: 148 };
 function dialMetrics(o) {
     const ds = Math.max(0.7, Math.min(1.1, (o && o.dialScale) || 1));
@@ -323,6 +323,10 @@ function baseBox(id, o) {
         case 'alerts': return c({ x: 290, y: 21, w: 200, h: 34 });   // 0.7.14 / 0.11.14: the top status row (was bottom right, under BMW's own warnings)
         case 'avgZone': return c({ x: 350, y: 232, w: 206, h: 40 });
         case 'nav': return c(NAV_BOX);
+        // the fuel: litres left, ethanol share and fuel health, one under the other at the bottom right (clear of BMW's own speed and signs)
+        case 'tank': return c({ x: 456, y: 225, w: 96, h: 17, ax: 552 });
+        case 'ethanol': return c({ x: 456, y: 242, w: 96, h: 17, ax: 552 });
+        case 'fuelQ': return c({ x: 456, y: 259, w: 96, h: 17, ax: 552 });
         default: return null;
     }
 }
@@ -443,6 +447,18 @@ function drawHud(cv, d, o) {
     P('rear', (cv) => { if (show.rear !== false && isNum(d.rearDeg)) cv.text('REAR ' + (d.rearDeg > 0.05 ? '+' : d.rearDeg < -0.05 ? '-' : '') + Math.abs(d.rearDeg).toFixed(1) + '\u00B0', 170 + XO, dcy + 76, 14, WHITE, { align: 'center', font: 'bold', literal: true }); });
     // the three M stripes, between the gear and what drives the car
     P('mstripes', (cv) => { if (MSTRIPE && show.mstripes !== false) MSTRIPE.forEach((c, i) => cv.quad([[141 + XO + i * 20, dcy + 19], [141 + XO + i * 20 + 18, dcy + 19], [141 + XO + i * 20 + 18, dcy + 24], [141 + XO + i * 20, dcy + 24]], c)); });
+    // the fuel: litres in the tank (the car's signal), ethanol share and fuel quality (the engine unit, fuel.js); '--' until the car answers.
+    // They give way to the average-speed card unless moved elsewhere
+    const fu = d.fuel || {}, FUEL = { tank: ['FUEL', fu.litres, ' L'], ethanol: ['ETHANOL', fu.ethanol, '%'], fuelQ: ['HEALTH', fu.ron, ' RON'] };
+    Object.keys(FUEL).forEach((id) => P(id, (cv) => {
+        const L = o.layout && o.layout[id], moved = !!(L && (L.dx || L.dy));
+        if (show[id] === false || (!moved && d.zone && !(o.show && o.show.avgZone === false))) return;
+        const b = baseBox(id, o), v = FUEL[id][1];
+        // a target band for the ethanol (Settings, e.g. "30-50"): amber outside it
+        const band = id === 'ethanol' && isNum(v) ? String(fu.ethanolBand || '').split('-').map(Number) : [];
+        const off = band.length === 2 && (v < band[0] || v > band[1]);
+        cv.text(FUEL[id][0] + ' ' + (isNum(v) ? Math.round(v) + FUEL[id][2] : '--'), b.x + b.w, b.y + 16, 15, off ? AMBER : WHITE, { align: 'right', font: 'bold', literal: true });
+    }));
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
     if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 244, 262, 24, '#FF2D3C', { align: 'left', font: 'bold', literal: true });
 }

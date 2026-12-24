@@ -14,9 +14,9 @@ const LOOKS = ['max1', 'max2', 'max3'];
 const GROUPS = [
     ['ENGINE', ['rev', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'rpmL', 'torqueLine', 'powerLine', 'coolant', 'oil']],
     ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmGbx', 'warmOil', 'warmClt', 'rear', 'parking', 'bsLeft', 'bsRight', 'tca']],
-    ['ENERGY', ['strip', 'battery', 'volts', 'outside']],
+    ['ENERGY', ['tank', 'ethanol', 'fuelQ', 'strip', 'battery', 'volts', 'outside']],
     ['NAVIGATION', ['nav', 'alerts', 'avgZone', 'eta']],
-    ['TRIP', ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range']],
+    ['TRIP', ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'range']],
 ];
 const lookOf = (o) => (o && LOOKS.indexOf(o.look) >= 0 ? o.look : 'max1');
 const mod = (o) => (lookOf(o) === 'max1' ? D1 : D2);

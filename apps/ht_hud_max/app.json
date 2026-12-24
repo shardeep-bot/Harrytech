@@ -2,7 +2,7 @@
   "id": "ht_hud_max",
   "title": "HT HUD Max",
   "description": "Head-up display, the full version: rev line with its number, torque and power dials, the gear with the drive source and rear angle between them, a status row with the car's own arrival time, and rich directions on the right (turn, distance, next turn, street or junction name, lanes with BUS / HOV / TOLL marks). Use it instead of HT HUD Pro.",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "internet": true,
   "vendor": "custom",
   "loggingId": "OAH8",
@@ -598,9 +598,35 @@
     },
     {
       "key": "showTank",
-      "label": "Max 3: fuel in the tank",
+      "label": "Fuel left (litres)",
       "type": "bool",
-      "default": false
+      "default": true
+    },
+    {
+      "key": "showEthanol",
+      "label": "Ethanol blend",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showFuelQ",
+      "label": "Fuel health (RON, from the engine)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "ethanolByHand",
+      "label": "Ethanol entered by hand (when the car gives none)",
+      "type": "choice",
+      "default": "off",
+      "options": [["off", "Off"], ["0", "E0"], ["5", "E5"], ["10", "E10"], ["15", "E15"], ["20", "E20"], ["25", "E25"], ["30", "E30"], ["35", "E35"], ["40", "E40"], ["45", "E45"], ["50", "E50"], ["55", "E55"], ["60", "E60"], ["65", "E65"], ["70", "E70"], ["75", "E75"], ["80", "E80"], ["85", "E85"], ["90", "E90"], ["95", "E95"], ["100", "E100"]]
+    },
+    {
+      "key": "ethanolBand",
+      "label": "Ethanol target band (amber outside it)",
+      "type": "choice",
+      "default": "off",
+      "options": [["off", "Off"], ["20-30", "E20 to E30"], ["30-50", "E30 to E50"], ["50-70", "E50 to E70"]]
     },
     {
       "key": "showRange",
