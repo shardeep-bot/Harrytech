@@ -13,3 +13,6 @@ five seconds, disclaimer at sign-in, about 5 s of live TV held so a dropped conn
 picture goes on. Not yet tried on a car.
 
 0.1.3: Profiles in the side bar: add one with the QR code, switch, remove (up to 5). Needs IPTV service 0.1.9.
+
+0.2.0: start-up animation, Exit in the side bar, SD/HD/FHD/4K and Dolby tags on watched channels, quality and sound
+filters, Smart buffer (10 s held instead of 5) in the channel controls and Settings. No start-up sound.
