@@ -358,9 +358,19 @@
         const b = onClick(h('div', 'btn', 'Try again'), () => open(here.view, here.arg)); main.appendChild(b); setFocus(b);
     }
 
+    /* movies or series are asked from the provider again (they are otherwise kept until the app is closed) */
+    function refreshList(kind) {
+        const mine = kind === 'movie' ? (k) => k[0] === 'v' || k === 'VA' : (k) => k[0] === 's' || k === 'SA';
+        if (isM3u()) { m3u = null; for (const k in cache) delete cache[k]; } else Object.keys(cache).filter(mine).forEach((k) => delete cache[k]);
+        toast('Getting the latest from your provider...');
+        open(here.view, here.arg).then(() => { const b = main.querySelector('.refresh'); if (b) setFocus(b); });
+    }
     function pageHead(title, kind) {
         const hd = h('div', 'phead'); hd.appendChild(h('h1', '', title));
-        const b = onClick(h('div', 'btn alt top', 'Customise'), () => open('custom', { kind: kind }, true)); hd.appendChild(b);
+        // one row at the top: search, Quality, Sound, Refresh (movies and series), Customise
+        if (kind !== 'live') hd.appendChild(onClick(h('div', 'btn alt top refresh', 'Refresh'), () => refreshList(kind)));
+        else hd.classList.add('nor');
+        hd.appendChild(onClick(h('div', 'btn alt top cus', 'Customise'), () => open('custom', { kind: kind }, true)));
         main.appendChild(hd);
     }
     /* a channel tile's yellow tags: what the stream turned out to be when it was last watched */
@@ -782,14 +792,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.3.2';
+    const APP_VERSION = '1.3.3';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.3.3', date: '24 Dec 2026', notes: [
+            'New Refresh button on Movies and Series to get the latest content from your provider.',
+            'Search, Quality, Sound, Refresh and Customise are in one row at the top.'] },
         { v: '1.3.2', date: '24 Dec 2026', notes: [
             'Fixed: Smart buffer no longer changes the playback speed.',
             'Longer start-up animation that lasts as long as its sound.'] },
-        { v: '1.3.1', date: '24 Dec 2026', notes: [
-            'Exit button in the left menu closes the app.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');

@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -753,6 +753,15 @@ mgu.run({
                 const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, gap = 16, shH = 38 + ph + 50 + 12;
                 const cl = byOrder(kind, v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id));
                 customisePill(cv, A.right - 154, A.y + 4, 154, 46, kind);
+                // movies or series asked from the provider again, categories and lists
+                cv.roundRect(A.right - 298, A.y + 4, 130, 46, 23, C.pill);
+                cv.text(v.busy ? 'Loading...' : 'Refresh', A.right - 233, A.y + 34, 19, C.text, Object.assign({ align: 'center' }, B));
+                btn(cv, 'vrefresh_' + kind, A.right - 298, A.y + 4, 130, 46, () => {
+                    if (v.busy) return;
+                    v.cats = null; v.lists = {}; v.err = null; scroll.shelves = 0;
+                    say('Getting the latest ' + (kind === 'movies' ? 'movies' : 'series'));
+                    loadVodCats(kind);
+                }, 23);
                 if (!cl.length) { cv.text(fit(cv, v.err ? 'Could not load: ' + v.err : 'Loading...', 18, gw, M), x0 + 8, top + 40, 18, v.err ? C.red : C.grey, M); return; }
                 const maxS = Math.max(0, cl.length * shH - (A.bottom - top));
                 scroll.shelves = Math.min(scroll.shelves || 0, maxS);
@@ -1407,17 +1416,17 @@ mgu.run({
             }
             function drawLive(cv, A, x0) {
                 if (liveView === 'shelves') { drawLiveShelves(cv, A, x0); return; }
-                topBar(cv, A, x0, 348);
-                filterPills(cv, A.right - 338, A.y);
+                topBar(cv, A, x0, 518);
+                filterPills(cv, A.right - 154 - 348, A.y);
                 const oc = orderedCats();
                 if (oc.length && !oc.some((c) => c.id === catSel)) { catSel = oc[0].id; scroll.chans = 0; }
                 // 0.4.0: the categories as a row of pills (swipe it sideways), the channels below get the whole width
                 const cy = A.y + 64, chipH = 44, y0 = cy + chipH + 14;
                 if (!cats.length) cv.text(st && st.client && st.client.state !== 'connected' ? 'Connecting to your provider...' : 'Loading categories...', x0 + 8, cy + 30, 18, C.grey, M);
-                customisePill(cv, A.right - 154, cy, 154, chipH, 'live');
+                customisePill(cv, A.right - 154, A.y, 154, 52, 'live');
                 const px0 = x0;
                 const chips = oc.map((c) => { const label = fit(cv, catName(c.name), 19, 260, B); return { c, label, w: cv.textWidth(label, 19, B) + 44 }; });
-                const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - px0 - 170, maxC = Math.max(0, totalW - viewW);
+                const totalW = chips.reduce((t, k) => t + k.w + 10, 0), viewW = A.right - px0, maxC = Math.max(0, totalW - viewW);
                 if (!catsPlaced && chips.length) {
                     catsPlaced = true;
                     let px = 0; for (const k of chips) { if (k.c.id === catSel) break; px += k.w + 10; }
@@ -1432,7 +1441,7 @@ mgu.run({
                     if (chx + k.w > px0 - 40 && chx < A.right + 40) {
                         cv.roundRect(chx, cy, k.w, chipH, chipH / 2, on ? C.accent : A_('#ffffff', 0.12));
                         cv.text(k.label, chx + k.w / 2, cy + 30, 19, C.text, Object.assign({ align: 'center' }, on ? B : M));
-                        // the touch target stops where the row does (a pill running under the Customise button must not take its taps)
+                        // the touch target stops where the row does
                         const t0 = Math.max(chx, px0), t1 = Math.min(chx + k.w, px0 + viewW);
                         if (t1 - t0 > 12) btn(cv, 'cat_' + k.c.id, t0, cy, t1 - t0, chipH, () => { catSel = k.c.id; scroll.chans = 0; }, chipH / 2);
                     }
