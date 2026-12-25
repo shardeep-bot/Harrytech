@@ -331,3 +331,17 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .hpane img { width: 1100px; height: 619px; border-radius: 18px; border: 2px solid rgba(255,255,255,.14); background: #000; }
 .hpane h2 { margin: 16px 0 6px; font-size: 32px; }
 .hpane ul { margin: 0; padding-left: 28px; font-size: 24px; line-height: 1.4; color: #d6d6d6; }
+
+/* Multiview: a bar above each picture for the name and tags, nothing lies over the video */
+.mbar { position: absolute; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center; padding: 0 12px 0 16px; background: #1c1c1c; z-index: 2; }
+.mbar .mname { position: static; flex: 1; min-width: 0; padding: 0; background: none; font-size: 22px; line-height: 46px; }
+.mtile.empty .mbar .mname { display: block; }
+.mtags { display: flex; flex: none; }
+.mtags .tg { background: #ffd12e; color: #000; font-size: 15px; font-weight: 800; border-radius: 6px; padding: 2px 7px; margin-left: 6px; white-space: nowrap; }
+.mbar .mspk { position: static; flex: none; margin-left: 10px; font-size: 15px; padding: 3px 8px; }
+.mtile .mpic { top: 46px; height: calc(100% - 46px); }
+.mgrid.n2 { grid-auto-rows: 490px; margin-top: 230px; }
+.mgrid.n3, .mgrid.n4 { grid-template-columns: 708px 708px; grid-auto-rows: 444px; justify-content: center; }
+.mgrid.n3 .mtile:nth-child(3) { width: 708px; }
+.mtile.full .mbar { display: none; }
+.mtile.full .mpic { top: 0; height: 100%; }

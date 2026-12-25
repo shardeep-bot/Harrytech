@@ -392,7 +392,7 @@
     const liveFor = async (l, cat) => (inUse(l) ? liveIn(cat) : cached('ml' + l.id + ':' + cat, async () => arr(await apiFor(l, { action: 'get_live_streams', category_id: cat })).filter((x) => x && x.stream_id)
         .map((x) => ({ id: x.stream_id, name: clean(x.name), icon: /^https?:/i.test(x.stream_icon || '') ? x.stream_icon : '' }))));
     const tileName = (i) => (multi.slots[i] ? favName(multi.slots[i]) : '');
-    function tileStop(t) { t.run = (t.run || 0) + 1; if (t.native) { t.native = false; window.HTNative.tileStop(t.i); } if (t.sw) { t.sw.stop(); t.sw = null; } if (t.can) { t.can.remove(); t.can = null; } if (t.relay) { relayCall('close', { id: t.relay }); t.relay = null; } if (multi && multi.relayAt === t) multi.relayAt = null; if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
+    function tileStop(t) { t.run = (t.run || 0) + 1; t.fmt = null; if (t.native) { t.native = false; window.HTNative.tileStop(t.i); } if (t.sw) { t.sw.stop(); t.sw = null; } if (t.can) { t.can.remove(); t.can = null; } if (t.relay) { relayCall('close', { id: t.relay }); t.relay = null; } if (multi && multi.relayAt === t) multi.relayAt = null; if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
     function multiStop() { if (!multi) return; clearInterval(multi.timer); multi.later.forEach(clearTimeout); multi.tiles.forEach(tileStop); document.documentElement.classList.remove('mv', 'mvfull'); if (multi.audio) multi.audio.close().catch(() => {}); multi = null; }
     function stopTiles() { multi.later.forEach(clearTimeout); multi.later = []; multi.tiles.forEach(tileStop); }
     /* the TV player's picture first, then the app's own (the account may need a moment to let the last stream go) */
@@ -438,14 +438,20 @@
         t.msg.textContent = again ? 'Reconnecting...' : 'Opening...';
         urlFor(l, x.id, 'ts').then((u) => {
             if (!multi || t.run !== run) return;
-            const box = multi.full === i ? [0, 0, 1, 1] : partOf(t.el);
+            const box = multi.full === i ? [0, 0, 1, 1] : partOf(t.pic);
             t.native = true; window.HTNative.tile(i, u.replace(/\.m3u8(\?.*)?$/, '.ts'), box[0], box[1], box[2], box[3]);
             window.HTNative.tileSound(multi.sound);
         }).catch(() => { if (multi && t.run === run) tilePark(i); });
     }
     window.HTTiles = {
         state: (i, s) => { const t = multi && multi.tiles[i]; if (!t || !t.native) return; if (s === 'playing') t.msg.textContent = ''; else tileLost(i); },
-        time: (i, at) => { const t = multi && multi.tiles[i]; if (t && t.native) t.at = at; }
+        time: (i, at) => { const t = multi && multi.tiles[i]; if (t && t.native) t.at = at; },
+        format: (i, w, ht, type, channels, transfer) => {                  // Android: what the picture's player found in the stream
+            const t = multi && multi.tiles[i]; if (!t || !t.native) return;
+            const kind = /joc/i.test(type) ? 'atmos' : type;
+            t.fmt = { w: w, h: ht, sound: soundOf(kind + (channels ? ' ' + channels + ' ch' : '')), hdr: transfer === 6 ? 'HDR' : transfer === 7 ? 'HLG' : '' };
+            tileTags(i);
+        }
     };
     function softStart(i, again) {
         const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i], run = t.run;
@@ -484,15 +490,30 @@
         if (!multi || P) return;
         const now = Date.now();
         multi.tiles.forEach((t, i) => {
+            tileTags(i);
             const at = t.v ? t.v.currentTime : t.sw ? t.sw.shown() : t.native ? t.at : null;
             if (at === null) return;
             if (at !== t.last && at > 0) { t.last = at; t.since = now; t.played = true; if (now - t.from > 60000) t.tries = 0; return; }
             if (now - t.since >= (t.relay || t.sw || t.native ? 20000 : t.played ? 10000 : 14000)) tileLost(i);
         });
     }
+    /* the bar's yellow tags: what this picture is playing now, else what was seen before or what the name says */
+    function tileTags(i) {
+        if (!multi) return;
+        const t = multi.tiles[i], x = multi.slots[i];
+        let list = [];
+        if (x) {
+            const known = (inUse(multi.src[i]) && seen[x.id]) || {}, named = nameTags(x.name), f = t.fmt || {};
+            const el = t.v || t.can, w = f.w || (el && (el.videoWidth || (t.sw && t.sw.shown() > 0 ? el.width : 0))) || 0, ht = f.h || (el && (el.videoHeight || (t.sw && t.sw.shown() > 0 ? el.height : 0))) || 0;
+            list = [resOfSize(w, ht) || known.res || named.res, f.sound || known.sound || named.sound, f.hdr || known.hdr || named.hdr].filter(Boolean);
+        }
+        if (t.tags.textContent === list.join('')) return;
+        clear(t.tags); list.forEach((s) => t.tags.appendChild(h('span', 'tg', s)));
+    }
     function tilePaint(i) {
         const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i], who = listTitle(l, i);
         t.name.textContent = who + (x ? '  \u00b7  ' + favName(x) : ''); t.el.classList.toggle('empty', !x); t.msg.textContent = x ? '' : '+  Choose a channel';
+        t.fmt = null; tileTags(i);
         if (!x) return;
         apiFor(l, { action: 'get_short_epg', stream_id: String(x.id), limit: '1' }).then((j) => {
             const e = arr(j && j.epg_listings)[0];
@@ -522,7 +543,7 @@
         const i = multi.full, t = multi.tiles[i]; multi.full = null;
         if (nativeTiles()) {
             t.el.classList.remove('full'); t.el.parentNode.classList.remove('hasfull'); document.documentElement.classList.remove('mvfull');
-            const b = partOf(t.el); window.HTNative.tileBox(i, b[0], b[1], b[2], b[3], false); setFocus(t.el); return;
+            const b = partOf(t.pic); window.HTNative.tileBox(i, b[0], b[1], b[2], b[3], false); setFocus(t.el); return;
         }
         multi.hw = multi.wasHw;
         t.el.classList.remove('full'); t.el.parentNode.classList.remove('hasfull'); setFocus(t.el); startTiles(1500);
@@ -1157,10 +1178,11 @@
             multi = { src: src, slots: src.map((l) => picks[l.id] || null), tiles: [], sound: 0, later: [], note: note, full: null, hw: 0, cannot: [false, false], audio: !nativeTiles() && window.AudioContext ? new window.AudioContext() : null };
             document.documentElement.classList.add('mv');
             multi.slots.forEach((x, i) => {
-                const el = onClick(h('div', 'mtile'), () => tileOk(i)), pic = h('div', 'mpic'), msg = h('div', 'mmsg'), name = h('div', 'mname');
-                el.appendChild(pic); el.appendChild(msg); el.appendChild(name); el.appendChild(h('div', 'mspk'));
+                const el = onClick(h('div', 'mtile'), () => tileOk(i)), pic = h('div', 'mpic'), msg = h('div', 'mmsg'), name = h('div', 'mname'), tags = h('div', 'mtags'), bar = h('div', 'mbar');
+                bar.appendChild(name); bar.appendChild(tags); bar.appendChild(h('div', 'mspk'));
+                el.appendChild(bar); el.appendChild(pic); el.appendChild(msg);
                 el._onfocus = () => multiSound(i);
-                multi.tiles.push({ i: i, el: el, pic: pic, msg: msg, name: name, v: null }); grid.appendChild(el); tilePaint(i);
+                multi.tiles.push({ i: i, el: el, pic: pic, msg: msg, name: name, tags: tags, v: null }); grid.appendChild(el); tilePaint(i);
             });
             startTiles(300);
             multi.timer = setInterval(multiWatch, 2000);
@@ -1425,9 +1447,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.0';
+    const APP_VERSION = '1.8.1';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.8.1', date: '25 Dec 2026', notes: [
+            'Multiview: the channel name with its picture and sound tags now sits in a bar above each picture.'] },
         { v: '1.8.0', date: '25 Dec 2026', notes: [
             'A Help page: how to sign in and use each part of the app, with pictures.'] },
         { v: '1.7.6', date: '25 Dec 2026', notes: [
@@ -1435,9 +1459,6 @@
         { v: '1.7.5', date: '25 Dec 2026', notes: [
             'The opening animation now follows the notes of the start-up tone.',
             'A small 24-hour clock at the top right of Favourites.'] },
-        { v: '1.7.4', date: '25 Dec 2026', notes: [
-            'New start-up tone and a sharper opening animation.',
-            'Updates shows the last four releases again.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');

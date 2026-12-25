@@ -44,6 +44,7 @@
     window.HTAndroid = {
         tileState: function (i, what) { if (window.HTTiles) window.HTTiles.state(i, what); },
         tileTime: function (i, at) { if (window.HTTiles) window.HTTiles.time(i, at); },
+        tileFormat: function (i, w, h, type, channels, transfer) { if (window.HTTiles) window.HTTiles.format(i, w, h, type, channels, transfer); },
         exit: function () { if (opened) { N.close(); opened = false; } N.exit(); },
         on: function (name, state) {
             if (!opened) return;                                   // a late word from a stream already closed

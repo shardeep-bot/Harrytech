@@ -77,6 +77,12 @@ public class MainActivity extends Activity {
                 if (tiles[i] == null) continue;
                 any = true;
                 js("tileTime(" + i + "," + (tiles[i].getCurrentPosition() / 1000.0) + ")");
+                Format v = tiles[i].getVideoFormat(), a = tiles[i].getAudioFormat();
+                if (v != null) {
+                    String type = a == null || a.sampleMimeType == null ? "" : a.sampleMimeType.replaceAll("[^A-Za-z0-9/+.-]", "");
+                    js("tileFormat(" + i + "," + tiles[i].getVideoSize().width + "," + tiles[i].getVideoSize().height + ",'" + type + "',"
+                            + (a == null ? 0 : Math.max(0, a.channelCount)) + "," + (v.colorInfo == null ? -1 : v.colorInfo.colorTransfer) + ")");
+                }
             }
             ticking = any;
             if (any) ui.postDelayed(this, 1000);
