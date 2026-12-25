@@ -208,8 +208,8 @@
     }
     const prefixOf = (n) => { const m = /^\s*([A-Za-z]{2,3})\s*[|:\-\/]/.exec(String(n || '')); return m ? m[1].toUpperCase() : ''; };
     /* the categories as the person wants them: hidden ones, countries, 4K and 3D filters applied, own order first */
-    function shapeCats(kind, cats, all) {
-        const cp = catPref[kind] || { order: [], hidden: {} };
+    function shapeCats(kind, cats, all, pref) {
+        const cp = pref || catPref[kind] || { order: [], hidden: {} };
         let l = cats.filter((c) => {
             if (all) return true;
             if (cp.hidden[c.id]) return false;
@@ -367,37 +367,80 @@
         if (document.hidden) { stopPreview(); if (multi) multi.tiles.forEach(tileStop); }
         else if (multi && !P) multi.slots.forEach((x, i) => { if (x && !multi.tiles[i].parked) tileStart(i); });
     });
-    /* ---------- Multiview: four channels at once, sound from the highlighted one (LG). How many pictures really run
-       depends on the TV and on the provider: a picture that stands still is let go and can be swapped back in with OK ---------- */
-    let multi = null;                                  // { slots, tiles, sound, limit, timer, later }
+    /* ---------- Multiview (LG): one picture for each playlist (two to four), sound from the highlighted one. A provider login
+       usually allows one stream, so each picture has its own playlist. The TV may still run only one video: a picture that
+       stands still is let go and can be swapped back in with OK ---------- */
+    let multi = null;                                  // { src, slots, tiles, sound, limit, timer, later, full }
+    const m3uOf = {};                                  // loaded M3U playlists that are not the one in use
+    const inUse = (l) => !!acc && l.id === acc.id;
+    const keyOf = (l, k) => (l.id === 'p0' ? k : k + '.' + l.id);
+    const listTitle = (l, i) => (l.name && !(l.server && l.name === hostOf(l.server)) ? l.name : 'Playlist ' + (i + 1));
+    async function m3uFor(l) { if (!m3uOf[l.id]) m3uOf[l.id] = await loadM3u(l.url); return m3uOf[l.id]; }
+    async function apiFor(l, params) {
+        if (inUse(l)) return api(params);
+        if (l.type !== 'm3u') return apiAt(l.server, l.user, l.password, params, 60000);
+        return window.M3U.api(await m3uFor(l), params);
+    }
+    async function urlFor(l, id, ext) {
+        if (inUse(l)) return urlLive(id, ext);
+        if (l.type === 'm3u') return (await m3uFor(l)).urls[id] || '';
+        return l.server + '/live/' + encodeURIComponent(l.user) + '/' + encodeURIComponent(l.password) + '/' + id + '.' + ext;
+    }
+    const catsFor = async (l) => (inUse(l) ? liveCats() : cached('mc' + l.id, async () => arr(await apiFor(l, { action: 'get_live_categories' })).map((c) => ({ id: String(c.category_id), name: clean(c.category_name) }))));
+    const liveFor = async (l, cat) => (inUse(l) ? liveIn(cat) : cached('ml' + l.id + ':' + cat, async () => arr(await apiFor(l, { action: 'get_live_streams', category_id: cat })).filter((x) => x && x.stream_id)
+        .map((x) => ({ id: x.stream_id, name: clean(x.name), icon: /^https?:/i.test(x.stream_icon || '') ? x.stream_icon : '' }))));
     const tileName = (i) => (multi.slots[i] ? favName(multi.slots[i]) : '');
-    function tileStop(t) { if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
+    function tileStop(t) { if (t.relay) { relayCall('close', { id: t.relay }); t.relay = null; } if (multi && multi.relayAt === t) multi.relayAt = null; if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
     function multiStop() { if (!multi) return; clearInterval(multi.timer); multi.later.forEach(clearTimeout); multi.tiles.forEach(tileStop); multi = null; }
     function multiSound(i) { if (!multi) return; multi.sound = i; multi.tiles.forEach((t, j) => { if (t.v) t.v.muted = j !== i; t.el.classList.toggle('sound', j === i && !!multi.slots[j]); }); }
-    function tileStart(i) {
-        const t = multi.tiles[i], x = multi.slots[i]; tileStop(t); t.parked = false; if (!x) return;
-        const v = h('video'); v.autoplay = true; v.muted = multi.sound !== i; t.v = v; t.last = -1; t.since = t.from = Date.now(); t.tried = false;
-        t.msg.textContent = 'Opening...'; t.pic.appendChild(v);
-        const go = (ext) => { v.src = urlLive(x.id, ext); v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* the watch below reports it */ }); };
+    /* again: the same channel once more after it stood still. One picture at a time goes through the relay, as full screen
+       does (it keeps a stream going over the provider's breaks); the others come straight from the provider */
+    function tileStart(i, again) {
+        const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i]; tileStop(t); t.parked = false; if (!x) return;
+        if (!again) { t.tries = 0; t.played = false; t.plain = false; }
+        const v = h('video'); v.autoplay = true; v.muted = multi.sound !== i; t.v = v; t.last = -1; t.since = t.from = Date.now(); let other = false;
+        t.msg.textContent = again ? 'Reconnecting...' : 'Opening...'; t.pic.appendChild(v);
+        const go = (u) => { if (t.v !== v) return; v.src = u; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* the watch below reports it */ }); };
+        const straight = (ext) => urlFor(l, x.id, ext).then(go).catch(() => { if (t.v === v) tilePark(i); });
         v.addEventListener('playing', () => { if (t.v === v) t.msg.textContent = ''; });
-        v.addEventListener('error', () => { if (t.v !== v) return; if (!t.tried) { t.tried = true; go('ts'); return; } tilePark(i); });
-        go('m3u8');
+        v.addEventListener('ended', () => { if (t.v === v) tileLost(i); });
+        v.addEventListener('error', () => { if (t.v !== v) return; if (!t.relay && !other) { other = true; straight('ts'); return; } tileLost(i); });
+        const relay = !t.plain && !multi.relayAt && opts.buf > 0 && window.PalmServiceBridge && !relayDead;
+        if (!relay) { straight('m3u8'); return; }
+        multi.relayAt = t;
+        urlFor(l, x.id, 'ts').then((u) => {
+            const ts = u.replace(/\.m3u8(\?.*)?$/, '.ts');
+            if (t.v !== v) return;
+            if (!/\.ts(\?|$)/i.test(ts)) { multi.relayAt = null; straight('m3u8'); return; }
+            relayCall('open', { url: ts, agent: navigator.userAgent, reserve: 0 }, (r) => {
+                if (t.v !== v) { if (r && r.id) relayCall('close', { id: r.id }); return; }
+                if (!r || !r.returnValue || !r.url) { t.plain = true; tileStart(i, true); return; }
+                t.relay = r.id; go(r.url);
+            });
+        }).catch(() => { if (t.v === v) tilePark(i); });
+    }
+    /* a picture that stood still or ended is opened again; after three tries in a row it is let go */
+    function tileLost(i) {
+        const t = multi.tiles[i];
+        if (t.relay && !t.played) { t.plain = true; tileStart(i, true); return; }          // the relay cannot open this one
+        if (t.played && t.tries < 3) { t.tries++; tileStart(i, true); return; }
+        tilePark(i);
     }
     function tilePark(i) {
         const t = multi.tiles[i]; tileStop(t); t.parked = true;
-        t.msg.textContent = 'Not playing. Press OK to watch this one.';
+        t.msg.textContent = 'Not playing. Press OK to try again.';
     }
     function multiWatch() {
         if (!multi || P) return;
-        const now = Date.now(); let running = 0, filled = 0;
+        const now = Date.now();
         multi.tiles.forEach((t, i) => {
-            if (multi.slots[i]) filled++;
             if (!t.v) return;
-            if (t.v.currentTime !== t.last && t.v.currentTime > 0) { t.last = t.v.currentTime; t.since = now; running++; return; }
-            if (now - t.since >= 14000) { tilePark(i); multi.parkedOnce = true; }
+            if (t.v.currentTime !== t.last && t.v.currentTime > 0) { t.last = t.v.currentTime; t.since = now; t.played = true; if (now - t.from > 60000) t.tries = 0; return; }
+            if (now - t.since >= (t.relay ? 20000 : t.played ? 10000 : 14000)) tileLost(i);
         });
-        if (multi.parkedOnce && running) multi.limit = running;
-        multi.note.textContent = multi.parkedOnce && filled > running ? running + ' of ' + filled + ' playing: your TV or your provider allows no more at once.' : 'OK: choose or change a channel.  Sound follows the highlight.';
+        const filled = multi.slots.filter(Boolean).length, stood = multi.tiles.filter((t, i) => multi.slots[i] && t.parked).length;
+        if (stood && multi.full === null && filled > stood) multi.limit = filled - stood;
+        multi.note.textContent = stood ? (filled - stood) + ' of ' + filled + ' playing. Your TV may allow only one video at a time.' : 'OK: choose or change a channel.  Sound follows the highlight.';
     }
     /* OK on a picture that is not running: give it the place of the one that has run longest */
     function tileSwap(i) {
@@ -406,28 +449,45 @@
         tileStart(i); multiSound(i);
     }
     function tilePaint(i) {
-        const t = multi.tiles[i], x = multi.slots[i];
-        t.name.textContent = tileName(i); t.el.classList.toggle('empty', !x); t.msg.textContent = x ? '' : '+  Choose a channel';
+        const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i], who = listTitle(l, i);
+        t.name.textContent = who + (x ? '  \u00b7  ' + favName(x) : ''); t.el.classList.toggle('empty', !x); t.msg.textContent = x ? '' : '+  Choose a channel';
         if (!x) return;
-        api({ action: 'get_short_epg', stream_id: String(x.id), limit: '1' }).then((j) => {
+        apiFor(l, { action: 'get_short_epg', stream_id: String(x.id), limit: '1' }).then((j) => {
             const e = arr(j && j.epg_listings)[0];
-            if (e && multi && multi.slots[i] === x) t.name.textContent = favName(x) + '  \u00b7  ' + clean(b64(e.title));
+            if (e && multi && multi.slots[i] === x) t.name.textContent = who + '  \u00b7  ' + favName(x) + '  \u00b7  ' + clean(b64(e.title));
         }).catch(() => { /* no guide: fine */ });
     }
     function tileSet(i, x) {
-        multi.slots[i] = x ? { id: x.id, name: x.name, alias: x.alias, icon: x.icon } : null; S.set(own('multi'), multi.slots);
+        const picks = S.get('multipick', {});
+        multi.slots[i] = x ? { id: x.id, name: x.name, alias: x.alias, icon: x.icon } : null; picks[multi.src[i].id] = multi.slots[i]; S.set('multipick', picks);
         tileStop(multi.tiles[i]); tilePaint(i);
         if (x) { if (multi.limit) tileSwap(i); else tileStart(i); }
         multiSound(i);
     }
+    /* one picture over the whole screen; Back or OK returns */
+    function tileFull(i) {
+        const t = multi.tiles[i], x = multi.slots[i];
+        if (inUse(multi.src[i])) {                                     // the playlist in use: the normal full-screen player
+            const list = favs.ch.filter((f) => String(f.id) === String(x.id)).length ? favs.ch : [x];
+            multi.back = i; multi.tiles.forEach(tileStop); playLive(list, list.map((f) => String(f.id)).indexOf(String(x.id))); return;
+        }
+        multi.full = i; multi.tiles.forEach((o, j) => { if (j !== i) tileStop(o); });
+        t.el.classList.add('full'); t.el.parentNode.classList.add('hasfull'); if (!t.v) tileStart(i); multiSound(i);
+    }
+    function tileUnfull() {
+        const i = multi.full, t = multi.tiles[i]; multi.full = null; multi.limit = 0;
+        t.el.classList.remove('full'); t.el.parentNode.classList.remove('hasfull'); setFocus(t.el);
+        multi.slots.forEach((x, j) => { if (x && j !== i) multi.later.push(setTimeout(() => { if (multi && !P && multi.full === null) tileStart(j); }, 300)); });
+    }
     function tileOk(i) {
         const t = multi.tiles[i], x = multi.slots[i];
+        if (multi.full !== null) { tileUnfull(); return; }
         if (!x) { picker(i); return; }
         if (t.parked) { tileSwap(i); return; }
-        closeMenu(); menuEl = h('div', 'fmenu'); menuEl.appendChild(h('h2', '', tileName(i)));
+        closeMenu(); menuEl = h('div', 'fmenu'); menuEl.appendChild(h('h2', '', favName(x)));
         const shut = () => { closeMenu(); setFocus(t.el); };
         const add = (label, fn) => menuEl.appendChild(onClick(h('div', 'btn alt', label), fn));
-        add('Full screen', () => { closeMenu(); const list = multi.slots.filter(Boolean); multi.back = i; multi.tiles.forEach(tileStop); playLive(list, list.indexOf(x)); });
+        add('Full screen', () => { closeMenu(); setFocus(t.el); tileFull(i); });
         add('Change channel', () => { closeMenu(); picker(i); });
         add('Remove', () => { closeMenu(); tileSet(i, null); setFocus(t.el); });
         add('Cancel', shut);
@@ -435,16 +495,18 @@
     }
     /* the channel picker: left and right change the group, up and down the channel */
     function picker(i) {
-        const t = multi.tiles[i];
+        const t = multi.tiles[i], l = multi.src[i];
+        const mine = inUse(l) ? favs.ch : (S.get(keyOf(l, 'favs'), {}).ch || []);
+        const pref = inUse(l) ? catPref.live : (S.get(keyOf(l, 'catpref'), {}).live || { order: [], hidden: {} });
         closeMenu(); const box = h('div', 'mpick'); menuEl = box;
-        box.appendChild(h('h2', '', 'Choose a channel'));
+        box.appendChild(h('h2', '', 'Channel from ' + listTitle(l, i)));
         const group = h('div', 'mgroup'), list = h('div', 'mlist'); box.appendChild(group); box.appendChild(list);
-        const groups = [{ id: 'fav', name: 'Favourites' }]; let at = favs.ch.length ? 0 : 1, run = 0;
+        const groups = [{ id: 'fav', name: 'Favourites' }]; let at = mine.length ? 0 : 1, run = 0;
         async function show() {
-            const g = groups[at], mine = ++run; group.textContent = '\u25c0   ' + g.name + '   \u25b6'; clear(list); list.appendChild(h('div', 'msg', 'Loading...'));
+            const g = groups[at], now = ++run; group.textContent = '\u25c0   ' + g.name + '   \u25b6'; clear(list); list.appendChild(h('div', 'msg', 'Loading...'));
             let items = [];
-            try { items = g.id === 'fav' ? favs.ch : await liveIn(g.id); } catch (e) { items = []; }
-            if (menuEl !== box || mine !== run) return;
+            try { items = g.id === 'fav' ? mine : await liveFor(l, g.id); } catch (e) { items = []; }
+            if (menuEl !== box || now !== run) return;
             clear(list);
             items.slice(0, 400).forEach((x) => list.appendChild(onClick(h('div', 'mrow', favName(x)), () => { closeMenu(); setFocus(t.el); tileSet(i, x); })));
             if (!items.length) list.appendChild(h('div', 'msg', 'No channels here. Press left or right for another group.'));
@@ -454,7 +516,7 @@
         box._back = () => { closeMenu(); setFocus(t.el); };
         group.addEventListener('click', (e) => { e.stopPropagation(); box._side(1); });
         main.appendChild(box);
-        liveCats().then((c) => { shapeCats('live', c).forEach((x) => groups.push(x)); if (menuEl !== box) return; if (at >= groups.length) at = 0; show(); }).catch(() => { at = 0; show(); });
+        catsFor(l).then((c) => { shapeCats('live', c, false, pref).forEach((x) => groups.push(x)); if (menuEl !== box) return; if (at >= groups.length) at = 0; show(); }).catch(() => { at = 0; show(); });
     }
 
     /* move, rename, remove */
@@ -507,7 +569,7 @@
     function drawRail() {
         clear(rail);
         const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon-red.png" alt="HT IPTV">'; rail.appendChild(lg);
-        RAIL.forEach((r) => {
+        RAIL.filter((r) => r[0] !== 'multi' || (lists || []).length > 1).forEach((r) => {
             const b = h('div', 'rb' + (r[0] === railKey ? ' on' : '')); b.innerHTML = '<svg viewBox="0 0 24 24">' + IC[r[0]] + '</svg>'; b.appendChild(h('span', '', r[1]));
             onClick(b, () => { stack = []; open(r[0]); });
             rail.appendChild(b);
@@ -596,6 +658,7 @@
         return open(here.view, here.arg).then(() => { const e = findSpot(k); if (e) setFocus(e); });
     }
     function back() {
+        if (multi && multi.full !== null) { tileUnfull(); return true; }
         multiStop();
         if (stack.length) {
             const p = stack.pop(), left = here && here.view;
@@ -956,11 +1019,13 @@
             const f = sv.querySelector('.card'); if (f) setFocus(f);
         },
         multi() {
+            const src = (lists || []).slice(0, 4);
             main.appendChild(h('h1', '', 'Multiview'));
-            const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid');
+            if (src.length < 2) { main.appendChild(h('div', 'msg', 'Multiview needs two playlists. Add one under Playlists.')); return; }
+            const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid n' + src.length);
             main.appendChild(note); main.appendChild(grid);
-            const saved = S.get(own('multi'), []);
-            multi = { slots: [0, 1, 2, 3].map((i) => saved[i] || null), tiles: [], sound: 0, limit: 0, later: [], note: note };
+            const picks = S.get('multipick', {});
+            multi = { src: src, slots: src.map((l) => picks[l.id] || null), tiles: [], sound: 0, limit: 0, later: [], note: note, full: null };
             multi.slots.forEach((x, i) => {
                 const el = onClick(h('div', 'mtile'), () => tileOk(i)), pic = h('div', 'mpic'), msg = h('div', 'mmsg'), name = h('div', 'mname');
                 el.appendChild(pic); el.appendChild(msg); el.appendChild(name); el.appendChild(h('div', 'mspk', 'SOUND'));
@@ -1230,9 +1295,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.6.0';
+    const APP_VERSION = '1.6.1';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.6.1', date: '25 Dec 2026', notes: [
+            'Multiview shows one picture for each playlist. It appears when you have two or more.'] },
         { v: '1.6.0', date: '25 Dec 2026', notes: [
             'Multiview: up to four channels on one screen, sound from the highlighted one.'] },
         { v: '1.5.0', date: '25 Dec 2026', notes: [
@@ -1241,10 +1308,7 @@
         { v: '1.4.3', date: '25 Dec 2026', notes: [
             'Favourite channels come first in Live TV.',
             'Movies and Series: the highlighted title\'s description on the right.',
-            'Long titles wrap onto two lines.'] },
-        { v: '1.4.2', date: '25 Dec 2026', notes: [
-            'Channel numbers run down the columns.',
-            'Live TV has the same three columns and preview, under the categories.'] },
+            'Long titles wrap onto two lines.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1658,6 +1722,7 @@
             if (k === K.OK && cur && !inInput) { e.preventDefault(); if (!e.repeat && !okHeld && cur._ok) cur._ok(); }
             return;
         }
+        if (multi && multi.full !== null && !P && (k === K.LEFT || k === K.RIGHT || k === K.UP || k === K.DOWN)) { e.preventDefault(); return; }
         if (cur && cur._hold && (k === K.LEFT || k === K.RIGHT || k === K.UP || k === K.DOWN)) {      // the channel list: numbered down the columns
             const g = cur.parentNode, i = g._els.indexOf(cur), R = g._rows, len = g._els.length;
             const to = (j) => { e.preventDefault(); g._need(j); setFocus(g._els[j]); };
