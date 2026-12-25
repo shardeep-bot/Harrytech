@@ -376,9 +376,9 @@
     const keyOf = (l, k) => (l.id === 'p0' ? k : k + '.' + l.id);
     const listTitle = (l, i) => (l.name && !(l.server && l.name === hostOf(l.server)) ? l.name : 'Playlist ' + (i + 1));
     async function m3uFor(l) { if (!m3uOf[l.id]) m3uOf[l.id] = await loadM3u(l.url); return m3uOf[l.id]; }
-    async function apiFor(l, params) {
-        if (inUse(l)) return api(params);
-        if (l.type !== 'm3u') return apiAt(l.server, l.user, l.password, params, 60000);
+    async function apiFor(l, params, ms) {
+        if (inUse(l)) return api(params, ms);
+        if (l.type !== 'm3u') return apiAt(l.server, l.user, l.password, params, ms || 60000);
         return window.M3U.api(await m3uFor(l), params);
     }
     async function urlFor(l, id, ext) {
@@ -423,7 +423,9 @@
     function tileLost(i) {
         const t = multi.tiles[i];
         if (t.relay && !t.played) { t.plain = true; tileStart(i, true); return; }          // the relay cannot open this one
-        if (t.played && t.tries < 3) { t.tries++; tileStart(i, true); return; }
+        // this TV runs one video: while another picture is running, leave it alone instead of taking its place back
+        const busy = multi.tiles.some((o) => o !== t && o.v && o.played && Date.now() - o.since < 6000);
+        if (t.played && t.tries < 3 && !busy) { t.tries++; tileStart(i, true); return; }
         tilePark(i);
     }
     function tilePark(i) {
@@ -775,9 +777,26 @@
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
         return c;
     }
+    /* a playlist that sends no pictures borrows them, by title, from another one */
+    const posterKey = (n) => clean(n).toLowerCase();
+    const lentPosters = (kind) => cached('bp:' + (acc ? acc.id : '') + kind, async () => {
+        const m = {};
+        for (const l of lists.filter((x) => !inUse(x) && x.type !== 'm3u')) {
+            try {
+                arr(await apiFor(l, { action: kind === 'series' ? 'get_series' : 'get_vod_streams' }, 180000)).forEach((v) => {
+                    const p = v && (kind === 'series' ? v.cover : v.stream_icon), k = v && posterKey(v.name);
+                    if (/^https?:/i.test(p || '') && !m[k]) m[k] = p;
+                });
+            } catch (e) { /* that one has none to lend today */ }
+        }
+        return m;
+    });
     function poCard(item) {
         const c = onClick(h('div', 'card po'), () => openTitle(item));
-        const im = h('div', 'im'); if (item.poster) im.style.backgroundImage = 'url("' + item.poster.replace(/"/g, '%22') + '")';
+        const im = h('div', 'im'), paint = (u) => { im.style.backgroundImage = 'url("' + u.replace(/"/g, '%22') + '")'; };
+        if (item.poster) paint(item.poster);
+        else if ((lists || []).length > 1 && (item.kind === 'movie' || item.kind === 'series'))
+            lentPosters(item.kind).then((m) => { const u = m[posterKey(item.name)]; if (u) { item.poster = u; paint(u); } });
         c.appendChild(im);
         const hh = h('div', 'heart' + (heartOn(item.kind, item.id) ? ' on' : ''), heartOn(item.kind, item.id) ? '♥' : '♡'); im.appendChild(hh); c.dataset.fav = item.kind + ':' + item.id;
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
@@ -1295,20 +1314,19 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.6.1';
+    const APP_VERSION = '1.6.2';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.6.2', date: '25 Dec 2026', notes: [
+            'A playlist that sends no posters borrows them from your other playlist.',
+            'Multiview no longer flips between its two pictures.'] },
         { v: '1.6.1', date: '25 Dec 2026', notes: [
             'Multiview shows one picture for each playlist. It appears when you have two or more.'] },
         { v: '1.6.0', date: '25 Dec 2026', notes: [
             'Multiview: up to four channels on one screen, sound from the highlighted one.'] },
         { v: '1.5.0', date: '25 Dec 2026', notes: [
             'Recommended: five films and five series picked from what you have watched and saved.',
-            'The highlighted poster is raised, with its description on the right, also in Favourites.'] },
-        { v: '1.4.3', date: '25 Dec 2026', notes: [
-            'Favourite channels come first in Live TV.',
-            'Movies and Series: the highlighted title\'s description on the right.',
-            'Long titles wrap onto two lines.'] }
+            'The highlighted poster is raised, with its description on the right, also in Favourites.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
