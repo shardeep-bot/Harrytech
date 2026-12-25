@@ -1361,20 +1361,14 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.7.1';
+    const APP_VERSION = '1.7.2';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.7.2', date: '25 Dec 2026', notes: [
+            'Multiview: the second picture now has sound.'] },
         { v: '1.7.1', date: '25 Dec 2026', notes: [
             'New look: black, white and the logo red. What you select and your progress are marked in red.',
-            'Google TV: Multiview, using the box\'s own players. Sound comes from the selected picture.'] },
-        { v: '1.7.0', date: '25 Dec 2026', notes: [
-            'Multiview shows two pictures at once, with sound from the highlighted one.',
-            'Not fully supported on webOS: the second picture needs an HD or SD channel.'] },
-        { v: '1.6.2', date: '25 Dec 2026', notes: [
-            'A playlist that sends no posters borrows them from your other playlist.',
-            'Multiview no longer flips between its two pictures.'] },
-        { v: '1.6.1', date: '25 Dec 2026', notes: [
-            'Multiview shows one picture for each playlist. It appears when you have two or more.'] }
+            'Google TV: Multiview, using the box\'s own players. Sound comes from the selected picture.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');

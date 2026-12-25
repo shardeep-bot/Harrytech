@@ -59,7 +59,7 @@
 
     window.SoftPlay = function (o) {
         const g = o.canvas.getContext('2d'), ctl = new AbortController();
-        let over = false, video = [], sound = [], frames = [], dec = null, adec = null, codec = '', anchor = null, shown = 0, waited = 0, gain = null, soundOk = null, timer = null, aConf = '';
+        let over = false, video = [], sound = [], frames = [], dec = null, adec = null, codec = '', anchor = null, shown = 0, waited = 0, gain = null, soundOk = null, timer = null, aConf = '', stamps = [];
         const stop = () => {
             if (over) return; over = true; clearInterval(timer); ctl.abort();
             frames.forEach((f) => f.close()); frames = []; video = []; sound = [];
@@ -99,7 +99,9 @@
             if (over || !o.audio) { a.close(); return; }
             const buf = o.audio.createBuffer(a.numberOfChannels, a.numberOfFrames, a.sampleRate);
             for (let c = 0; c < a.numberOfChannels; c++) a.copyTo(buf.getChannelData(c), { planeIndex: c, format: 'f32-planar' });
-            const t = a.timestamp; a.close();
+            /* the time is the one that went in: the decoder's own stamps count on from its first frame, so after any gap in
+               the stream they lag behind (11 s seen on an LG G5) and every sound would be thrown away as too late */
+            const t = stamps.length ? stamps.shift() : a.timestamp; a.close();
             if (!anchor) return;
             const when = o.audio.currentTime + (anchor.at + (t - anchor.t) / 1000 - performance.now()) / 1000;
             if (when < o.audio.currentTime - 0.05) return;
@@ -115,11 +117,14 @@
                 if (!adec || aConf !== conf) {
                     try {
                         if (adec && adec.state !== 'closed') adec.close();
+                        stamps = [];
                         adec = new window.AudioDecoder({ output: (a) => { told(true); playSound(a); }, error: () => { adec = null; told(false); } });
                         adec.configure({ codec: 'mp4a.40.' + obj, sampleRate: rate, numberOfChannels: ch || 2 }); aConf = conf;
                     } catch (e) { adec = null; told(false); return; }
                 }
-                try { adec.decode(new window.EncodedAudioChunk({ type: 'key', timestamp: Math.round(x.t + n * 1024e6 / rate), data: d.subarray(i, i + len) })); } catch (e) { return; }
+                const at = Math.round(x.t + n * 1024e6 / rate);
+                try { adec.decode(new window.EncodedAudioChunk({ type: 'key', timestamp: at, data: d.subarray(i, i + len) })); stamps.push(at); } catch (e) { return; }
+                if (stamps.length > 100) stamps.shift();
                 i += len; n++;
             }
         }
