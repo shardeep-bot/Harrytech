@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.3.1';
+const VERSION = '0.3.2';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -1237,30 +1237,15 @@ mgu.run({
             }
             function favChannels(cv, A, x0, top, gw) {
                 if (renaming) { drawRename(cv, A, x0, top, gw); return; }
-                const cols = favEdit ? 1 : 3, rh = 64, step = rh + 8, w = (gw - (cols - 1) * 12) / cols;
-                const maxS = Math.max(0, Math.ceil(favs.length / cols) * step - (A.bottom - top));
+                const cols = favEdit ? 1 : 3, rh = 64, step = rh + 8, w = (gw - (cols - 1) * 12) / cols, perCol = Math.max(1, Math.ceil(favs.length / cols));
+                const maxS = Math.max(0, perCol * step - (A.bottom - top));
                 scroll.fgrid = Math.min(scroll.fgrid, maxS);
                 regions.push({ key: 'fgrid', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
                 cv.clip(x0, top, gw, A.bottom - top);
-                favs.forEach((c, i) => {
-                    const x = x0 + (i % cols) * (w + 12), y = top + Math.floor(i / cols) * step - scroll.fgrid;
+                favs.forEach((c, i) => {                                       // numbered down the columns
+                    const x = x0 + Math.floor(i / perCol) * (w + 12), y = top + (i % perCol) * step - scroll.fgrid;
                     if (y + rh < top || y > A.bottom) return;
-                    const on = playingCh && playingCh.id === c.id, n = nowOf(c.id);
-                    glass(cv, x, y, w, rh, 16);
-                    if (on) cv.strokeRoundRect(x, y, w, rh, 16, 2, C.accent);
-                    cv.text(String(i + 1), x + 34, y + rh / 2 + 6, 18, C.grey, Object.assign({ align: 'right' }, M));
-                    plate(cv, c, x + 42, y + 8, PLATE.fav, 10, 'all');
-                    const tx = x + 42 + PLATE.fav[0] + 12, right = favEdit ? x + w - 4 * 92 - 4 : x + w - 16;
-                    const t = seen[c.id], tl = t ? [t.res, t.sound].filter(Boolean) : [], tagW = tl.reduce((sum, l) => sum + cv.textWidth(l, 14, B) + 18, 0);
-                    const name = fit(cv, c.alias || short(c.name), 20, right - tx - tagW - 8, B);
-                    cv.text(name, tx, y + 29, 20, C.text, B);
-                    let gx = tx + cv.textWidth(name, 20, B) + 8;
-                    tl.forEach((l) => {
-                        const lw = cv.textWidth(l, 14, B) + 12;
-                        cv.roundRect(gx, y + 12, lw, 22, 6, '#ffd60a'); cv.text(l, gx + lw / 2, y + 29, 14, '#000000', Object.assign({ align: 'center' }, B));
-                        gx += lw + 6;
-                    });
-                    cv.text(fit(cv, n && n.now ? n.now.title : '', 15, right - tx, M), tx, y + 52, 15, C.grey, M);
+                    chanRow(cv, c, i, x, y, w, rh, favEdit ? 4 * 92 + 4 : 0);
                     if (!favEdit) { btn(cv, 'fav_' + c.id, x, y, w, rh, () => play(c, favs), 16); return; }
                     [['up', i > 0, () => moveFav(i, -1)], ['down', i < favs.length - 1, () => moveFav(i, 1)], ['Rename', true, () => startRename(c)], ['Remove', true, () => toggleFav(c)]].forEach((b, k) => {
                         const bx = x + w - (4 - k) * 92 - 2, by = y + 6, cx = bx + 42, cy = by + 26;
@@ -1273,6 +1258,25 @@ mgu.run({
                     });
                 });
                 cv.noclip();
+            }
+            /** a channel as a row button: number, logo, name and tags, what is on. "keep" px at the right stay free */
+            function chanRow(cv, c, i, x, y, w, rh, keep) {
+                const on = playingCh && playingCh.id === c.id, n = nowOf(c.id), name0 = c.alias || (favs.filter((f) => f.id === c.id)[0] || {}).alias || short(c.name);
+                glass(cv, x, y, w, rh, 16);
+                if (on) cv.strokeRoundRect(x, y, w, rh, 16, 2, C.accent);
+                cv.text(String(i + 1), x + 38, y + rh / 2 + 6, 18, C.grey, Object.assign({ align: 'right' }, M));
+                plate(cv, c, x + 44, y + 8, PLATE.fav, 10, 'all');
+                const tx = x + 44 + PLATE.fav[0] + 12, right = x + w - (keep || 14);
+                const t = seen[c.id], tl = t ? [t.res, t.sound].filter(Boolean) : [], tagW = tl.reduce((sum, l) => sum + cv.textWidth(l, 14, B) + 18, 0);
+                const name = fit(cv, name0, 20, right - tx - tagW - 8, B);
+                cv.text(name, tx, y + 29, 20, C.text, B);
+                let gx = tx + cv.textWidth(name, 20, B) + 8;
+                tl.forEach((l) => {
+                    const lw = cv.textWidth(l, 14, B) + 12;
+                    cv.roundRect(gx, y + 12, lw, 22, 6, '#ffd60a'); cv.text(l, gx + lw / 2, y + 29, 14, '#000000', Object.assign({ align: 'center' }, B));
+                    gx += lw + 6;
+                });
+                cv.text(fit(cv, n && n.now ? n.now.title : '', 15, right - tx, M), tx, y + 52, 15, C.grey, M);
             }
             /** 0.3.0: the favourites, a grid that scrolls up and down, three tabs on top: Live TV, Movies, Series */
             function drawFavs(cv, A, x0) {
@@ -1553,23 +1557,29 @@ mgu.run({
                     chx += k.w + 10;
                 });
                 cv.noclip();
-                // the category's channels: cards in a grid
+                // the category's channels: rows three across, numbered down the columns
                 const gx = x0, gw = A.right - gx;
                 loadList(catSel);
                 const L = lists[catSel], list = filt(chOK(shownList(L ? L.channels : [])));
-                const cw = PLATE.card[0] + 16, chH = PLATE.card[1] + 70 + 16, cols = Math.max(1, Math.floor((gw + 16) / cw));
-                const rowsV = Math.ceil((A.bottom - y0) / chH) + 1, maxS = Math.max(0, Math.ceil(list.length / cols) * chH - (A.bottom - y0));
+                const rh = 64, step = rh + 8, w = (gw - 24) / 3, perCol = Math.max(1, Math.ceil(list.length / 3));
+                const maxS = Math.max(0, perCol * step - (A.bottom - y0));
                 scroll.chans = Math.min(scroll.chans, maxS);
                 regions.push({ key: 'chans', x: gx, y: y0, w: gw, h: A.bottom - y0, max: maxS });
                 if (!L || L.loading && !list.length) cv.text('Loading the channels...', gx, y0 + 40, 20, C.grey, M);
                 else if (L.error) cv.text(fit(cv, 'Could not load this category: ' + L.error, 18, gw, M), gx, y0 + 40, 18, C.red, M);
                 else if (!list.length) cv.text(filtering() ? 'No channel with this quality or sound in this category.' : 'No channel the head unit can play in this category.', gx, y0 + 40, 18, C.grey, M);
                 cv.clip(gx, y0, gw, A.bottom - y0);
-                const r0 = Math.floor(scroll.chans / chH);
-                for (let r = r0; r < r0 + rowsV; r++) {
-                    for (let k = 0; k < cols; k++) {
-                        const c = list[r * cols + k];
-                        if (c) card(cv, c, gx + k * cw, y0 + r * chH - scroll.chans, list);
+                const r0 = Math.floor(scroll.chans / step), rowsV = Math.ceil((A.bottom - y0) / step) + 1;
+                for (let r = r0; r < Math.min(perCol, r0 + rowsV); r++) {
+                    for (let k = 0; k < 3; k++) {
+                        const i = k * perCol + r, c = list[i];
+                        if (!c) continue;
+                        const x = gx + k * (w + 12), y = y0 + r * step - scroll.chans, hx = x + w - 30, hy = y + rh / 2 - 2, fav = isFav(c.id), hc = fav ? C.accent : A_('#ffffff', 0.35);
+                        chanRow(cv, c, i, x, y, w, rh, 60);
+                        cv.circle(hx - 5, hy - 3, 6, hc); cv.circle(hx + 5, hy - 3, 6, hc);
+                        cv.line(hx - 10, hy - 1, hx, hy + 10, 6, hc); cv.line(hx + 10, hy - 1, hx, hy + 10, 6, hc);
+                        btn(cv, 'rowfav_' + c.id, x + w - 58, y, 58, rh, () => toggleFav(c), 16);      // first, so it wins the tap over the row
+                        btn(cv, 'row_' + c.id, x, y, w, rh, () => play(c, list), 16);
                     }
                 }
                 cv.noclip();

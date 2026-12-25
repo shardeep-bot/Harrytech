@@ -237,55 +237,78 @@
     const favList = () => favs.ch.map((x) => ({ id: x.id, name: favName(x), icon: x.icon }));
     const hasFavs = () => !!(favs.ch.length || favs.movie.length || favs.series.length);
     const home = () => (hasFavs() ? 'favs' : 'live');
-    const favRows = () => Array.prototype.slice.call(main.querySelectorAll('.frow'));
-    function favChannels(at) {
-        const old = main.querySelector('.favwrap'); if (old) old.remove();
-        const wrap = h('div', 'favwrap'); main.appendChild(wrap);
-        const list = h('div', 'gridwrap favlist'); wrap.appendChild(list); const g = h('div', 'favrows'); list.appendChild(g);
+    /* A channel list: three columns numbered downwards, the highlighted channel playing top right. Used by Favourites and
+       Live TV. Long lists are built a screenful or two at a time, all three columns together. */
+    const favRows = () => { const g = main.querySelector('.favrows'); return g ? g._els : []; };
+    function placeRows(g) {
+        g._rows = Math.max(1, Math.ceil(g._els.length / FAV_COLS));
+        g._els.forEach((el, i) => { if (!el) return; el.style.gridRow = String(i % g._rows + 1); el.style.gridColumn = String(Math.floor(i / g._rows) + 1); el.firstChild.textContent = String(i + 1); });
+    }
+    function channelList(o) {
+        const list = o.list, wrap = h('div', 'favwrap ' + o.cls); o.host.appendChild(wrap);
+        const box_ = h('div', 'gridwrap favlist'); wrap.appendChild(box_); const g = h('div', 'favrows'); box_.appendChild(g);
         const side = h('div', 'favside'); wrap.appendChild(side);
         const box = h('div', 'pv'), msg = h('div', 'pvmsg', opts.preview === false ? 'Preview is off (Settings)' : ''); box.appendChild(msg); side.appendChild(box);
         const title = h('div', 'pvt'), tagsAt = h('div', 'pvtags'), now = h('div', 'pvn'), bar = h('div', 'pvbar'), fill = h('i'), next = h('div', 'pvx'); bar.appendChild(fill);
-        [title, tagsAt, now, bar, next, h('div', 'pvk', window.HTAndroid ? 'OK: full screen     Hold OK: move, rename, remove' : 'OK: full screen     Hold OK or red: move, rename, remove')].forEach((e) => side.appendChild(e));
+        [title, tagsAt, now, bar, next, h('div', 'pvk', o.keys)].forEach((e) => side.appendChild(e));
         const show = (it) => {
-            title.textContent = favName(it);
+            title.textContent = o.name(it);
             clear(tagsAt); const t = seen[it.id]; if (t) [t.res, t.sound, t.hdr].forEach((x) => { if (x) tagsAt.appendChild(h('span', '', x)); });
             const l = guideOf(it.id), a = l[0], b = l[1];
             now.textContent = a ? hm(a.s) + ' – ' + hm(a.e) + '   ' + a.t : '';
             bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
             next.textContent = b ? 'Next ' + hm(b.s) + '   ' + b.t : '';
         };
-        favs.ch.forEach((x, i) => {
-            const row = onClick(h('div', 'frow'), () => { if (moving) { endMove(); return; } S.set(own('lastfav'), x.id); playLive(favList(), favs.ch.indexOf(x)); });
+        g._list = list; g._els = new Array(list.length); g._rows = Math.max(1, Math.ceil(list.length / FAV_COLS));
+        let built = 0;
+        const make = (i) => {
+            const x = list[i];
+            const row = onClick(h('div', 'frow'), () => { if (moving) { endMove(); return; } o.play(g._els.indexOf(row)); });
             row.dataset.fav = 'ch:' + x.id; row._item = x;
             row.appendChild(h('div', 'num', String(i + 1)));
-            const lg = h('div', 'lg'), ini = h('span', '', (favName(x).replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
-            if (x.icon) { const im = h('img'); im.decoding = 'async'; im.src = x.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
+            const lg = h('div', 'lg'), ini = h('span', '', (o.name(x).replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
+            if (x.icon) { const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = x.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
             row.appendChild(lg);
-            row.appendChild(h('div', 'nm', favName(x)));
-            row._onfocus = () => { show(x); if (!moving) previewSoon(box, msg, x.id); };
-            row._fav = () => { if (!moving) favMenu(row); };
+            row.appendChild(h('div', 'nm', o.name(x)));
+            if (o.hearts) { const hh = h('span', 'heart' + (heartOn('ch', x.id) ? ' on' : ''), heartOn('ch', x.id) ? '♥' : '♡'); hh.addEventListener('click', (e) => { e.stopPropagation(); o.hold(row); }); row.appendChild(hh); }   // Magic Remote pointer
+            row._onfocus = () => { g._need(g._els.indexOf(row)); show(x); guideFor(x.id, () => { if (cur === row) show(x); }); if (!moving) previewSoon(box, msg, x.id); };
+            row._fav = () => { if (!moving) o.hold(row); };
             row._hold = true;
-            g.appendChild(row);
-        });
-        const rows = favRows(), last = S.get(own('lastfav'), '');
-        setFocus(rows[at !== undefined ? Math.max(0, Math.min(at, rows.length - 1)) : Math.max(0, favs.ch.findIndex((x) => String(x.id) === String(last)))]);
-        loadGuide(() => { if (!wrap.isConnected) return; if (cur && cur._item && wrap.contains(cur)) show(cur._item); });
+            row.style.gridRow = String(i % g._rows + 1); row.style.gridColumn = String(Math.floor(i / g._rows) + 1);
+            g._els[i] = row; g.appendChild(row);
+        };
+        /* build far enough down that item i and a screen below it are there */
+        g._need = (i) => {
+            const upto = Math.min(g._rows, (i % g._rows) + 24);
+            for (; built < upto; built++) for (let c = 0; c < FAV_COLS; c++) { const j = c * g._rows + built; if (j < list.length && !g._els[j]) make(j); }
+        };
+        if (!list.length) return g;
+        const at = Math.max(0, Math.min(o.at || 0, list.length - 1));
+        g._need(at); if (!g._els[at]) make(at);
+        setFocus(g._els[at]);
+        return g;
     }
-    /* what is on now and next, asked one channel at a time and kept for ten minutes */
+    function favChannels(at) {
+        const old = main.querySelector('.favwrap'); if (old) old.remove();
+        const last = S.get(own('lastfav'), '');
+        channelList({ host: main, cls: 'fav', list: favs.ch, name: favName, at: at !== undefined ? at : favs.ch.findIndex((x) => String(x.id) === String(last)),
+            keys: window.HTAndroid ? 'OK: full screen     Hold OK: move, rename, remove' : 'OK: full screen     Hold OK or red: move, rename, remove',
+            play: (i) => { S.set(own('lastfav'), favs.ch[i].id); playLive(favList(), i); }, hold: (row) => favMenu(row) });
+    }
+    /* what is on now and next, asked for the highlighted channel and kept for ten minutes */
     const guide = {};
     const guideOf = (id) => ((guide[id] && guide[id].l) || []).filter((x) => x.e * 1000 > Date.now());
-    let guideRun = 0;
-    async function loadGuide(changed) {
-        const my = ++guideRun;
-        for (const x of favs.ch.slice(0, 40)) {
-            if (my !== guideRun || !here || here.view !== 'favs' || P) return;
-            if (guide[x.id] && Date.now() - guide[x.id].at < 600000) continue;
+    let guideTimer = null;
+    function guideFor(id, changed) {
+        clearTimeout(guideTimer);
+        if (guide[id] && Date.now() - guide[id].at < 600000) return;
+        guideTimer = setTimeout(async () => {
             try {
-                const j = await api({ action: 'get_short_epg', stream_id: String(x.id), limit: '2' });
-                guide[x.id] = { at: Date.now(), l: arr(j && j.epg_listings).map((e) => ({ s: Number(e.start_timestamp) || 0, e: Number(e.stop_timestamp) || 0, t: clean(b64(e.title)) })).sort((a, b) => a.s - b.s) };
-                changed();
-            } catch (e) { guide[x.id] = { at: Date.now(), l: [] }; }
-        }
+                const j = await api({ action: 'get_short_epg', stream_id: String(id), limit: '2' });
+                guide[id] = { at: Date.now(), l: arr(j && j.epg_listings).map((e) => ({ s: Number(e.start_timestamp) || 0, e: Number(e.stop_timestamp) || 0, t: clean(b64(e.title)) })).sort((a, b) => a.s - b.s) };
+            } catch (e) { guide[id] = { at: Date.now(), l: [] }; }
+            changed();
+        }, 300);
     }
     /* the preview starts once the highlight rests on a channel; it is closed before anything else plays */
     let pvTimer = null, pvVideo = null, pvNative = false, pvId = null, pvRelay = null, pvWatch = null, pvRun = 0;
@@ -362,13 +385,11 @@
         menuEl._back = back_; main.appendChild(menuEl); setFocus(menuEl.querySelector('.f'));
     }
     function moveBy(d) {
-        const rows = favRows(), i = rows.indexOf(moving), j = i + d;
-        if (i < 0 || j < 0 || j >= rows.length) return;
-        const g = moving.parentNode, other = rows[j];
-        g.insertBefore(moving, d > 0 ? other.nextSibling : other);
-        favs.ch.splice(j, 0, favs.ch.splice(i, 1)[0]); saveFavs();
-        favRows().forEach((r, n) => { r.firstChild.textContent = String(n + 1); });
-        setFocus(moving);
+        const g = moving.parentNode, i = g._els.indexOf(moving), j = i + d;
+        if (i < 0 || j < 0 || j >= g._els.length) return;
+        g._need(j);
+        g._els.splice(j, 0, g._els.splice(i, 1)[0]); favs.ch.splice(j, 0, favs.ch.splice(i, 1)[0]); saveFavs();
+        placeRows(g); setFocus(moving);
     }
     function endMove() { if (moving) { moving.classList.remove('moving'); moving = null; toast('Order saved'); if (cur && cur._onfocus) cur._onfocus(); } }
 
@@ -700,7 +721,9 @@
             const at = here, cats = shapeCats('live', await liveCats());
             if (here !== at) return;
             if (!cats.length) { main.appendChild(h('div', 'msg', 'No live categories to show. Check Customise or Settings > Countries.')); return; }
-            main.appendChild(h('div', 'hint', window.HTAndroid ? 'Hold OK or use the heart to mark a favourite' : 'Red button or the heart marks a favourite'));
+            const channels = (host, list, at0) => channelList({ host: host, cls: 'tv', list: list, name: (x) => x.name, hearts: true, at: at0,
+                keys: window.HTAndroid ? 'OK: full screen     Hold OK: add or remove favourite' : 'OK: full screen     Hold OK or red: add or remove favourite',
+                play: (i) => playLive(list, i), hold: (row) => { toggleFav('ch', { id: row._item.id, name: row._item.name, icon: row._item.icon }); } });
             if (filtering()) {                                          // every shown category at once, in their order
                 const host = h('div'); main.appendChild(host); host.appendChild(h('div', 'msg', 'Loading channels...'));
                 const all = await allLive();
@@ -709,8 +732,7 @@
                 const list = all.filter((x) => rank[x.cat] !== undefined && passes(x)).sort((a, b) => rank[a.cat] - rank[b.cat]);
                 clear(host);
                 host.appendChild(h('div', 'sub', list.length + ' channels  \u00b7  Quality: ' + qualityName() + '  \u00b7  Sound: ' + soundName() + '.  Channels you have not watched are matched by their name.'));
-                bigGrid(list, (it, i) => chCard(it, list, i), 5, host);
-                const first = host.querySelector('.f'); if (first) setFocus(first);
+                channels(host, list, 0);
                 return;
             }
             const has = (id) => cats.some((c) => c.id === id);
@@ -724,8 +746,8 @@
             const list = await liveIn(sel);
             if (here !== at) return;
             clear(host);
-            bigGrid(list, (it, i) => chCard(it, list, i), 5, host);
-            const first = host.querySelector('.f'); if (first) setFocus(first); else if (selEl) setFocus(selEl);
+            channels(host, list, 0);
+            if (!list.length) { host.appendChild(h('div', 'msg', 'No channels in this category.')); if (selEl) setFocus(selEl); }
         },
         movies(arg) { return shelves('movie', arg); },
         series(arg) { return shelves('series', arg); },
@@ -982,15 +1004,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.4.1';
+    const APP_VERSION = '1.4.2';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.4.2', date: '25 Dec 2026', notes: [
+            'Channel numbers run down the columns.',
+            'Live TV has the same three columns and preview, under the categories.'] },
         { v: '1.4.1', date: '25 Dec 2026', notes: [
             'Favourites: smaller channel buttons, three across, so more channels fit without scrolling.',
             'The preview no longer stops: it now plays the same way as full screen.'] },
-        { v: '1.4.0', date: '25 Dec 2026', notes: [
-            'The app opens on Favourites: a channel list in columns with a live preview top right.',
-            'Hold OK on a channel to move, rename or remove it. The order and names are kept through updates.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1300,7 +1322,12 @@
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
         if (!silent && P && P.type === 'live' && here && here.view === 'favs') S.set(own('lastfav'), P.id);
+        const was = P;
         P = null; $('player').classList.add('hidden'); pbar.classList.add('hidden'); pmsg.classList.add('hidden');
+        if (!silent && was && here && here.view === 'live') {
+            const g = main.querySelector('.favrows');
+            if (g && g._list === was.list) { g._need(was.idx); if (g._els[was.idx]) setFocus(g._els[was.idx]); }
+        }
         if (!silent && here && (here.view === 'favs')) redraw(favTab === 'ch' ? null : spot(cur));
     }
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
@@ -1381,8 +1408,8 @@
         const inInput = cur && cur.tagName === 'INPUT';
         const isBack = k === K.BACK || k === K.ESC || (k === K.BS && !inInput);
         if (moving) {
-            e.preventDefault(); const n = FAV_COLS;
-            if (isBack || (k === K.OK && !e.repeat && !okHeld)) endMove(); else if (k === K.UP) moveBy(-n); else if (k === K.DOWN) moveBy(n); else if (k === K.LEFT) moveBy(-1); else if (k === K.RIGHT) moveBy(1);
+            e.preventDefault(); const n = moving.parentNode._rows;
+            if (isBack || (k === K.OK && !e.repeat && !okHeld)) endMove(); else if (k === K.UP) moveBy(-1); else if (k === K.DOWN) moveBy(1); else if (k === K.LEFT) moveBy(-n); else if (k === K.RIGHT) moveBy(n);
             return;
         }
         if (menuEl) {                                            // the menu keeps the highlight until it is closed
@@ -1391,14 +1418,13 @@
             if (k === K.OK && cur && !inInput) { e.preventDefault(); if (!e.repeat && !okHeld && cur._ok) cur._ok(); }
             return;
         }
-        if (cur && cur._hold && (k === K.LEFT || k === K.RIGHT || k === K.UP || k === K.DOWN)) {      // the channel list is a grid
-            const rows = favRows(), i = rows.indexOf(cur), n = FAV_COLS;
-            let j = -1;
-            if (k === K.RIGHT) { e.preventDefault(); if (i % n < n - 1 && rows[i + 1]) setFocus(rows[i + 1]); return; }
-            if (k === K.LEFT && i % n) j = i - 1;
-            if (k === K.UP && i >= n) j = i - n;
-            if (k === K.DOWN) { e.preventDefault(); if (rows.length) setFocus(rows[Math.floor(i / n) < Math.floor((rows.length - 1) / n) ? Math.min(i + n, rows.length - 1) : i]); return; }
-            if (j >= 0) { e.preventDefault(); setFocus(rows[j]); return; }
+        if (cur && cur._hold && (k === K.LEFT || k === K.RIGHT || k === K.UP || k === K.DOWN)) {      // the channel list: numbered down the columns
+            const g = cur.parentNode, i = g._els.indexOf(cur), R = g._rows, len = g._els.length;
+            const to = (j) => { e.preventDefault(); g._need(j); setFocus(g._els[j]); };
+            if (k === K.UP && i % R) { to(i - 1); return; }
+            if (k === K.DOWN) { e.preventDefault(); if (i % R < R - 1 && i + 1 < len) to(i + 1); return; }
+            if (k === K.LEFT && i >= R) { to(i - R); return; }
+            if (k === K.RIGHT) { e.preventDefault(); if (i + R < len) to(i + R); else if (Math.floor(i / R) < Math.floor((len - 1) / R)) to(len - 1); return; }
         }
         if (k === K.OK && cur && cur._hold && !window.HTAndroid) {      // LG: a short press plays, holding opens the menu
             e.preventDefault(); if (e.repeat || okTimer) return;

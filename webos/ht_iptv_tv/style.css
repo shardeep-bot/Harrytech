@@ -215,3 +215,8 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .fmenu h2 { margin: 0 0 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fmenu .btn { display: block; margin: 12px 0 0; text-align: center; }
 .fmenu input { width: 100%; box-sizing: border-box; font-size: 28px; padding: 14px 22px; border-radius: 16px; }
+.favside { margin-top: -66px; } .favwrap.tv .favside { margin-top: 0; }
+.favwrap.tv { margin-top: 8px; } .favwrap.tv .favlist { height: 800px; }
+.favrows { grid-auto-rows: 66px; }
+.frow .heart { position: static; flex: none; font-size: 22px; background: none; width: auto; height: auto; opacity: .35; }
+.frow .heart.on { opacity: 1; color: #e11d2e; }
