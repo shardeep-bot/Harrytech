@@ -180,6 +180,8 @@
     }
     function nearest(dir) {
         const lane = laneMove(dir); if (lane) return lane;
+        if (dir === 'down' && cur.classList.contains('htop') && !cur.nextElementSibling) return cur;
+        if (dir === 'left' && cur.classList.contains('htop')) return document.querySelector('#rail .rb.on') || cur;       // Help: back to its place in the menu
         const list = focusables(), a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
         const area = (dir === 'up' || dir === 'down') && cur.closest('.shelves,.gridwrap,.cust,.eps');       // rows scrolled out of sight come before anything outside the list
         let best = null, bs = 1e12, inside = false;
@@ -597,9 +599,10 @@
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'live';
-    const RAIL = [['rec', 'Recommended'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['multi', 'Multiview'], ['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']];
+    const RAIL = [['rec', 'Recommended'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['multi', 'Multiview'], ['lists', 'Playlists'], ['settings', 'Settings'], ['help', 'Help'], ['news', 'Updates']];
     const nativeTiles = () => !!(window.HTNative && window.HTNative.tile);       // Google TV: Android's own player for each picture
     const IC = {
+        help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2 1-1.2 1.9v.4"/><path d="M12 17.4h.01"/>',
         home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
         live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
         movies: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4l-2 5M13 4l-2 5M18 4l-2 5"/>',
@@ -952,7 +955,60 @@
         if (!items.length) host.appendChild(h('div', 'msg', 'Nothing here.'));
     }
 
+    /* ---------- Help: a topic on the left, its picture (help/*.jpg, made with made-up channels) and a few lines on the right ---------- */
+    function helpTopics() {
+        const tv = !window.HTAndroid, hold = tv ? 'Hold OK (or press the red button)' : 'Hold OK';
+        const list = [
+            ['signin', 'Getting started', ['Sign in with your provider\u2019s details: Xtream login (server, user name, password) or an M3U link.',
+                'Easier: scan the QR code with your phone (same Wi-Fi as the TV) and type there.',
+                'Add more under Playlists. Each playlist keeps its own favourites and settings.']],
+            ['favs', 'Favourites', ['The app opens here. Rest on a channel to see it playing top right, press OK for full screen.',
+                'Channels are numbered down the columns. Movies, Series and Continue watching are on the tabs above.',
+                'The clock is top right.']],
+            ['live', 'Live TV and adding favourites', ['Pick a category along the top, then a channel.',
+                hold + ' on a channel to add it to Favourites, and again to remove it. A heart shows it is saved.',
+                'For a film or series, open it and choose Add to favourites.']],
+            ['menu', 'Arranging favourites', [hold + ' on a favourite channel for Move, Rename and Remove.',
+                'Move: the arrow buttons carry the channel to its new place, then press OK.',
+                'Your order and names are kept when the app is updated.']],
+            ['player', 'While watching', ['Left / Right: previous or next channel. In a film or series: 10 seconds back or forward.',
+                'Down opens the buttons (favourite, picture size, stats, smart buffer), Up closes them. Back stops.',
+                tv ? 'Info shows stream details; the red button adds a favourite.' : 'Choose Stats for stream details.']],
+            ['buffer', 'Live buffer and Smart buffer', ['Live buffer (on by default) keeps a few seconds in hand and rejoins a dropped stream. Leave it on.',
+                'Smart buffer collects up to 20 seconds before the picture starts: for shaky channels. Slower to start, and further behind live.',
+                'Switch Smart buffer from the buttons while watching, or both in Settings.']],
+            ['movies', 'Movies and Series', ['Highlight a title to read about it on the right; OK opens it.',
+                'Play, or Resume where you stopped. A series lists its seasons and episodes.',
+                'Refresh (top) fetches newly added titles.']],
+            ['rec', 'Recommended', ['Films and series like the ones you watched or saved, with the reason under each poster.',
+                'It is worked out on this TV; nothing about you is sent anywhere.',
+                'It stays empty until you have watched or saved something.']],
+            ['search', 'Search and filters', ['Search at the top finds channels, films and series, grouped by category, hidden ones too.',
+                'Quality (4K, FHD, HD, SD) and Sound narrow down the channels.',
+                'A channel you have not watched yet is matched by its name.']],
+            ['multi', 'Multiview', ['Appears in the menu when you have two playlists: one picture for each.',
+                'OK on a box chooses its channel; OK again offers full screen, change or remove. Sound follows the highlight.',
+                tv ? 'On this TV it is not fully supported: the second picture works with many HD and SD channels, not all.' : 'Your provider must allow each playlist to play at the same time.']],
+            ['custom', 'Hide and sort categories', ['Settings > Customise Live TV, Movies or Series: show, hide or move categories. Hide all, then switch on only what you want.',
+                'Settings > Countries and languages hides a whole country at once.']],
+            ['settings', 'Settings and more', ['Picture size, live quality, preview, stats and what to hide.',
+                'Updates lists what changed. Exit, at the bottom of the menu, closes the app fully.',
+                'HT IPTV is only a player: you are responsible for the streams you add.']]
+        ];
+        return list;
+    }
     const VIEWS = {
+        help() {
+            main.appendChild(h('h1', '', 'Help'));
+            const wrap = h('div', 'helpwrap'), list = h('div', 'hlist'), pane = h('div', 'hpane'); wrap.appendChild(list); wrap.appendChild(pane); main.appendChild(wrap);
+            const img = h('img'), title = h('h2'), ul = h('ul'); pane.appendChild(img); pane.appendChild(title); pane.appendChild(ul);
+            helpTopics().forEach((t) => {
+                const b = onClick(h('div', 'htop', t[1]), () => { /* shown as soon as it is highlighted */ });
+                b._onfocus = () => { Array.prototype.forEach.call(list.children, (x) => x.classList.toggle('on', x === b)); img.src = 'help/' + t[0] + '.jpg'; title.textContent = t[1]; clear(ul); t[2].forEach((x) => ul.appendChild(h('li', '', x))); };
+                list.appendChild(b);
+            });
+            setFocus(list.firstChild);
+        },
         login(arg) {
             const edit = arg && arg.id ? lists.filter((l) => l.id === arg.id)[0] : null;
             const type = (arg && arg.type) || (edit && edit.type) || 'xc';
@@ -999,6 +1055,7 @@
             };
             const go = onClick(h('div', 'btn', edit ? 'Save' : 'Sign in'), () => submit(false));
             main.appendChild(go);
+            if (!lists.length) main.appendChild(onClick(h('div', 'btn alt', 'Help'), () => open('help', null, true)));
             if (window.HTPair) {
                 const fill = (d) => {
                     n.value = d.name || n.value;
@@ -1169,8 +1226,8 @@
         },
         async custom(arg) {
             const kind = arg.kind, title = kind === 'live' ? 'Live TV' : kind === 'movie' ? 'Movies' : 'Series';
-            main.appendChild(h('h1', '', 'Customise ' + title));
-            main.appendChild(h('div', 'sub', 'Move a row with the arrows, or hide it. Press Back when you are done.'));
+            main.appendChild(h('h1', '', 'Customise'));
+            main.appendChild(h('div', 'sub', title + ': move a row with the arrows, or hide it. Press Back when you are done.'));
             const all = await (kind === 'live' ? liveCats() : kind === 'movie' ? filmCats() : seriesCats());
             const cp = catPref[kind] = catPref[kind] || { order: [], hidden: {} };
             if (cp.hideNew && cp.seen) all.forEach((c) => { if (!cp.seen[c.id]) { cp.seen[c.id] = 1; cp.hidden[c.id] = true; } });
@@ -1368,9 +1425,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.7.6';
+    const APP_VERSION = '1.8.0';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.8.0', date: '25 Dec 2026', notes: [
+            'A Help page: how to sign in and use each part of the app, with pictures.'] },
         { v: '1.7.6', date: '25 Dec 2026', notes: [
             'A calmer opening with a new harp start-up tone: the logo appears and glides to its corner.'] },
         { v: '1.7.5', date: '25 Dec 2026', notes: [
@@ -1378,9 +1437,7 @@
             'A small 24-hour clock at the top right of Favourites.'] },
         { v: '1.7.4', date: '25 Dec 2026', notes: [
             'New start-up tone and a sharper opening animation.',
-            'Updates shows the last four releases again.'] },
-        { v: '1.7.3', date: '25 Dec 2026', notes: [
-            'Multiview: less crackle in the second picture\'s sound.'] }
+            'Updates shows the last four releases again.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');

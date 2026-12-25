@@ -40,7 +40,7 @@ def web = tasks.register('webAssets') {
     doLast {
         delete out
         copy {
-            from(ui) { include 'index.html', 'style.css', 'app.js', 'm3u.js', 'qrcodegen.js', 'pair.js', 'appinfo.json', 'largeIcon-red.png', 'startup.mp3' }
+            from(ui) { include 'index.html', 'style.css', 'app.js', 'm3u.js', 'qrcodegen.js', 'pair.js', 'appinfo.json', 'largeIcon-red.png', 'startup.mp3', 'help/*.jpg' }
             from(rootProject.file('web'))
             from(rootProject.file('pair'))
             into out
