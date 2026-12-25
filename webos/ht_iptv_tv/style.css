@@ -177,32 +177,50 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #app > #topsearch { width: 300px; }
 
 /* start-up: the logo on black for the first half of the sound, then it bursts open for the second half into the app. CSS only, so it can never get stuck. */
-/* start-up, timed to the horns of the start-up tone: a red line cuts across (0 s), the tile snaps open from it (0.65 s),
-   the arrow and the letters strike in (1.25 s), the full chord bursts (1.85 s), and the mark flies to its corner (2.7 s).
-   Only transform and opacity move, and the mark is never drawn larger than its own size, so the edges stay sharp */
-#splash { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; overflow: hidden; pointer-events: none; animation: spgone 0s linear 3.3s forwards; }
-#splash .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; animation: spbg .5s ease-in 2.75s forwards; }
+/* start-up, one picture for each note of the start-up tone: first horn (0 s) a red line draws while it holds; second
+   (0.65 s) the tile snaps open; third (1.25 s) the arrow and letters; the full chord (1.85 s) and its top note (2.1 s)
+   burst; the glow swells with the organ while the mark keeps its size; from 2.5 s the mark moves to its corner, leaving
+   sparkles, and the app appears only when it is nearly there. Only transform and opacity move, and the mark is never drawn larger
+   than its own size, so the edges stay sharp */
+#splash { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; overflow: hidden; pointer-events: none; animation: spgone 0s linear 3.45s forwards; }
+#splash.wait, #splash.wait * { animation-play-state: paused !important; }
+#splash .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; animation: spbg .3s ease-in 3.12s forwards; }
 #splash b { position: absolute; left: 50%; top: 50%; }
-#splash .line { width: 1920px; height: 4px; margin: -2px 0 0 -960px; background: #e0142c; transform: scaleX(0); animation: spline .75s cubic-bezier(.9,0,.1,1) .05s forwards; }
-#splash .mark { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px; opacity: 0;
-  animation: sptile .28s cubic-bezier(.1,.9,.2,1) .65s forwards, sppunch .45s cubic-bezier(.2,.9,.3,1) 1.85s forwards, spfly .5s cubic-bezier(.8,0,.15,1) 2.7s forwards; }
+#splash .glow { width: 1400px; height: 1400px; margin: -700px 0 0 -700px; opacity: 0; background: radial-gradient(circle, rgba(224,20,44,.55) 0, rgba(224,20,44,0) 60%); animation: spglow 3.4s linear forwards; }
+#splash .line { width: 1920px; height: 4px; margin: -2px 0 0 -960px; background: #e0142c; transform: scaleX(0); animation: spline .75s linear forwards; }
+#splash .mark { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px; opacity: 0; animation: spmark 3.4s linear forwards; }
 #splash .tri, #splash .ht { transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; }
-#splash .tri { animation: sptri .22s cubic-bezier(.1,.9,.2,1) 1.25s forwards; }
-#splash .ht { animation: spht .2s cubic-bezier(.1,.9,.2,1) 1.45s forwards; }
-#splash .ring { width: 440px; height: 440px; margin: -220px 0 0 -220px; border: 3px solid #e0142c; border-radius: 96px; opacity: 0; animation: spring .7s cubic-bezier(.1,.8,.2,1) 1.85s forwards; }
-#splash .ring.r2 { border-color: #fff; border-width: 2px; animation-delay: 1.98s; }
+#splash .tri { animation: sptri .2s cubic-bezier(.1,.9,.2,1) 1.25s forwards; }
+#splash .ht { animation: spht .18s cubic-bezier(.1,.9,.2,1) 1.38s forwards; }
+#splash .ring { width: 440px; height: 440px; margin: -220px 0 0 -220px; border: 3px solid #e0142c; border-radius: 96px; opacity: 0; animation: spring .65s cubic-bezier(.1,.8,.2,1) forwards; }
+#splash .ring.r1 { animation-delay: .7s; }
+#splash .ring.r2 { animation-delay: 1.3s; }
+#splash .ring.r3 { animation-delay: 1.9s; border-width: 6px; }
+#splash .ring.r4 { animation-delay: 2.15s; border-color: #fff; border-width: 2px; }
 #splash i { position: absolute; left: 50%; top: 50%; width: var(--w); height: var(--h); margin-top: -4px; opacity: 0; transform-origin: 0 50%;
-  -webkit-clip-path: polygon(0 50%, 100% 8%, 100% 50%); clip-path: polygon(0 50%, 100% 8%, 100% 50%); animation: spshard .6s cubic-bezier(.05,.8,.2,1) 1.85s forwards; }
-#splash i:nth-of-type(3n) { animation-delay: 1.9s; }
-#splash i:nth-of-type(3n+1) { animation-delay: 1.97s; }
-@keyframes spline { 0% { transform: scaleX(0); opacity: 1; } 75% { transform: scaleX(1); opacity: 1; } 100% { transform: scale(.19, 1); opacity: 0; } }
-@keyframes sptile { 0% { transform: scale(1, .012); opacity: 1; } 100% { transform: scale(.82); opacity: 1; } }
-@keyframes sppunch { 0% { transform: scale(.82); opacity: 1; } 35% { transform: scale(1); } 100% { transform: scale(.9); opacity: 1; } }
-/* to the mark's place at the top left of the app: 86 px at 36, 46 */
-@keyframes spfly { 0% { transform: translate(0, 0) scale(.9); opacity: 1; } 100% { transform: translate(-881px, -451px) scale(.2389); opacity: 1; } }
+  -webkit-clip-path: polygon(0 50%, 100% 8%, 100% 50%); clip-path: polygon(0 50%, 100% 8%, 100% 50%); animation: spshard .6s cubic-bezier(.05,.8,.2,1) 1.9s forwards; }
+#splash i:nth-of-type(3n) { animation-delay: 2.15s; }
+#splash i:nth-of-type(3n+1) { animation-delay: 2.4s; }
+/* sparkles left behind along the way */
+#splash .spark { width: 34px; height: 34px; margin: -17px 0 0 -17px; background: #fff; opacity: 0;
+  -webkit-clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%); clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%);
+  animation: spspark .45s ease-out forwards; }
+#splash .spark:nth-of-type(odd) { background: #ff3b4e; }
+@keyframes spspark { 0% { transform: translate(var(--x), var(--y)) scale(0) rotate(0deg); opacity: 1; } 35% { transform: translate(var(--x), var(--y)) scale(var(--s)) rotate(35deg); opacity: 1; } 100% { transform: translate(var(--x), var(--y)) scale(0) rotate(80deg); opacity: 0; } }
+@keyframes spline { 0% { transform: scaleX(0); opacity: 1; } 85% { transform: scaleX(1); opacity: 1; } 100% { transform: scale(.12, 1); opacity: 0; } }
+@keyframes spmark {
+  0%, 19% { transform: scale(.62, .008); opacity: 0; }
+  19.2% { transform: scale(.62, .008); opacity: 1; }
+  24% { transform: scale(.62); opacity: 1; }
+  37% { transform: scale(.62); }
+  40% { transform: scale(.72); }
+  /* from here it keeps its size; at 2.5 s it sets off to its place at the top left of the app: 86 px at 36, 46 */
+  73.5% { transform: translate(0, 0) scale(.72); opacity: 1; animation-timing-function: cubic-bezier(.6,0,.25,1); }
+  96%, 100% { transform: translate(-881px, -451px) scale(.2389); opacity: 1; } }
+@keyframes spglow { 0%, 18% { opacity: 0; } 21% { opacity: .35; } 34% { opacity: .15; } 39% { opacity: .5; } 52% { opacity: .25; } 57% { opacity: .75; } 61% { opacity: .55; } 64% { opacity: .85; } 76% { opacity: 1; } 92%, 100% { opacity: 0; } }
 @keyframes sptri { 0% { transform: translateX(-70px) scale(.4); opacity: 0; } 100% { transform: none; opacity: 1; } }
 @keyframes spht { 0% { transform: scale(2.2); opacity: 0; } 100% { transform: none; opacity: 1; } }
-@keyframes spring { 0% { transform: scale(.7); opacity: 1; } 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes spring { 0% { transform: scale(.55); opacity: 1; } 100% { transform: scale(2.6); opacity: 0; } }
 @keyframes spshard { 0% { transform: rotate(var(--a)) translateX(200px) scaleX(.3); opacity: 1; } 70% { opacity: 1; } 100% { transform: rotate(var(--a)) translateX(var(--d)) scaleX(2); opacity: 0; } }
 @keyframes spbg { to { opacity: 0; } }
 @keyframes spgone { to { visibility: hidden; } }
@@ -320,3 +338,6 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #app > .tfilter.on, #app > .tfilter.f.focus { background: var(--a1); color: #fff; }
 .mtile.f.focus { box-shadow: 0 0 0 6px var(--a1), 0 0 40px rgba(224,20,44,.7); }
 .mtile.full.f.focus { box-shadow: none; }
+
+#app > .clock { position: absolute; top: 58px; right: 44px; font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 1px; color: rgba(255,255,255,.55); pointer-events: none; }
+#app > .clock.hidden { display: none; }
