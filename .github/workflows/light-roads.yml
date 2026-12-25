@@ -1,0 +1,42 @@
+# The road's direction at each traffic light, for HT HUD Max (shared/light_roads_data.js). Run by hand
+# (Actions, Run workflow). It only commits the data file: no app version changes, so nothing is released.
+name: Traffic light road directions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  roads:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download from OpenStreetMap (Overpass API, with fallback servers)
+        run: |
+          set -u
+          Q='[out:json][timeout:600];area["ISO3166-1"~"^(NL|BE)$"][admin_level=2]->.a;node(area.a)[highway=traffic_signals]->.s;.s out skel;way(bn.s)[highway];out body geom;'
+          for s in https://overpass-api.de/api/interpreter https://overpass.kumi.systems/api/interpreter https://overpass.private.coffee/api/interpreter; do
+            for try in 1 2; do
+              code=$(curl -sS -m 700 -o /tmp/roads.json -w '%{http_code}' \
+                -A "Harrytech-map-refresh/1.0 (+https://github.com/shardeep-bot/Harrytech)" \
+                -H "Accept: application/json" --data-urlencode "data=$Q" "$s" || echo 000)
+              if [ "$code" = 200 ] && python3 -c "import json,sys; d=json.load(open('/tmp/roads.json')); sys.exit(0 if len(d.get('elements',[]))>1000 and not d.get('remark') else 1)"; then
+                echo "from $s"; exit 0
+              fi
+              echo "$s failed (try $try): HTTP $code"; sleep 30
+            done
+          done
+          exit 1
+
+      - name: Build and commit the data file
+        run: |
+          python3 kit/tools/make_light_roads.py /tmp/roads.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898237+github-actions[bot]@users.noreply.github.com"
+          git add shared/light_roads_data.js
+          git diff --cached --quiet && exit 0
+          git commit -m "Traffic light road directions $(date -u +%Y-%m-%d) (OpenStreetMap)"
+          git push origin HEAD:main
