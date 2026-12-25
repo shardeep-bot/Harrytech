@@ -21,6 +21,8 @@ const { Battery12 } = require('./battery12');
 const { Gearbox } = require('./gearbox_oil');
 const { Misfire } = require('./misfire');
 const { createFuel } = require('./fuel');
+const { createKnock } = require('./knock');
+const { drawBox: drawFuelKnock } = require('./fuel-knock-box');
 const { WheelSlip } = require('./slip');
 const { RearSteer } = require('./rear_steer');
 const { createPosition } = require('./position');
@@ -340,6 +342,9 @@ function startHud(ctx) {
         // ethanol share and fuel quality from the engine unit, for the Diagnostic page only (fuel.js): not while parked with the engine off, nor in reverse (parking sensors first)
         let fuel = null;
         try { fuel = createFuel(ctx.signals, log, () => clientVisible() && !isDemo() && !parkedOff() && car.data().stage !== 'R').start(); } catch (e) { log.info('fuel readings off: ' + (e && e.message || e)); }
+        // knock and fuel quality record, for the Diagnostic page only (knock.js): asked only with the engine running, not in reverse
+        let knock = null;
+        try { knock = createKnock(ctx.signals, log, () => clientVisible() && !isDemo() && (car.data().rpm || 0) >= 400 && car.data().stage !== 'R').start(); } catch (e) { log.info('knock readings off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
         let rear = null;
@@ -967,7 +972,6 @@ function startHud(ctx) {
             add('HUD', status() + '   ·   look ' + (settings.get('look') || '-') + '   ·   ' + (d.demo ? 'demo data' : 'live car data'));
             add('DRIVING MODE', 'the car sends: ' + (fd.modeRaw === null ? 'not reported' : JSON.stringify(fd.modeRaw)) + '  ->  ' + ({ sport: 'SPORT', ev: 'ELECTRIC', other: 'OTHER' })[fd.mode]);
             add('PARKING', () => (park ? park.info() : 'link off') + (parkOn ? '   ·   view showing' : '   ·   view off (select reverse)'));
-            if (fuel) add('FUEL', () => fuel.info());
             add('OUTSIDE', isN(live.outside) ? live.outside.toFixed(1) + ' C (' + Math.round((Date.now() - live.outsideAt) / 1000) + ' s old)' : 'nothing received');
             if (rear && settings.get('showRearSteer') !== false) add('REAR STEERING', rear.info());
             add('GPS', () => hudOut.gpsInfo());
@@ -985,7 +989,8 @@ function startHud(ctx) {
             add('TURN DATA', () => { const x = nf(); return x ? x.rest : '__skip__'; });
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
-            return { rows, log: logBuf.slice() };
+            const fk = { fuel: fuel ? { ron: fuel.get('ron'), ethanol: fuel.get('ethanol'), ethanolWhy: fuel.why('ethanol') } : null, knock: knock ? knock.view() : null };
+            return { rows, log: logBuf.slice(), fk };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
         const hudOut = { mapRefresh: () => mapRefresh, gong: () => gong, mode, status, frameData, drawOpts: () => drawOpts(), extraSettings: EXTRA_SETTINGS, car, diag, diagLines, trafficSeen: () => route.seen || null, parkInfo: () => (Math.floor(Date.now() / 4000) % 2 ? listenInfo() : (park ? park.info() : 'parking sensors: link off')).slice(0, 135),   // the two lines take turns, 4 s each
@@ -1164,7 +1169,7 @@ mgu.run({
         const touch = (phase, x, y) => {
             if (E.diag) {                                      // the Diagnostic page is only read, but for its two buttons and the log's swipe (0.7.40)
                 down = null;
-                if (phase === 1) logDrag = x >= 1100 && y >= 90 ? { y, off0: E.logOff || 0 } : null;
+                if (phase === 1) logDrag = x >= 1100 && y >= 390 ? { y, off0: E.logOff || 0 } : null;
                 else if (phase === 2 && logDrag) { if (!E.logOff) E.logSnap = logBuf.slice(); E.logOff = Math.max(0, logDrag.off0 + Math.round((y - logDrag.y) / 15)); }
                 else if (phase === 3) logDrag = null;
                 const mr = hud.mapRefresh && hud.mapRefresh();
@@ -1286,7 +1291,7 @@ mgu.run({
             const fit = (txt, w, size) => { let s0 = String(txt); while (s0.length > 8 && c.textWidth(s0, size, { literal: true }) > w) s0 = s0.slice(0, Math.floor(s0.length * 0.92)); return s0; };
             // 0.7.40: the readings on the left in a larger font, long ones wrapped; the log on the right in its own column (30 % of the width,
             // from under the buttons to the bottom), swiped up / down to scroll back; the buttons and the progress bar stay where they were
-            const O = { literal: true }, LOG_X = 1110, LOG_W = 480, LOG_T = 94, LOG_Y = 96, LOG_B = 508, LOG_LH = 15, VAL_X = 200, VAL_W = 870;
+            const O = { literal: true }, LOG_X = 1110, LOG_W = 480, LOG_T = 94, LOG_Y = 96, LOG_B = 508, LOG_LH = 15, BOX_H = 252, VAL_X = 200, VAL_W = 870;
             const wrap = (txt, w, size, maxLines) => {
                 const out = []; let s0 = String(txt);
                 while (s0.length && out.length < maxLines) {
@@ -1314,7 +1319,9 @@ mgu.run({
                 y += ls.length * LH + 5;
             });
             c.fillRect(LOG_X - 8, 92, 1, 420, '#2A2E35');
-                        c.text('LOG', LOG_X, LOG_T + 14, 13, '#FF9F1A', { font: 'bold', literal: true });
+                        try { if (D.fk) drawFuelKnock(c, LOG_X, LOG_T, LOG_W, BOX_H, D.fk.fuel, D.fk.knock); } catch (e) { c.text('fuel and knock box: ' + (e && e.message || e), LOG_X, LOG_T + 20, 12, '#FF5A4E', O); }
+            const LOG_HEAD = LOG_T + BOX_H + 8;
+            c.text('LOG', LOG_X, LOG_HEAD + 14, 13, '#FF9F1A', { font: 'bold', literal: true });
             const src = (E.logOff > 0 && E.logSnap) ? E.logSnap : D.log, vis = [];
             if (!E.logWrap) E.logWrap = new Map();
             src.forEach((l) => {
@@ -1322,12 +1329,12 @@ mgu.run({
                 if (!w) { w = wrap(l, LOG_W - 14, 12, 4); if (E.logWrap.size > 400) E.logWrap.clear(); E.logWrap.set(l, w); }
                 w.forEach((x, k) => vis.push(k ? '   ' + x : x));
             });
-            const LOG_S = LOG_T + 32, cap = Math.floor((LOG_B - LOG_S) / LOG_LH) + 1, maxOff = Math.max(0, vis.length - cap);
+            const LOG_S = LOG_HEAD + 32, cap = Math.floor((LOG_B - LOG_S) / LOG_LH) + 1, maxOff = Math.max(0, vis.length - cap);
             E.logOff = Math.max(0, Math.min(E.logOff || 0, maxOff)); if (!E.logOff) E.logSnap = null;
             const first = Math.max(0, vis.length - cap - E.logOff), shown = vis.slice(first, first + cap);
             shown.forEach((l, i) => c.text(l, LOG_X, LOG_S + i * LOG_LH, 12, '#B8BDC4', O));
             if (!shown.length) c.text('nothing logged yet', LOG_X, LOG_S, 12, t.dim, O);
-            if (maxOff > 0) { const h = LOG_B - (LOG_T + 18), bh = Math.max(24, h * cap / vis.length), by = LOG_T + 18 + (h - bh) * first / maxOff; c.roundRect(1583, LOG_T + 18, 3, h, 2, '#2A2E35'); c.roundRect(1583, by, 3, bh, 2, '#8A9099'); }
+            if (maxOff > 0) { const h = LOG_B - (LOG_HEAD + 18), bh = Math.max(24, h * cap / vis.length), by = LOG_HEAD + 18 + (h - bh) * first / maxOff; c.roundRect(1583, LOG_HEAD + 18, 3, h, 2, '#2A2E35'); c.roundRect(1583, by, 3, bh, 2, '#8A9099'); }
         };
         ctx.loop('MAIN', 5, async () => {
             const t = ctx.theme(), c = ctx.canvas(CW, CH).clear(t.bg);

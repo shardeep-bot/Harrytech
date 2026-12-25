@@ -67,6 +67,7 @@ function createFuel(signals, log, wanted, opts) {
         },
         step,
         get: (k) => s[k].value,
+        why: (k) => s[k].why,
         info: () => Object.keys(ITEMS).map((k) => ITEMS[k].label + ' ' + (s[k].value === null ? s[k].why : s[k].value)).join(' | '),
     };
 }
