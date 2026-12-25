@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.3.2';
+const VERSION = '0.3.3';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -130,6 +130,15 @@ mgu.run({
             let favs = [];
             try { favs = JSON.parse(fs.readFileSync(FAV_FILE, 'utf8')).filter((c) => c && c.id); } catch (e) { favs = []; }
             const isFav = (id) => favs.some((c) => c.id === id);
+            // Live TV: favourites first, in the order of the favourites list
+            const favFirst = (list) => { const rank = {}; favs.forEach((c, i) => { rank[c.id] = i + 1; }); return list.map((c, i) => [c, rank[c.id] || 100000 + i]).sort((a, b) => a[1] - b[1]).map((a) => a[0]); };
+            // a long title on two lines
+            const titleLines = (cv, text, size, w, font) => {
+                const words = String(text || '').split(' '); let one = '', i = 0;
+                while (i < words.length && cv.textWidth(one ? one + ' ' + words[i] : words[i], size, font) <= w) { one = one ? one + ' ' + words[i] : words[i]; i++; }
+                if (!one) return [fit(cv, String(text || ''), size, w, font)];
+                return i < words.length ? [one, fit(cv, words.slice(i).join(' '), size, w, font)] : [one];
+            };
             function toggleFav(c) {
                 if (!c) return;
                 if (isFav(c.id)) { favs = favs.filter((x) => x.id !== c.id); say('Removed from favourites'); }
@@ -786,7 +795,7 @@ mgu.run({
                 icon(cv, 'search', spx + 28, A.y + 27, C.grey);
                 cv.text('Search channels, movies, series', spx + 54, A.y + 35, 20, '#7a7a82', M);
                 btn(cv, 'vsearch_' + kind, spx, A.y + 4, spw, 46, () => { setSearchMode(kind); go('search'); }, 23);
-                const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, gap = 16, shH = 38 + ph + 50 + 12;
+                const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, gap = 16, shH = 38 + ph + 69 + 12;
                 const cl = byOrder(kind, v.cats || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id));
                 customisePill(cv, A.right - 154, A.y + 4, 154, 46, kind);
                 // movies or series asked from the provider again, categories and lists
@@ -814,7 +823,7 @@ mgu.run({
                     const L = loadVodList(kind, c.id), items = L ? vodShown(L.items) : [];
                     const key = 'sh_' + kind + c.id, cw = pw + gap, maxX = Math.max(0, items.length * cw - gap - gw);
                     scroll[key] = Math.min(scroll[key] || 0, maxX);
-                    const ry = y + 38, cy0 = Math.max(ry, top), cy1 = Math.min(ry + ph + 50, A.bottom);
+                    const ry = y + 38, cy0 = Math.max(ry, top), cy1 = Math.min(ry + ph + 69, A.bottom);
                     if (!L || (L.loading && !items.length)) { cv.text('Loading...', x0 + 8, ry + 40, 18, C.grey, M); continue; }
                     if (L.error && !items.length) { cv.text(fit(cv, 'Could not load: ' + L.error, 17, gw, M), x0 + 8, ry + 40, 17, C.red, M); continue; }
                     regions.push({ key, axis: 'x', x: x0, y: cy0, w: gw, h: Math.max(0, cy1 - cy0), max: maxX });
@@ -826,9 +835,9 @@ mgu.run({
                         posterAt(cv, kind, it, x, ry, POSTER.shelf); posterHeart(cv, kind, it, x, ry, pw);
                         const rk = kind === 'movies' && resume['movie:' + it.id];
                         if (rk && rk.dur) { cv.fillRect(x + 8, ry + ph - 12, pw - 16, 4, A_('#000000', 0.6)); cv.fillRect(x + 8, ry + ph - 12, Math.max(4, Math.round((pw - 16) * Math.min(1, rk.pos / rk.dur))), 4, C.accent); }
-                        cv.text(fit(cv, it.name, 16, pw, B), x, ry + ph + 24, 16, C.text, B);
+                        const tl = titleLines(cv, it.name, 16, pw, B); tl.forEach((t, n) => cv.text(t, x, ry + ph + 24 + n * 19, 16, C.text, B));
                         const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null, it.hevc ? '4K' : null].filter(Boolean).join('  ·  ');
-                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, ry + ph + 44, 14, C.grey, M);
+                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, ry + ph + 25 + tl.length * 19, 14, C.grey, M);
                         btn(cv, 'shp_' + kind + c.id + '_' + it.id, x, ry, pw, ph + 48, () => openDetail(kind, it), 12);
                     }
                     cv.noclip();
@@ -867,7 +876,7 @@ mgu.run({
                 // the category's posters
                 const gx = x0 + colW + 18, gw = A.right - gx, pw = POSTER.grid[0], ph = POSTER.grid[1];
                 const L = loadVodList(kind, v.sel), items = L ? vodShown(L.items) : [];
-                const cw = pw + 18, chH = ph + 58, cols = Math.max(1, Math.floor((gw + 18) / cw));
+                const cw = pw + 18, chH = ph + 77, cols = Math.max(1, Math.floor((gw + 18) / cw));
                 const rowsV = Math.ceil((A.bottom - top) / chH) + 1, maxS = Math.max(0, Math.ceil(items.length / cols) * chH - (A.bottom - top));
                 scroll.vgrid = Math.min(scroll.vgrid, maxS);
                 regions.push({ key: 'vgrid', x: gx, y: top, w: gw, h: A.bottom - top, max: maxS });
@@ -884,9 +893,9 @@ mgu.run({
                         posterAt(cv, kind, it, x, y, POSTER.grid); posterHeart(cv, kind, it, x, y, pw);
                         const rk = kind === 'movies' && resume['movie:' + it.id];
                         if (rk && rk.dur) { cv.fillRect(x, y + ph - 6, pw, 6, A_('#000000', 0.6)); cv.fillRect(x, y + ph - 6, Math.max(4, Math.round(pw * Math.min(1, rk.pos / rk.dur))), 6, C.accent); }
-                        cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
+                        const tl = titleLines(cv, it.name, 16, pw, B); tl.forEach((t, n) => cv.text(t, x, y + ph + 24 + n * 19, 16, C.text, B));
                         const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null, it.hevc ? '4K / HEVC' : null].filter(Boolean).join('  ·  ');
-                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
+                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 25 + tl.length * 19, 14, C.grey, M);
                         btn(cv, 'vod_' + it.id, x, y, pw, ph + 48, () => openDetail(kind, it), 10);
                     }
                 }
@@ -1137,8 +1146,8 @@ mgu.run({
                 const [pw, ph] = POSTER.shelf, [cw0, ch0] = PLATE.card;
                 const posterItem = (it, kind, x, y, sub, onTap, key) => {
                     posterAt(cv, kind, it, x, y, POSTER.shelf); posterHeart(cv, kind, it, x, y, pw);
-                    cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
-                    if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
+                    const tl = titleLines(cv, it.name, 16, pw, B); tl.forEach((t, n) => cv.text(t, x, y + ph + 24 + n * 19, 16, C.text, B));
+                    if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 25 + tl.length * 19, 14, C.grey, M);
                     btn(cv, key, x, y, pw, ph + 48, onTap, 12);
                 };
                 const rows = [];
@@ -1318,9 +1327,9 @@ mgu.run({
                         if (!it) continue;
                         const x = x0 + k * cw, y = top + r * chH - scroll.fgrid;
                         posterAt(cv, favTab, it, x, y, POSTER.shelf); posterHeart(cv, favTab, it, x, y, pw);
-                        cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
+                        const tl = titleLines(cv, it.name, 16, pw, B); tl.forEach((t, n) => cv.text(t, x, y + ph + 24 + n * 19, 16, C.text, B));
                         const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null].filter(Boolean).join('  ·  ');
-                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 44, 14, C.grey, M);
+                        if (sub) cv.text(fit(cv, sub, 14, pw, M), x, y + ph + 25 + tl.length * 19, 14, C.grey, M);
                         btn(cv, 'ffav_' + favTab + it.id, x, y, pw, ph + 48, () => openDetail(favTab, it), 12);
                     }
                 }
@@ -1504,7 +1513,7 @@ mgu.run({
                     cv.noclip();
                     if (y + 36 >= A.bottom || y + shH <= top) continue;
                     loadList(c.id);
-                    const L = lists[c.id], items = filt(chOK(shownList(L ? L.channels : [])));
+                    const L = lists[c.id], items = favFirst(filt(chOK(shownList(L ? L.channels : []))));
                     const key = 'lsh_' + c.id, maxX = Math.max(0, items.length * cw - 16 - gw);
                     scroll[key] = Math.min(scroll[key] || 0, maxX);
                     const ry = y + 42, cy0 = Math.max(ry, top), cy1 = Math.min(ry + cardH, A.bottom);
@@ -1560,7 +1569,7 @@ mgu.run({
                 // the category's channels: rows three across, numbered down the columns
                 const gx = x0, gw = A.right - gx;
                 loadList(catSel);
-                const L = lists[catSel], list = filt(chOK(shownList(L ? L.channels : [])));
+                const L = lists[catSel], list = favFirst(filt(chOK(shownList(L ? L.channels : []))));
                 const rh = 64, step = rh + 8, w = (gw - 24) / 3, perCol = Math.max(1, Math.ceil(list.length / 3));
                 const maxS = Math.max(0, perCol * step - (A.bottom - y0));
                 scroll.chans = Math.min(scroll.chans, maxS);

@@ -220,3 +220,20 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .favrows { grid-auto-rows: 66px; }
 .frow .heart { position: static; flex: none; font-size: 22px; background: none; width: auto; height: auto; opacity: .35; }
 .frow .heart.on { opacity: 1; color: #e11d2e; }
+
+.card.po .tt { white-space: normal; line-height: 1.22; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.shelves.narrow, .narrow .gridwrap { margin-right: 396px; }
+.narrow .row { scroll-padding-right: 70px; }
+.narrow .grid { gap: 24px 14px; padding-right: 20px; }
+#main > .vside { position: absolute; right: 0; top: 130px; bottom: 0; width: 396px; padding: 0 34px 0 20px; background: #000; z-index: 4; overflow: hidden; }
+.vside::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0; width: 60px; background: linear-gradient(90deg, rgba(0,0,0,0), #000); pointer-events: none; }
+.vside { overflow: visible !important; }
+.vpo { width: 260px; height: 390px; margin: 0 auto; border-radius: 20px; background: #1a2033 center/cover no-repeat; }
+.vside h2 { font-size: 29px; line-height: 1.22; margin-top: 16px; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.vbits { font-size: 21px; color: var(--mute); margin-top: 8px; line-height: 1.35; max-height: 58px; overflow: hidden; }
+.vside p { font-size: 23px; line-height: 1.4; color: #d2d8e6; margin-top: 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
+.rels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 50px; padding-right: 60px; }
+.rels .rel { margin: 14px 0 8px; }
+.rels .rel h2 { font-size: 30px; }
+.rels .rel li { font-size: 22px; line-height: 1.38; margin: 3px 0; }
+.narrow .gridwrap { height: 930px; }
