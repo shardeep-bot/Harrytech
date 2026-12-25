@@ -231,6 +231,7 @@
 
     /* ---------- the favourite channels ---------- */
     let favTab = 'ch', moving = null, menuEl = null;
+    const FAV_COLS = 3;
     const favName = (x) => x.alias || x.name;
     const saveFavs = () => S.set(own('favs'), favs);
     const favList = () => favs.ch.map((x) => ({ id: x.id, name: favName(x), icon: x.icon }));
@@ -240,14 +241,14 @@
     function favChannels(at) {
         const old = main.querySelector('.favwrap'); if (old) old.remove();
         const wrap = h('div', 'favwrap'); main.appendChild(wrap);
-        const cols = favs.ch.length > 8 ? 2 : 1;
-        const list = h('div', 'gridwrap favlist'); wrap.appendChild(list); const g = h('div', 'favrows' + (cols === 2 ? ' two' : '')); list.appendChild(g);
+        const list = h('div', 'gridwrap favlist'); wrap.appendChild(list); const g = h('div', 'favrows'); list.appendChild(g);
         const side = h('div', 'favside'); wrap.appendChild(side);
         const box = h('div', 'pv'), msg = h('div', 'pvmsg', opts.preview === false ? 'Preview is off (Settings)' : ''); box.appendChild(msg); side.appendChild(box);
-        const title = h('div', 'pvt'), now = h('div', 'pvn'), bar = h('div', 'pvbar'), fill = h('i'), next = h('div', 'pvx'); bar.appendChild(fill);
-        [title, now, bar, next, h('div', 'pvk', window.HTAndroid ? 'OK: full screen     Hold OK: move, rename, remove' : 'OK: full screen     Hold OK or red: move, rename, remove')].forEach((e) => side.appendChild(e));
+        const title = h('div', 'pvt'), tagsAt = h('div', 'pvtags'), now = h('div', 'pvn'), bar = h('div', 'pvbar'), fill = h('i'), next = h('div', 'pvx'); bar.appendChild(fill);
+        [title, tagsAt, now, bar, next, h('div', 'pvk', window.HTAndroid ? 'OK: full screen     Hold OK: move, rename, remove' : 'OK: full screen     Hold OK or red: move, rename, remove')].forEach((e) => side.appendChild(e));
         const show = (it) => {
             title.textContent = favName(it);
+            clear(tagsAt); const t = seen[it.id]; if (t) [t.res, t.sound, t.hdr].forEach((x) => { if (x) tagsAt.appendChild(h('span', '', x)); });
             const l = guideOf(it.id), a = l[0], b = l[1];
             now.textContent = a ? hm(a.s) + ' – ' + hm(a.e) + '   ' + a.t : '';
             bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
@@ -260,8 +261,7 @@
             const lg = h('div', 'lg'), ini = h('span', '', (favName(x).replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
             if (x.icon) { const im = h('img'); im.decoding = 'async'; im.src = x.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
             row.appendChild(lg);
-            const tx = h('div', 'tx'), nm = h('div', 'nm'); nm.appendChild(h('span', 'tt', favName(x))); const tags = h('span', 'tags'); nm.appendChild(tags); tx.appendChild(nm);
-            row._sub = h('div', 'sub2', (guideOf(x.id)[0] || {}).t || ''); tx.appendChild(row._sub); row.appendChild(tx); drawTags(row, x.id);
+            row.appendChild(h('div', 'nm', favName(x)));
             row._onfocus = () => { show(x); if (!moving) previewSoon(box, msg, x.id); };
             row._fav = () => { if (!moving) favMenu(row); };
             row._hold = true;
@@ -269,7 +269,7 @@
         });
         const rows = favRows(), last = S.get(own('lastfav'), '');
         setFocus(rows[at !== undefined ? Math.max(0, Math.min(at, rows.length - 1)) : Math.max(0, favs.ch.findIndex((x) => String(x.id) === String(last)))]);
-        loadGuide(() => { if (!wrap.isConnected) return; favRows().forEach((r) => { r._sub.textContent = (guideOf(r._item.id)[0] || {}).t || ''; }); if (cur && cur._item && wrap.contains(cur)) show(cur._item); });
+        loadGuide(() => { if (!wrap.isConnected) return; if (cur && cur._item && wrap.contains(cur)) show(cur._item); });
     }
     /* what is on now and next, asked one channel at a time and kept for ten minutes */
     const guide = {};
@@ -288,11 +288,42 @@
         }
     }
     /* the preview starts once the highlight rests on a channel; it is closed before anything else plays */
-    let pvTimer = null, pvVideo = null, pvNative = false, pvId = null;
-    function stopPreview() {
-        clearTimeout(pvTimer); pvId = null;
+    let pvTimer = null, pvVideo = null, pvNative = false, pvId = null, pvRelay = null, pvWatch = null, pvRun = 0;
+    function dropPreview() {
+        pvRun++; clearInterval(pvWatch); pvWatch = null;
+        if (pvRelay) { relayCall('close', { id: pvRelay }); pvRelay = null; }
         if (pvVideo) { try { pvVideo.pause(); pvVideo.removeAttribute('src'); pvVideo.load(); } catch (e) { /* ignore */ } pvVideo.remove(); pvVideo = null; }
         if (pvNative) { pvNative = false; window.HTNative.close(); }
+    }
+    function stopPreview() { clearTimeout(pvTimer); pvId = null; dropPreview(); }
+    /* LG: the preview goes the same way as full screen (through the relay, which keeps the stream going), else straight from
+       the provider; one that stands still for 10 s is opened again */
+    function playPreview(box, msg, id, direct) {
+        dropPreview();
+        const run = pvRun, ext = opts.live === 'hls' ? 'm3u8' : 'ts', plain = urlLive(id, ext);
+        const ts = urlLive(id, 'ts').replace(/\.m3u8(\?.*)?$/, '.ts');
+        const relay = !direct && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !noRelay[id] && !noBuf[id] && !(isM3u() && !/\.ts(\?|$)/i.test(ts));
+        const v = h('video'); v.autoplay = true; let tried = false, last = -1, since = Date.now(); pvVideo = v; box.appendChild(v);
+        const go = (src) => { v.src = src; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ }); };
+        v.addEventListener('playing', () => { msg.textContent = ''; });
+        v.addEventListener('ended', () => { if (pvVideo === v) playPreview(box, msg, id, !relay); });
+        v.addEventListener('error', () => {
+            if (pvVideo !== v) return;
+            if (relay) { playPreview(box, msg, id, true); return; }
+            if (!tried) { tried = true; go(urlLive(id, ext === 'ts' ? 'm3u8' : 'ts')); return; }
+            dropPreview(); msg.textContent = 'No preview for this channel';
+        });
+        pvWatch = setInterval(() => {
+            if (v.currentTime !== last) { last = v.currentTime; since = Date.now(); return; }
+            if (Date.now() - since >= (relay ? 20000 : 10000)) playPreview(box, msg, id, direct);
+        }, 2000);
+        if (!relay) { go(plain); return; }
+        msg.textContent = 'Opening...';
+        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: 0 }, (r) => {
+            if (run !== pvRun) { if (r && r.id) relayCall('close', { id: r.id }); return; }
+            if (!r || !r.returnValue || !r.url) { playPreview(box, msg, id, true); return; }
+            pvRelay = r.id; go(r.url);
+        });
     }
     function previewSoon(box, msg, id) {
         if (opts.preview === false || pvId === id) return;
@@ -300,20 +331,13 @@
         const wait = Math.max(900, 3900 - performance.now());          // not under the start-up screen
         pvTimer = setTimeout(() => {
             if (P || menuEl || !box.isConnected || document.hidden) { pvId = null; return; }
-            const ext = opts.live === 'hls' ? 'm3u8' : 'ts', url = urlLive(id, ext);
             if (window.HTAndroid) {                                    // Android's own player, laid over the box
                 if (!window.HTNative.preview) return;
                 const r = box.getBoundingClientRect(); pvNative = true;
-                window.HTNative.preview(url, r.left / 1920, r.top / 1080, r.width / 1920, r.height / 1080);
+                window.HTNative.preview(urlLive(id, opts.live === 'hls' ? 'm3u8' : 'ts'), r.left / 1920, r.top / 1080, r.width / 1920, r.height / 1080);
                 return;
             }
-            const v = h('video'); v.autoplay = true; let tried = false; pvVideo = v; box.appendChild(v);
-            v.addEventListener('error', () => {
-                if (pvVideo !== v) return;
-                if (!tried) { tried = true; v.src = urlLive(id, ext === 'ts' ? 'm3u8' : 'ts'); v.load(); return; }
-                v.remove(); pvVideo = null; msg.textContent = 'No preview for this channel';
-            });
-            v.src = url; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ });
+            playPreview(box, msg, id, false);
         }, wait);
     }
     document.addEventListener('visibilitychange', () => { if (document.hidden) stopPreview(); });
@@ -807,7 +831,7 @@
             });
             const f = box.querySelector('.f'); if (f) setFocus(f);
         },
-        /* Favourites. Channels are a numbered list in one or two columns with the highlighted one playing top right;
+        /* Favourites. Channels are numbered buttons, three across, with the highlighted one playing top right;
            holding OK (or the red button) on a channel moves, renames or removes it. Films, series and what was
            started are tabs next to it. The order and the names are kept with the favourites on this device. */
         favs() {
@@ -958,14 +982,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.4.0';
+    const APP_VERSION = '1.4.1';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.4.1', date: '25 Dec 2026', notes: [
+            'Favourites: smaller channel buttons, three across, so more channels fit without scrolling.',
+            'The preview no longer stops: it now plays the same way as full screen.'] },
         { v: '1.4.0', date: '25 Dec 2026', notes: [
             'The app opens on Favourites: a channel list in columns with a live preview top right.',
             'Hold OK on a channel to move, rename or remove it. The order and names are kept through updates.'] },
-        { v: '1.3.5', date: '24 Dec 2026', notes: [
-            'HDR tag on live channels is now read from the stream itself.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1356,8 +1381,8 @@
         const inInput = cur && cur.tagName === 'INPUT';
         const isBack = k === K.BACK || k === K.ESC || (k === K.BS && !inInput);
         if (moving) {
-            e.preventDefault(); const two = moving.parentNode.classList.contains('two') ? 2 : 1;
-            if (isBack || (k === K.OK && !e.repeat && !okHeld)) endMove(); else if (k === K.UP) moveBy(-two); else if (k === K.DOWN) moveBy(two); else if (k === K.LEFT) moveBy(-1); else if (k === K.RIGHT) moveBy(1);
+            e.preventDefault(); const n = FAV_COLS;
+            if (isBack || (k === K.OK && !e.repeat && !okHeld)) endMove(); else if (k === K.UP) moveBy(-n); else if (k === K.DOWN) moveBy(n); else if (k === K.LEFT) moveBy(-1); else if (k === K.RIGHT) moveBy(1);
             return;
         }
         if (menuEl) {                                            // the menu keeps the highlight until it is closed
@@ -1367,7 +1392,7 @@
             return;
         }
         if (cur && cur._hold && (k === K.LEFT || k === K.RIGHT || k === K.UP || k === K.DOWN)) {      // the channel list is a grid
-            const rows = favRows(), i = rows.indexOf(cur), n = cur.parentNode.classList.contains('two') ? 2 : 1;
+            const rows = favRows(), i = rows.indexOf(cur), n = FAV_COLS;
             let j = -1;
             if (k === K.RIGHT) { e.preventDefault(); if (i % n < n - 1 && rows[i + 1]) setFocus(rows[i + 1]); return; }
             if (k === K.LEFT && i % n) j = i - 1;

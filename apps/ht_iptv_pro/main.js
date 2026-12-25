@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -54,7 +54,7 @@ const C = {
     accent: '#7c5cff', accentDim: '#1f1947',      // the living-room app's violet
     navy: '#1e2c3e', navyText: '#bfcadb', green: '#30d158', amber: '#ff9f0a', red: '#ff453a',
 };
-const PLATE = { card: [264, 126], guide: [150, 70], player: [190, 104] };
+const PLATE = { card: [264, 126], guide: [150, 70], fav: [86, 48], player: [190, 104] };
 const LOGO_SLOTS = 40, LOGO_ID0 = 200;   // mgu-render: 64 pictures per app at most, the kit's own among them
 const POSTER = { shelf: [200, 300], grid: [200, 300], detail: [200, 300], player: [72, 108], result: [64, 96] };
 /** 1:02:03 or 42:05 */
@@ -1211,7 +1211,7 @@ mgu.run({
                     }
                 });
             }
-            /** the favourite channels: a numbered list in two columns; "Edit list" (or a long press) moves, renames and removes */
+            /** the favourite channels: a numbered list, three across; "Edit list" (or a long press) moves, renames and removes */
             function saveFavs() { try { fs.writeFileSync(FAV_FILE, JSON.stringify(favs)); } catch (e) { log.warn('favourites: ' + e.message); } }
             function moveFav(i, d) { const j = i + d; if (j < 0 || j >= favs.length) return; favs.splice(j, 0, favs.splice(i, 1)[0]); saveFavs(); }
             function startRename(c) {
@@ -1237,7 +1237,7 @@ mgu.run({
             }
             function favChannels(cv, A, x0, top, gw) {
                 if (renaming) { drawRename(cv, A, x0, top, gw); return; }
-                const cols = favEdit || favs.length < 2 ? 1 : 2, rh = 82, step = rh + 10, w = (gw - (cols - 1) * 12) / cols;
+                const cols = favEdit ? 1 : 3, rh = 64, step = rh + 8, w = (gw - (cols - 1) * 12) / cols;
                 const maxS = Math.max(0, Math.ceil(favs.length / cols) * step - (A.bottom - top));
                 scroll.fgrid = Math.min(scroll.fgrid, maxS);
                 regions.push({ key: 'fgrid', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
@@ -1248,22 +1248,22 @@ mgu.run({
                     const on = playingCh && playingCh.id === c.id, n = nowOf(c.id);
                     glass(cv, x, y, w, rh, 16);
                     if (on) cv.strokeRoundRect(x, y, w, rh, 16, 2, C.accent);
-                    cv.text(String(i + 1), x + 46, y + rh / 2 + 8, 22, C.grey, Object.assign({ align: 'right' }, M));
-                    plate(cv, c, x + 60, y + 6, PLATE.guide, 12, 'all');
-                    const tx = x + 60 + PLATE.guide[0] + 18, right = favEdit ? x + w - 4 * 92 - 4 : x + w - 16;
+                    cv.text(String(i + 1), x + 34, y + rh / 2 + 6, 18, C.grey, Object.assign({ align: 'right' }, M));
+                    plate(cv, c, x + 42, y + 8, PLATE.fav, 10, 'all');
+                    const tx = x + 42 + PLATE.fav[0] + 12, right = favEdit ? x + w - 4 * 92 - 4 : x + w - 16;
                     const t = seen[c.id], tl = t ? [t.res, t.sound].filter(Boolean) : [], tagW = tl.reduce((sum, l) => sum + cv.textWidth(l, 14, B) + 18, 0);
-                    const name = fit(cv, c.alias || short(c.name), 22, right - tx - tagW - 8, B);
-                    cv.text(name, tx, y + 36, 22, C.text, B);
-                    let gx = tx + cv.textWidth(name, 22, B) + 10;
+                    const name = fit(cv, c.alias || short(c.name), 20, right - tx - tagW - 8, B);
+                    cv.text(name, tx, y + 29, 20, C.text, B);
+                    let gx = tx + cv.textWidth(name, 20, B) + 8;
                     tl.forEach((l) => {
                         const lw = cv.textWidth(l, 14, B) + 12;
-                        cv.roundRect(gx, y + 19, lw, 22, 6, '#ffd60a'); cv.text(l, gx + lw / 2, y + 36, 14, '#000000', Object.assign({ align: 'center' }, B));
+                        cv.roundRect(gx, y + 12, lw, 22, 6, '#ffd60a'); cv.text(l, gx + lw / 2, y + 29, 14, '#000000', Object.assign({ align: 'center' }, B));
                         gx += lw + 6;
                     });
-                    cv.text(fit(cv, n && n.now ? n.now.title : '', 16, right - tx, M), tx, y + 64, 16, C.grey, M);
+                    cv.text(fit(cv, n && n.now ? n.now.title : '', 15, right - tx, M), tx, y + 52, 15, C.grey, M);
                     if (!favEdit) { btn(cv, 'fav_' + c.id, x, y, w, rh, () => play(c, favs), 16); return; }
                     [['up', i > 0, () => moveFav(i, -1)], ['down', i < favs.length - 1, () => moveFav(i, 1)], ['Rename', true, () => startRename(c)], ['Remove', true, () => toggleFav(c)]].forEach((b, k) => {
-                        const bx = x + w - (4 - k) * 92 - 2, by = y + 15, cx = bx + 42, cy = by + 26;
+                        const bx = x + w - (4 - k) * 92 - 2, by = y + 6, cx = bx + 42, cy = by + 26;
                         cv.roundRect(bx, by, 84, 52, 14, A_('#ffffff', b[1] ? 0.16 : 0.05));
                         const col = b[1] ? C.text : C.grey;
                         if (k === 0) { cv.line(cx - 10, cy + 5, cx, cy - 6, 4, col); cv.line(cx, cy - 6, cx + 10, cy + 5, 4, col); }
