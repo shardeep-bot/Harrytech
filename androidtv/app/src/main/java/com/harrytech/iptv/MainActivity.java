@@ -24,6 +24,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
@@ -77,7 +78,9 @@ public class MainActivity extends Activity {
                 if (tiles[i] == null) continue;
                 any = true;
                 js("tileTime(" + i + "," + (tiles[i].getCurrentPosition() / 1000.0) + ")");
-                Format v = tiles[i].getVideoFormat(), a = tiles[i].getAudioFormat();
+                Format v = tiles[i].getVideoFormat(), a = null;     // from the stream's tracks: a silent picture plays no audio
+                for (Tracks.Group g : tiles[i].getCurrentTracks().getGroups())
+                    if (a == null && g.getType() == C.TRACK_TYPE_AUDIO) a = g.getTrackFormat(0);
                 if (v != null) {
                     String type = a == null || a.sampleMimeType == null ? "" : a.sampleMimeType.replaceAll("[^A-Za-z0-9/+.-]", "");
                     js("tileFormat(" + i + "," + tiles[i].getVideoSize().width + "," + tiles[i].getVideoSize().height + ",'" + type + "',"
@@ -134,7 +137,7 @@ public class MainActivity extends Activity {
                 if (tiles[i] == p) js("tileState(" + i + ",'error')");
             }
         });
-        p.setVolume(tileSound == i ? 1f : 0f);
+        tileAudio(p, tileSound == i);
         MediaItem item = MediaItem.fromUri(Uri.parse(url));
         if (url.split("\\?")[0].toLowerCase().endsWith(".ts")) {
             final LiveJoinSource.Stats stats = new LiveJoinSource.Stats();
@@ -147,6 +150,13 @@ public class MainActivity extends Activity {
         p.setPlayWhenReady(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (!ticking) { ticking = true; ui.postDelayed(tileTick, 1000); }
+    }
+
+    /* Only the chosen picture opens a sound track. Turning the others down is not enough: Dolby sound goes to the
+       TV untouched, the volume does nothing to it, and a second sound output can leave no sound at all. */
+    private void tileAudio(ExoPlayer p, boolean on) {
+        p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on).build());
     }
 
     private void tileClose(int i) {
@@ -451,7 +461,8 @@ public class MainActivity extends Activity {
         public void tileSound(int i) {
             ui.post(() -> {
                 tileSound = i;
-                for (int k = 0; k < TILES; k++) if (tiles[k] != null) tiles[k].setVolume(k == i ? 1f : 0f);
+                for (int k = 0; k < TILES; k++) if (tiles[k] != null && k != i) tileAudio(tiles[k], false);
+                if (i >= 0 && i < TILES && tiles[i] != null) tileAudio(tiles[i], true);
             });
         }
 
