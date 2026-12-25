@@ -397,7 +397,7 @@ mgu.run({
                     if (!label) return;
                     const w = cv.textWidth(label, 15, B) + 14;
                     if (tx + w > x + 100 && tx > x + 6) { tx = x + 6; ty += 28; }
-                    cv.roundRect(tx, ty, w, 24, 6, '#ffffff');
+                    cv.roundRect(tx, ty, w, 24, 6, '#ffd60a');
                     cv.text(label, tx + w / 2, ty + 18, 15, '#000000', Object.assign({ align: 'center' }, B));
                     tx += w + 6;
                 });
@@ -443,7 +443,7 @@ mgu.run({
                 [t.res, t.sound].forEach((label) => {
                     if (!label) return;
                     const w = cv.textWidth(label, 15, B) + 14;
-                    cv.roundRect(tx, y + 10, w, 24, 6, '#ffffff');
+                    cv.roundRect(tx, y + 10, w, 24, 6, '#ffd60a');
                     cv.text(label, tx + w / 2, y + 28, 15, '#000000', Object.assign({ align: 'center' }, B));
                     tx += w + 6;
                 });
@@ -1344,7 +1344,7 @@ mgu.run({
                 let gx = tx + cv.textWidth(name, 20, B) + 8;
                 tl.forEach((l) => {
                     const lw = cv.textWidth(l, 14, B) + 12;
-                    cv.roundRect(gx, y + 12, lw, 22, 6, '#ffffff'); cv.text(l, gx + lw / 2, y + 29, 14, '#000000', Object.assign({ align: 'center' }, B));
+                    cv.roundRect(gx, y + 12, lw, 22, 6, '#ffd60a'); cv.text(l, gx + lw / 2, y + 29, 14, '#000000', Object.assign({ align: 'center' }, B));
                     gx += lw + 6;
                 });
                 cv.text(fit(cv, n && n.now ? n.now.title : '', 15, right - tx, M), tx, y + 52, 15, C.grey, M);
