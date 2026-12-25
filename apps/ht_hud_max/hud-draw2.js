@@ -418,8 +418,8 @@ function affine(c, k, ox, oy, opts) {
  * The parts of the picture, each moved and zoomed on its own (Layout editor): o.layout = { id: { dx, dy, k } }, dx / dy in picture
  * pixels, k the zoom, both about the part's centre. baseBox is where a part sits with no layout (picture pixels).
  */
-const PART_NAMES = { tank: 'Fuel left', ethanol: 'Ethanol blend', fuelQ: 'Fuel health', warmGbx: 'Gearbox temp (warming)', warmOil: 'Oil temp (warming)', warmClt: 'Coolant temp (warming)', tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
-const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmGbx', 'warmOil', 'warmClt', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca', 'tank', 'ethanol', 'fuelQ'];
+const PART_NAMES = { tank: 'Fuel left', warmGbx: 'Gearbox temp (warming)', warmOil: 'Oil temp (warming)', warmClt: 'Coolant temp (warming)', tca: 'TCA (speed camera)', bsLeft: 'Blind spot left', bsRight: 'Blind spot right', parking: 'Parking view', outside: 'Outside temperature', mBar: 'RPM + torque bars', rpmL: 'M rev counter (L)', avgCons1: 'Avg consumption 1', avgCons2: 'Avg consumption 2', avgSpeed1: 'Avg speed', tripTime: 'Trip time', tripDist: 'Trip distance', tank: 'Fuel tank', range: 'Range', coolant: 'Coolant', oil: 'Oil', torqueLine: 'Torque line', powerLine: 'Power line', torqueText: 'Torque (text only)', powerText: 'Power (text only)', strip: 'Top bar', warm: 'Warm-up', battery: 'Battery', volts: '12 V', eta: 'Route', rev: 'Rev line', torque: 'Torque', power: 'Power', gear: 'Gear', mstripes: 'M stripes', source: 'Drive dots', warmTemps: 'Warm-up temp', rear: 'Rear angle', alerts: 'Alerts', avgZone: 'Average speed zone', nav: 'Directions' };
+const PART_ORDER = ['strip', 'warm', 'battery', 'volts', 'eta', 'rev', 'torque', 'power', 'gear', 'mstripes', 'source', 'warmGbx', 'warmOil', 'warmClt', 'rear', 'alerts', 'avgZone', 'nav', 'parking', 'outside', 'bsLeft', 'bsRight', 'tca', 'tank'];
 // Max 3: four more parts, all off until switched on (Settings or the Layout editor)
 const STATS = ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'tank', 'range', 'coolant', 'oil'];     // small value + label parts, in the right zone's slots
 const PART_ORDER_3 = PART_ORDER.concat(['torqueLine', 'powerLine', 'torqueText', 'powerText', 'rpmL', 'mBar'], STATS.filter((id) => id !== 'tank'));
@@ -467,10 +467,8 @@ function baseBox(id, o) {
         case 'alerts': return c({ x: 262, y: 30, w: 200, h: 34 });   // 0.7.14 / 0.11.14: the top status row (was bottom right, under BMW's own warnings)
         case 'avgZone': return c({ x: 350, y: 232, w: 206, h: 40 });
         case 'nav': return c(NAV_BOX);
-        // the fuel: litres left, ethanol share and fuel health, one under the other at the bottom right (clear of BMW's own speed and signs)
-        case 'tank': return c({ x: 456, y: 225, w: 96, h: 17, ax: 552 });
-        case 'ethanol': return c({ x: 456, y: 242, w: 96, h: 17, ax: 552 });
-        case 'fuelQ': return c({ x: 456, y: 259, w: 96, h: 17, ax: 552 });
+        // the fuel: litres left at the bottom right (clear of BMW's own speed and signs)
+        case 'tank': return c({ x: 432, y: 230, w: 120, h: 28, ax: 552 });
         default: return null;
     }
 }
@@ -659,17 +657,20 @@ function drawHud(cv, d, o) {
             cv.text(v[1], b.x, b.y + 34, F15, DAY ? WHITE : withAlpha(WHITE, 0.75), TL);
         }));
     }
-    // the fuel: litres in the tank (the car's signal), ethanol share and fuel quality (the engine unit, fuel.js); '--' until the car answers.
-    // They give way to the average-speed card unless moved elsewhere
-    const fu = d.fuel || {}, FUEL = { tank: ['FUEL', fu.litres, ' L'], ethanol: ['ETHANOL', fu.ethanol, '%'], fuelQ: ['HEALTH', fu.ron, ' RON'] };
+    // the fuel: litres in the tank (the car's signal); '--' until the car answers. (Ethanol and fuel quality: Diagnostic page only.)
+    // It gives way to the average-speed card unless moved elsewhere
+    const fu = d.fuel || {}, FUEL = { tank: ['FUEL', fu.litres, ' L'] };
     Object.keys(FUEL).forEach((id) => P(id, (cv) => {
         const L = o.layout && o.layout[id], moved = !!(L && (L.dx || L.dy));
         if (show[id] === false || (!moved && d.zone && !(o.show && o.show.avgZone === false))) return;
         const b = baseBox(id, o), v = FUEL[id][1];
-        // a target band for the ethanol (Settings, e.g. "30-50"): amber outside it
-        const band = id === 'ethanol' && isNum(v) ? String(fu.ethanolBand || '').split('-').map(Number) : [];
-        const off = band.length === 2 && (v < band[0] || v > band[1]);
-        cv.text(FUEL[id][0] + ' ' + (isNum(v) ? Math.round(v) + FUEL[id][2] : '--'), b.x + b.w, b.y + 16, F15, off ? AMBER : WHITE, TR);
+        // black on a white plate, to be read at a glance (a colour picked in the Configurator colours the plate)
+        const n = isNum(v) ? Math.round(v) + FUEL[id][2] : '--';
+        const nw = cv.textWidth ? cv.textWidth(n, F24, TR) : 60, lw = cv.textWidth ? cv.textWidth(FUEL[id][0], F15, TR) : 36;
+        const w = lw + nw + 27, x = b.x + b.w - w;
+        cv.roundRect(x, b.y, w, b.h, 6, L && L.col ? WHITE : '#FFFFFF');
+        cv.text(FUEL[id][0], x + 10, b.y + 22, F15, '#000000', TL);
+        cv.text(n, x + w - 10, b.y + 22, F24, '#000000', TR);
     }));
     // an engine misfire (a cylinder's misfire count went up): always red, whatever the theme
     if (show.misfire !== false && d.misfire) cv.text('MISFIRE' + (d.misfire.cyl ? '  CYL ' + d.misfire.cyl : ''), 244, 262, F24, '#FF2D3C', TL);

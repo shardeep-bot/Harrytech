@@ -327,14 +327,9 @@ function startHud(ctx) {
         // 0.7.33: like the rest since 0.7.25, the 12 V (engine unit, every 10 s) and the gearbox oil (gearbox unit, every 5 s) are no longer
         // asked in P with the engine off, so a parked car's units are not kept awake by the HUD (they were the two left out)
         try { battery12 = new Battery12(ctx, log, () => clientVisible() && !parkedOff()).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
-        // ethanol share and fuel health from the engine unit (fuel.js): not while parked with the engine off, nor in reverse (parking sensors first)
+        // ethanol share and fuel quality from the engine unit, for the Diagnostic page only (fuel.js): not while parked with the engine off, nor in reverse (parking sensors first)
         let fuel = null;
-        try { fuel = createFuel(ctx.signals, log, (k) => clientVisible() && !isDemo() && !parkedOff() && car.data().stage !== 'R' && settings.get(k === 'ethanol' ? 'showEthanol' : 'showFuelQ') !== false).start(); } catch (e) { log.info('fuel readings off: ' + (e && e.message || e)); }
-        // the car's reading, else the figure entered by hand (Settings), for cars whose engine unit does not answer
-        const ethanolNow = () => {
-            const car = fuel ? fuel.get('ethanol') : null, hand = Number(settings.get('ethanolByHand'));
-            return car !== null ? car : hand >= 0 && settings.get('ethanolByHand') !== 'off' ? hand : null;
-        };
+        try { fuel = createFuel(ctx.signals, log, () => clientVisible() && !isDemo() && !parkedOff() && car.data().stage !== 'R').start(); } catch (e) { log.info('fuel readings off: ' + (e && e.message || e)); }
         let misfire = null;
         try { misfire = new Misfire(ctx, log, () => clientVisible() && !isDemo() && settings.get('showMisfire') !== false && (car.data().rpm || 0) >= 400).start(); } catch (e) { log.info('misfire watch off: ' + (e && e.message || e)); }
         let rear = null;
@@ -497,7 +492,7 @@ function startHud(ctx) {
             { const ra = rear && !d.demo && settings.get('showRearSteer') !== false ? rear.angle() : null; out.rearDeg = ra && ra.valid === 1 ? ra.deg : null; }
             out.sportMode = live.sport === true;
             out.modeRaw = live.modeRaw === undefined ? null : live.modeRaw;
-            out.fuel = { litres: isN(trip.tank) ? trip.tank : null, ethanol: ethanolNow(), ethanolBand: String(settings.get('ethanolBand') || 'off'), ron: fuel ? fuel.get('ron') : null };
+            out.fuel = { litres: isN(trip.tank) ? trip.tank : null };
             out.trip = { cons1: trip.cons1 || null, cons2: trip.cons2 || null, speed1: trip.speed1 || null, time: trip.time || null, dist: isN(trip.dist) ? trip.dist : null,
                 tank: isN(trip.tank) ? trip.tank : null, range: isN(trip.range) ? trip.range : null, coolant: isN(d.coolant) ? d.coolant : null, oil: isN(d.oil) ? d.oil : null, outside: isN(live.outside) ? live.outside : null };
             out.slip = slip && !d.demo && settings.get('showSlip') === true ? slip.update(d.speed, now) : null;
@@ -765,7 +760,7 @@ function startHud(ctx) {
             show: { eta: on('showEta'), avgZone: on('showAvgZone'), rpm: on('showRpm'), gear: on('showGear'), torque: on('showTorque'), power: on('showPower'), max: on('showMax'), warmGbx: on('showWarmGbx'), warmOil: on('showWarmOil'), warmClt: on('showWarmClt'), misfire: on('showMisfire'), slip: on('showSlip'), rear: on('showRearSteer'), mstripes: on('showMStripes'), delay: on('showDelay'),
                 
                 strip: settings.get('showStrip') !== false, source: settings.get('showSource') !== false, warm: settings.get('showWarm') !== false,
-                tank: on('showTank'), ethanol: on('showEthanol'), fuelQ: on('showFuelQ'),
+                tank: on('showTank'),
                 battery: settings.get('showBattery') !== false, volts: settings.get('showVolts') !== false },
         });
         const drawOpts0 = drawOpts;
@@ -1012,13 +1007,13 @@ mgu.run({
         const SAMPLE_ALERTS = [{ kind: 'camera', raw: 'speedCamera', m: 300, limit: null }];
         const SAMPLE_ZONE = { state: 'in', limit: 100, avg: 97, maxRest: 104, kmLeft: 3.2 };
         const SAMPLE = { rpm: 2350, gear: 3, stage: 'D', program: 'S', torquePct: 62, torqueMax: 80, torqueNm: 310, driveNm: 400, driveNmRpm: 3100, powerPct: 40, powerMax: 55, hp: 140, driveHp: 190, driveHpRpm: 4800,
-            src: 'HYBRID', fuel: { litres: 38, ethanol: 8, ron: 97 }, warm: 'WARMING', warmLate: [{ name: 'OIL', v: 63, cold: false, ready: { min: 7 } }, { name: 'COOLANT', v: 74, cold: false, ready: { min: 2 } }, { name: 'GEARBOX', v: 41, cold: false, ready: { min: 11 } }], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
+            src: 'HYBRID', fuel: { litres: 38 }, warm: 'WARMING', warmLate: [{ name: 'OIL', v: 63, cold: false, ready: { min: 7 } }, { name: 'COOLANT', v: 74, cold: false, ready: { min: 2 } }, { name: 'GEARBOX', v: 41, cold: false, ready: { min: 11 } }], soc: 64, kwh: 13.4, volts12: 14.1, rearDeg: -1.8, evRegen: 0, evDrive: 50, eta: { arrive: '23:35', min: 74, km: 120, done: 0.42 } };
         const SAMPLE_TRIP = { cons1: { v: 7.4, u: 'l/100km' }, cons2: { v: 8.1, u: 'l/100km' }, speed1: { v: 46, u: 'km/h' }, time: '1:14', dist: 52, tank: 38, range: 520, coolant: 90, oil: 96, outside: 7.5 };
         const SAMPLE_NAV = { kind: 'turn', dir: 'RIGHT', dist: '350', unit: 'm', road: 'Burgemeester Reigerstraat', then: { kind: 'turn', dir: 'LEFT', gap: 120 },
             lanes: { lanes: [['STRAIGHT_ON', false], ['STRAIGHT_ON', false], ['RIGHT', true], ['RIGHT', true]].map((q) => ({ follow: q[0], follows: [q[0]], others: [], hi: q[1], info: 'NONE' })), rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] } };
         const COLOURS = [['AUTO', null], ['', '#FFFFFF'], ['', '#4DB9FF'], ['', '#8FF0FF'], ['', '#3DFF93'], ['', '#FFD12E'], ['', '#FF8A2E'], ['', '#FF2D3C'], ['', '#FF7ACB']];
         /* what the ON / OFF switch changes: the part's own setting(s), the same ones as in Settings */
-        const PART_SETTING = Object.assign({ tank: ['showTank'], ethanol: ['showEthanol'], fuelQ: ['showFuelQ'], tca: ['showTca'], bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
+        const PART_SETTING = Object.assign({ tank: ['showTank'], tca: ['showTca'], bsLeft: ['showBsLeft'], bsRight: ['showBsRight'], parking: ['showParking'], strip: ['showStrip'], warm: ['showWarm'], battery: ['showBattery'], volts: ['showVolts'], eta: ['showEta'], rev: ['showRpm'], torque: ['showTorque'], power: ['showPower'],
             gear: ['showGear'], mstripes: ['showMStripes'], source: ['showSource'], warmGbx: ['showWarmGbx'], warmOil: ['showWarmOil'], warmClt: ['showWarmClt'], rear: ['showRearSteer'], alerts: ['showCameras', 'showLimits', 'showTraffic'], avgZone: ['showAvgZone'] }, hud.extraSettings);
         const partOn = (id) => (id === 'nav' ? settings.get('navDirections') !== 'off' : (PART_SETTING[id] || []).some((k) => (hud.extraSettings[id] ? settings.get(k) === true : settings.get(k) !== false)));
         const setPart = (id, on) => {

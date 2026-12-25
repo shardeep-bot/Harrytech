@@ -14,7 +14,7 @@ const LOOKS = ['max1', 'max2', 'max3'];
 const GROUPS = [
     ['ENGINE', ['rev', 'torque', 'power', 'torqueText', 'powerText', 'mBar', 'rpmL', 'torqueLine', 'powerLine', 'coolant', 'oil']],
     ['DRIVETRAIN', ['gear', 'source', 'mstripes', 'warm', 'warmGbx', 'warmOil', 'warmClt', 'rear', 'parking', 'bsLeft', 'bsRight', 'tca']],
-    ['ENERGY', ['tank', 'ethanol', 'fuelQ', 'strip', 'battery', 'volts', 'outside']],
+    ['ENERGY', ['tank', 'strip', 'battery', 'volts', 'outside']],
     ['NAVIGATION', ['nav', 'alerts', 'avgZone', 'eta']],
     ['TRIP', ['avgCons1', 'avgCons2', 'avgSpeed1', 'tripTime', 'tripDist', 'range']],
 ];
