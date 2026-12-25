@@ -4,7 +4,7 @@
  *
  *   5776  adapted fuel quality, first byte / 256: 0 = RON 98, 1 = RON 91
  * Identifiers, scaling and the retry while the link is busy follow the community "mgu-ethanol" app (public domain, JackieZ123430);
- * The ethanol share is not asked: this engine unit does not report it. The value changes only after a fill-up: asked once a minute; with no answer 3 times in a row, every 10 minutes (an unanswered
+ * The ethanol share is not asked: this engine unit does not report it. The value changes only after a fill-up: asked once a minute; until the first answer asked every 10 s; with no answer 10 times in a row, every 10 minutes (an unanswered
  * request holds the head unit's diagnostic link for seconds, which the blind spot and battery readings need).
  */
 const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -49,7 +49,7 @@ function createFuel(signals, log, wanted, opts) {
             st.why = nrc === null ? 'no answer' : 'refused (NRC ' + nrc.toString(16) + ')';
             const refused = nrc === 0x31 || nrc === 0x11 || nrc === 0x12;          // this unit does not offer it
             if (refused && it.other && st.did !== it.other) { st.did = it.other; st.miss = 0; st.due = now; }
-            else { st.off = refused; st.due = now + (st.miss >= 3 ? SLOW_MS : RETRY_MS); }
+            else { st.off = refused; st.due = now + (refused || st.miss >= 10 ? SLOW_MS : st.value === null ? 10000 : RETRY_MS); }
             if (st.miss === 1 || st.miss === 3) log.info(it.label + ': ' + st.why);
         }
         busy = false;
@@ -64,6 +64,7 @@ function createFuel(signals, log, wanted, opts) {
         },
         step,
         get: (k) => s[k].value,
+        why: (k) => s[k].why,
         info: () => Object.keys(ITEMS).map((k) => ITEMS[k].label + ' ' + (s[k].value === null ? s[k].why : s[k].value)).join(' | '),
     };
 }

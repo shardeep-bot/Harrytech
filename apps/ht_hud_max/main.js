@@ -989,7 +989,7 @@ function startHud(ctx) {
             add('TURN DATA', () => { const x = nf(); return x ? x.rest : '__skip__'; });
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
-            const fk = { fuel: fuel ? { ron: fuel.get('ron') } : null, knock: knock ? knock.view() : null };
+            const fk = { fuel: fuel ? { ron: fuel.get('ron'), ronWhy: fuel.why('ron') } : null, knock: knock ? knock.view() : null };
             return { rows, log: logBuf.slice(), fk };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });

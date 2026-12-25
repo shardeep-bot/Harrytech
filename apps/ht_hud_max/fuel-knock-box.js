@@ -13,6 +13,7 @@ function drawBox(c, x, y, w, h, f, k) {
     // fuel
     const ron = f && f.ron !== null ? String(f.ron) : '-';
     c.text('RON', L, y + 52, 13, DIM, O); c.text(ron, L + 38, y + 54, 22, TXT, B);
+    if (f && f.ron === null) c.text(f.ronWhy, L + 64, y + 52, 12, DIM, O);
     const q = k && k.quality;
     c.text('Refuellings by quality:  low ' + (q ? q[0] : '-') + '   medium ' + (q ? q[1] : '-') + '   high ' + (q ? q[2] : '-'), L, y + 76, 13, TXT, O);
     c.fillRect(L, y + 86, w - 28, 1, '#2A2E35');
