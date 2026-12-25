@@ -12,6 +12,7 @@
  */
 const CELL = 0.01;                         // grid cell, degrees (about 1.1 km north-south, 0.7 km east-west here)
 const RANGE = 400, MIN_M = 12, BAND_M = 22, MAX_ANGLE = 30;
+const ROAD_M = 45, ROAD_ANGLE = 35, KEEP_M = 80;   // a light counts only when a road at it runs the way the car drives
 
 /** data: a string of base-36 deltas "lat,lon;lat,lon;..." in 1e-5 degrees, the first absolute (see the maker) */
 function decode(data) {
@@ -27,8 +28,47 @@ function decode(data) {
     return pts;
 }
 
-function createLights(data) {
+/** "lat,lon,dir;..." base-36, lat / lon as deltas (kit/tools/make_light_roads.py): the road's direction at each signal, -1 = no car road */
+function roadGrid(data) {
+    const grid = new Map();
+    if (typeof data !== 'string' || !data) return grid;
+    let la = 0, lo = 0;
+    data.split(';').forEach((p) => {
+        const q = p.split(',');
+        if (q.length !== 3) return;
+        la += parseInt(q[0], 36); lo += parseInt(q[1], 36);
+        const d = parseInt(q[2], 36);
+        if (!isFinite(la) || !isFinite(lo) || !isFinite(d)) return;
+        const k = Math.floor(la / 1000) + ':' + Math.floor(lo / 1000);
+        let a = grid.get(k); if (!a) grid.set(k, a = []);
+        a.push([la / 1e5, lo / 1e5, d]);
+    });
+    return grid;
+}
+
+/** roads (optional): see roadGrid. Without it, or for a light it knows nothing of (mapped later), the light counts. */
+function createLights(data, roads) {
     const pts = Array.isArray(data) ? data : decode(data);
+    const ways = roadGrid(roads);
+    function fits(p, heading) {
+        if (!ways.size || !isFinite(heading)) return true;
+        const ky = 111320, kx = 111320 * Math.cos(p[0] * Math.PI / 180);
+        const c0 = Math.floor(Math.round(p[0] * 1e5) / 1000), c1 = Math.floor(Math.round(p[1] * 1e5) / 1000);
+        let known = false;
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+            const list = ways.get((c0 + a) + ':' + (c1 + b));
+            if (!list) continue;
+            for (let j = 0; j < list.length; j++) {
+                const r = list[j];
+                if (Math.hypot((r[0] - p[0]) * ky, (r[1] - p[1]) * kx) > ROAD_M) continue;
+                known = true;
+                if (r[2] < 0) continue;
+                const diff = Math.abs((((heading - r[2]) % 180) + 180) % 180);
+                if (Math.min(diff, 180 - diff) <= ROAD_ANGLE) return true;
+            }
+        }
+        return !known;
+    }
     const grid = new Map();
     const key = (la, lo) => Math.floor(la / CELL) + ':' + Math.floor(lo / CELL);
     pts.forEach((p, i) => { const k = key(p[0], p[1]); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); });
@@ -41,7 +81,7 @@ function createLights(data) {
         let along = dist;
         if (isFinite(fix.heading)) { const h = fix.heading * Math.PI / 180; along = dx * Math.sin(h) + dy * Math.cos(h); }
         if (dist < lock.min) lock.min = dist;
-        if ((along < -8 && dist < 45) || dist > lock.min + 30 || dist > RANGE + 100) { lock = null; return false; }
+        if ((along < -8 && dist < 45) || dist > lock.min + 30 || dist > RANGE + 100 || (dist > KEEP_M && !fits(p, fix.heading))) { lock = null; return false; }
         last = { kind: 'light', raw: 'trafficLight', m: Math.round(dist), limit: null, i: lock.i }; lastAt = now;
         return true;
     }
@@ -63,6 +103,7 @@ function createLights(data) {
                     const along = dx * fx + dy * fy, side = Math.abs(dx * fy - dy * fx);
                     if (along < MIN_M || along > RANGE || side > BAND_M) continue;
                     if (Math.atan2(side, along) * 180 / Math.PI > MAX_ANGLE) continue;
+                    if (!fits(p, fix.heading)) continue;          // a road crossing over, under or through this one
                     if (!best || along < best.m) best = { m: along, i: list[j] };
                 }
             }

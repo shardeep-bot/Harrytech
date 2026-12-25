@@ -2,7 +2,7 @@
   "id": "ht_hud_max",
   "title": "HT HUD Max",
   "description": "Head-up display, the full version: rev line with its number, torque and power dials, the gear with the drive source and rear angle between them, a status row with the car's own arrival time, and rich directions on the right (turn, distance, next turn, street or junction name, lanes with BUS / HOV / TOLL marks). Use it instead of HT HUD Pro.",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "internet": true,
   "vendor": "custom",
   "loggingId": "OAH8",
@@ -663,6 +663,12 @@
       "default": true
     },
     {
+      "key": "goOnly",
+      "label": "Go green only: no light while driving; light when stopped, GO and gong at green",
+      "type": "bool",
+      "default": false
+    },
+    {
       "key": "showTca",
       "label": "TCA: speed cameras ahead (GPS, OpenStreetMap; NL, BE)",
       "type": "bool",
@@ -951,6 +957,7 @@
     "car_top.js",
     "lights.js",
     "lights_data.js",
+    "light_roads_data.js",
     "blindspot.js",
     "indicators.js",
     "cameras.js",

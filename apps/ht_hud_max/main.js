@@ -170,6 +170,14 @@ function startHud(ctx) {
             }
         } catch (e) { /* the settings stay as they are */ }
         const STOP_M = 50;   // 0.7.60: the STOP gong and sign only come within 50 m of the map's light
+        const TURNS = { LEFT: 1, RIGHT: 1, HARD_LEFT: 1, HARD_RIGHT: 1, UTURN_LEFT: 1, UTURN_RIGHT: 1 };
+        function pastTurn(n, lightM) {
+            if (!n || n.unreliable || typeof n.metres !== 'number') return false;
+            const leaves = (n.kind === 'turn' && TURNS[n.dir]) || (n.kind === 'branch' && /^HIGHWAY_OUT_(LEFT|RIGHT)$/.test(n.dir)) ||
+                (n.kind === 'roundabout' && typeof n.exitAngle === 'number' && n.exitAngle > 45 && n.exitAngle < 315);
+            // the light's point is the middle of its junction; a distance given in km or miles is rounded
+            return !!leaves && lightM > n.metres + (n.unit === 'km' || n.unit === 'mi' ? 120 : 40);
+        }
         const LIGHT_COLOUR_M = 150;   // 0.7.30: the front camera's colour shows for a map light this near
         // 0.7.51: the turn signal state, CDS2.statusIndicate (wrapper member statusIndicateDirection, found by the SIGNAL SEARCH of 0.7.50): only counted and shown
         // on the Diagnostic page, with every different value seen, so the right / left / hazard values can be read off before the HUD uses them
@@ -299,7 +307,9 @@ function startHud(ctx) {
         const pos = createPosition(log);
         Object.assign(extra, pos.handlers);
         let zones = createTracker(AVG_ZONES);   // 0.7.24: replaced by the zones the car refreshes itself
-        let lights = createLights(LIGHTS);
+        let LIGHT_ROADS = '';
+        try { LIGHT_ROADS = require('./light_roads_data'); } catch (e) { /* every light counts, as before */ }
+        let lights = createLights(LIGHTS, LIGHT_ROADS);
         let cams = camsWith(CAMS, null);
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'torque', 'temps', 'condition'], extra);
         // 0.7.18 / 0.11.18: over the hotspot (the Store's internet link) the app fetches OpenStreetMap's traffic lights and speed cameras itself,
@@ -311,7 +321,7 @@ function startHud(ctx) {
             let lufop = null; try { lufop = require('./lufop'); } catch (e) { lufop = null; }   // 0.7.27: the Lufop key, REFRESH MAP DATA asks the API itself
             mapRefresh = createMapRefresh({ dataDir: ctx.dataDir, log, builtIn, zones: true, brussels: true, extraUrl: LUFOP_URL, lufop,   // 0.7.26: the Lufop list too
                 canRun: () => { const sp = car.data().speed; return !car.data().demo && (!isFinite(sp) || sp < 3); },
-                apply: (lt, ct, info, zs, extra) => { lights = createLights(lt); cams = camsWith(ct, extra); if (Array.isArray(zs) && zs.length) { zones = createTracker(zs); zoneCount = zs.length; } } });
+                apply: (lt, ct, info, zs, extra) => { lights = createLights(lt, LIGHT_ROADS); cams = camsWith(ct, extra); if (Array.isArray(zs) && zs.length) { zones = createTracker(zs); zoneCount = zs.length; } } });
         } catch (e) { log.warn('map refresh off: ' + (e && e.message || e)); }
         car.setRedline(7000);
 
@@ -636,7 +646,9 @@ function startHud(ctx) {
                 try { camL.turn(indNow.direction(Date.now())); } catch (e) { /* the red / green choice stays as it was */ }   // 0.7.58: the indicator picks the arrow light at a combi signal
                 const camNow = !d.demo && settings.get('showLightColour') !== false ? camL.now() : null;
                 if (settings.get('showLights') !== false && !d.demo) {
-                    const lt = lights.update(pos.fix(), Date.now()), nowT = Date.now();
+                    let lt = lights.update(pos.fix(), Date.now()); const nowT = Date.now();
+                    // with navigation on: a light beyond the point where the route leaves this road is not on the route
+                    if (lt && lt.m !== null && pastTurn(directions && directions.next ? directions.next() : null, lt.m)) lt = null;
                     camL.map(lt && lt.m !== null ? lt.m : null);   // 0.7.46: for the approach log
                     const still = isN(d.speed) && d.speed < 3, spd = isN(d.speed) ? d.speed : 0;
                     // 0.7.38: the light copies what the front camera sees, at any distance: green, amber, red, as a compact light with no metres. Until the camera reads the colour the map's light shows with its metres
@@ -655,6 +667,7 @@ function startHud(ctx) {
                     else {
                         if (!still) standCol = null;
                         if (!still && lt && lt.m !== null) { la = lt; if (lt.m <= LIGHT_COLOUR_M) litNearAt = nowT; }   // driving: the metres to the light
+                        if (!still && settings.get('goOnly') === true) la = null;          // Go green only: nothing while driving, the light shows once the car stands
                     }
                     if (la) {
                         if (nowT < stopUntil && la.colour !== 'green' && !still) la.stop = true;   // no STOP once the car stands

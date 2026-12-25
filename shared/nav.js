@@ -745,6 +745,13 @@ function start(ctx, log, opts) {
             } catch (e) { return { show: null, giveWay: false }; }
         },
         routing: () => T.routing(),
+        /** The next manoeuvre while a route runs, with its distance in metres; null without one. */
+        next() {
+            try {
+                const m = T.routing() ? T.current(mono()) : null;
+                return m ? { kind: m.kind, dir: m.dir, exitAngle: m.exitAngle, unit: m.unit, metres: metres(m), unreliable: m.unreliable === true } : null;
+            } catch (e) { return null; }
+        },
         /** Alerts the car lists ahead (see alertOf), the kinds seen in its last reply for the app screen. */
         alerts() { try { return T.alerts(mono()); } catch (e) { return []; } },
         kinds() { try { return T.kinds(); } catch (e) { return []; } },
