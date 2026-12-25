@@ -1,12 +1,10 @@
 'use strict';
 /**
- * fuel.js - the fuel's ethanol share and the engine's fuel quality value, read-only (UDS 22) from the engine unit (DME 0x12).
+ * fuel.js - the engine's fuel quality value, read-only (UDS 22) from the engine unit (DME 0x12).
  *
- *   550D  alcohol in the fuel, one byte, 0..255 = 0..100 %
  *   5776  adapted fuel quality, first byte / 256: 0 = RON 98, 1 = RON 91
  * Identifiers, scaling and the retry while the link is busy follow the community "mgu-ethanol" app (public domain, JackieZ123430);
- * F452 (the standard OBD ethanol share) is tried when the unit refuses 550D. NOT YET TRIED ON THIS CAR.
- * Both change only after a fill-up: asked once a minute; with no answer 3 times in a row, every 10 minutes (an unanswered
+ * The ethanol share is not asked: this engine unit does not report it. The value changes only after a fill-up: asked once a minute; with no answer 3 times in a row, every 10 minutes (an unanswered
  * request holds the head unit's diagnostic link for seconds, which the blind spot and battery readings need).
  */
 const { ReadOnlyDiag } = require('./kit/readonly-diag');
@@ -14,7 +12,6 @@ const { ReadOnlyDiag } = require('./kit/readonly-diag');
 const DME = 0x12, EVERY_MS = 60000, RETRY_MS = 30000, SLOW_MS = 600000;
 const BUSY = /TEMPORARILY_NOT_ACCEPTED|BUSY/i, BUSY_MS = 1000, BUSY_TRIES = 8;
 const ITEMS = {
-    ethanol: { did: 0x550D, other: 0xF452, label: 'ethanol', value: (b) => Math.round(b * 100 / 255) },
     ron: { did: 0x5776, label: 'fuel quality', value: (b) => Math.round(98 - 7 * b / 256) },
 };
 
@@ -67,7 +64,6 @@ function createFuel(signals, log, wanted, opts) {
         },
         step,
         get: (k) => s[k].value,
-        why: (k) => s[k].why,
         info: () => Object.keys(ITEMS).map((k) => ITEMS[k].label + ' ' + (s[k].value === null ? s[k].why : s[k].value)).join(' | '),
     };
 }

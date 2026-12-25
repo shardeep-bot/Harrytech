@@ -51,20 +51,22 @@ function createKnock(signals, log, wanted) {
         if (!k) return;
         busy = true; askedAt = now;
         const it = ITEMS[k], x = st[k];
-        let r = null;
-        try { r = await (it.dids ? link.readMany(DME, it.dids, 1500) : link.read(DME, it.did, 1500)); } catch (e) { /* no answer, or the link is busy */ }
+        let r = null, err = null;
+        try { r = await (it.dids ? link.readMany(DME, it.dids, 1500) : link.read(DME, it.did, 1500)); } catch (e) { err = String(e && e.message || e); }
+        // the link is busy with another question (the misfire and fuel readings share it): not a miss, ask again in a moment
+        if (err && /TEMPORARILY_NOT_ACCEPTED|BUSY/i.test(err)) { x.why = 'link busy, trying again'; x.due = now + 1000; busy = false; return; }
         // three unanswered in a row: leave the page's extra questions for a minute (the other readings need the link)
         silent = r ? 0 : silent + 1;
         if (silent >= 3) { rest = now + 60000; silent = 0; }
         if (r && r[0] === 0x62 && r.length >= 3 + it.bytes) {
-            x.value = it.value(r); x.miss = 0; x.due = now + it.every;
+            x.value = it.value(r); x.at = now; x.miss = 0; x.due = now + it.every;
             if (k === 'now') { if (x.value && !was) { seen++; log.info('knock detected (' + seen + ')'); } was = x.value; }
             if (k === 'retard' && Math.abs(x.value) > Math.abs(worst)) worst = x.value;
         } else {
             x.miss++;
             const nrc = r && r[0] === 0x7F ? r[2] : null;
-            x.why = nrc === null ? 'no answer' : 'refused (NRC ' + nrc.toString(16) + ')';
-            x.due = now + (x.miss >= 3 ? SLOW_MS : 30000);
+            x.why = nrc !== null ? 'refused (NRC ' + nrc.toString(16) + ')' : err ? err.slice(0, 40) : 'no answer';
+            x.due = now + (x.miss >= 3 ? (nrc === null ? 60000 : SLOW_MS) : nrc === null ? 5000 : 30000);
             if (x.miss === 1) log.info('knock ' + k + ': ' + x.why);
         }
         busy = false;
@@ -81,12 +83,14 @@ function createKnock(signals, log, wanted) {
         /** what the Diagnostic page's box shows; calling it also says the page is open */
         view(now) {
             shownAt = now === undefined ? Date.now() : now;
-            const v = (k) => st[k].value, six = (p) => [0, 1, 2, 3, 4, 5].map((i) => v(p + i));
+            // a live cylinder reading older than a minute is not shown: better a dash than an old number
+            const live = /^(ign|sig|ref)/;
+            const v = (k) => (live.test(k) && shownAt - st[k].at > 60000 ? null : st[k].value), six = (p) => [0, 1, 2, 3, 4, 5].map((i) => v(p + i));
             const cuts = CUTS.map((d, i) => v('cut' + i)).filter((n) => n !== null);
             const ign = v('ign') || [null, null, null, null, null, null];
             const best = v('ign') ? Math.max.apply(null, ign) : null;
             return {
-                now: v('now'), why: st.now.why, seen, retard: v('retard'), worst, learned: v('learned'), quality: v('quality'),
+                now: v('now'), why: st.now.why, seen, retard: v('retard'), worst, learned: v('learned'), retardWhy: st.retard.why, cutsRead: cuts.length, quality: v('quality'),
                 ign, behind: ign.map((a) => (a === null ? null : best - a)), sig: six('sig'), ref: six('ref'), cuts: cuts.length ? cuts.reduce((a, b) => a + b, 0) : null,
             };
         },

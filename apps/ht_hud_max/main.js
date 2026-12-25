@@ -339,7 +339,7 @@ function startHud(ctx) {
         // 0.7.33: like the rest since 0.7.25, the 12 V (engine unit, every 10 s) and the gearbox oil (gearbox unit, every 5 s) are no longer
         // asked in P with the engine off, so a parked car's units are not kept awake by the HUD (they were the two left out)
         try { battery12 = new Battery12(ctx, log, () => clientVisible() && !parkedOff()).start(); } catch (e) { log.info('12 V off: ' + (e && e.message || e)); }
-        // ethanol share and fuel quality from the engine unit, for the Diagnostic page only (fuel.js): not while parked with the engine off, nor in reverse (parking sensors first)
+        // fuel quality from the engine unit, for the Diagnostic page only (fuel.js): not while parked with the engine off, nor in reverse (parking sensors first)
         let fuel = null;
         try { fuel = createFuel(ctx.signals, log, () => clientVisible() && !isDemo() && !parkedOff() && car.data().stage !== 'R').start(); } catch (e) { log.info('fuel readings off: ' + (e && e.message || e)); }
         // knock and fuel quality record, for the Diagnostic page only (knock.js): asked only with the engine running, not in reverse
@@ -989,7 +989,7 @@ function startHud(ctx) {
             add('TURN DATA', () => { const x = nf(); return x ? x.rest : '__skip__'; });
             const ts = route.seen;
             if (ts && ts.items && ts.items.length) ts.items.slice(0, 2).forEach((x, i) => add(i ? '' : 'TRAFFIC ' + Math.round((Date.now() - ts.at) / 60000) + ' min ago', x.raw + '  ' + x.m + ' m ahead' + (x.len ? '  length ' + x.len + ' m' : '') + (x.jam !== undefined ? '  jam ' + x.jam : '') + (x.body ? '  ' + String(x.body).slice(0, 140) : '')));
-            const fk = { fuel: fuel ? { ron: fuel.get('ron'), ethanol: fuel.get('ethanol'), ethanolWhy: fuel.why('ethanol') } : null, knock: knock ? knock.view() : null };
+            const fk = { fuel: fuel ? { ron: fuel.get('ron') } : null, knock: knock ? knock.view() : null };
             return { rows, log: logBuf.slice(), fk };
         };
         const diag = () => ({ rpmLine: rpmInfo(), wheels: slip ? slip.info() : 'wheel speeds: off', route: routeLine(), car: carEta ? carEta.info() : 'car trip figures: not started yet (30 s after start)', rear: rear && settings.get('showRearSteer') !== false ? rear.info() : '', alerts: alertInfo() });
