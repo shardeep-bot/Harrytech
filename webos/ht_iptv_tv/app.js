@@ -390,20 +390,22 @@
     const liveFor = async (l, cat) => (inUse(l) ? liveIn(cat) : cached('ml' + l.id + ':' + cat, async () => arr(await apiFor(l, { action: 'get_live_streams', category_id: cat })).filter((x) => x && x.stream_id)
         .map((x) => ({ id: x.stream_id, name: clean(x.name), icon: /^https?:/i.test(x.stream_icon || '') ? x.stream_icon : '' }))));
     const tileName = (i) => (multi.slots[i] ? favName(multi.slots[i]) : '');
-    function tileStop(t) { t.run = (t.run || 0) + 1; if (t.sw) { t.sw.stop(); t.sw = null; } if (t.can) { t.can.remove(); t.can = null; } if (t.relay) { relayCall('close', { id: t.relay }); t.relay = null; } if (multi && multi.relayAt === t) multi.relayAt = null; if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
-    function multiStop() { if (!multi) return; clearInterval(multi.timer); multi.later.forEach(clearTimeout); multi.tiles.forEach(tileStop); if (multi.audio) multi.audio.close().catch(() => {}); multi = null; }
+    function tileStop(t) { t.run = (t.run || 0) + 1; if (t.native) { t.native = false; window.HTNative.tileStop(t.i); } if (t.sw) { t.sw.stop(); t.sw = null; } if (t.can) { t.can.remove(); t.can = null; } if (t.relay) { relayCall('close', { id: t.relay }); t.relay = null; } if (multi && multi.relayAt === t) multi.relayAt = null; if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
+    function multiStop() { if (!multi) return; clearInterval(multi.timer); multi.later.forEach(clearTimeout); multi.tiles.forEach(tileStop); document.documentElement.classList.remove('mv', 'mvfull'); if (multi.audio) multi.audio.close().catch(() => {}); multi = null; }
     function stopTiles() { multi.later.forEach(clearTimeout); multi.later = []; multi.tiles.forEach(tileStop); }
     /* the TV player's picture first, then the app's own (the account may need a moment to let the last stream go) */
     function startTiles(wait) {
         stopTiles();
-        [multi.hw, 1 - multi.hw].forEach((i, n) => { if (multi.slots[i]) multi.later.push(setTimeout(() => { if (multi && !P) tileStart(i); }, wait + n * 1500)); });
+        const order = nativeTiles() ? multi.tiles.map((t, i) => i) : [multi.hw, 1 - multi.hw];
+        order.forEach((i, n) => { if (multi.slots[i]) multi.later.push(setTimeout(() => { if (multi && !P) tileStart(i); }, wait + n * 1500)); });
     }
-    function multiSound(i) { if (!multi) return; multi.sound = i; multi.tiles.forEach((t, j) => { if (t.v) t.v.muted = j !== i; if (t.sw) t.sw.mute(j !== i); t.el.classList.toggle('sound', j === i && !!multi.slots[j]); }); }
+    function multiSound(i) { if (!multi) return; multi.sound = i; if (nativeTiles()) window.HTNative.tileSound(i); multi.tiles.forEach((t, j) => { if (t.v) t.v.muted = j !== i; if (t.sw) t.sw.mute(j !== i); t.el.classList.toggle('sound', j === i && !!multi.slots[j]); }); }
     /* again: the same channel once more after it stood still. One picture at a time goes through the relay, as full screen
        does (it keeps a stream going over the provider's breaks); the others come straight from the provider */
     function tileStart(i, again) {
         const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i]; tileStop(t); t.parked = false; if (!x) return;
         if (!again) { t.tries = 0; t.played = false; t.plain = false; }
+        if (nativeTiles()) { nativeStart(i, again); return; }
         if (i !== multi.hw) { softStart(i, again); return; }
         const v = h('video'); v.autoplay = true; v.muted = multi.sound !== i; t.v = v; t.last = -1; t.since = t.from = Date.now(); let other = false;
         t.msg.textContent = again ? 'Reconnecting...' : 'Opening...'; t.pic.appendChild(v);
@@ -426,6 +428,23 @@
             });
         }).catch(() => { if (t.v === v) tilePark(i); });
     }
+    /* the picture's box as parts of the screen */
+    const partOf = (el) => { const r = el.getBoundingClientRect(); return [r.left / 1920, r.top / 1080, r.width / 1920, r.height / 1080]; };
+    function nativeStart(i, again) {
+        const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i], run = t.run;
+        t.since = t.from = Date.now(); t.last = 0; t.at = 0;
+        t.msg.textContent = again ? 'Reconnecting...' : 'Opening...';
+        urlFor(l, x.id, 'ts').then((u) => {
+            if (!multi || t.run !== run) return;
+            const box = multi.full === i ? [0, 0, 1, 1] : partOf(t.el);
+            t.native = true; window.HTNative.tile(i, u.replace(/\.m3u8(\?.*)?$/, '.ts'), box[0], box[1], box[2], box[3]);
+            window.HTNative.tileSound(multi.sound);
+        }).catch(() => { if (multi && t.run === run) tilePark(i); });
+    }
+    window.HTTiles = {
+        state: (i, s) => { const t = multi && multi.tiles[i]; if (!t || !t.native) return; if (s === 'playing') t.msg.textContent = ''; else tileLost(i); },
+        time: (i, at) => { const t = multi && multi.tiles[i]; if (t && t.native) t.at = at; }
+    };
     function softStart(i, again) {
         const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i], run = t.run;
         const can = h('canvas'); t.can = can; t.pic.appendChild(can); t.since = t.from = Date.now(); t.last = 0; t.mute = false;
@@ -463,10 +482,10 @@
         if (!multi || P) return;
         const now = Date.now();
         multi.tiles.forEach((t, i) => {
-            const at = t.v ? t.v.currentTime : t.sw ? t.sw.shown() : null;
+            const at = t.v ? t.v.currentTime : t.sw ? t.sw.shown() : t.native ? t.at : null;
             if (at === null) return;
             if (at !== t.last && at > 0) { t.last = at; t.since = now; t.played = true; if (now - t.from > 60000) t.tries = 0; return; }
-            if (now - t.since >= (t.relay || t.sw ? 20000 : t.played ? 10000 : 14000)) tileLost(i);
+            if (now - t.since >= (t.relay || t.sw || t.native ? 20000 : t.played ? 10000 : 14000)) tileLost(i);
         });
     }
     function tilePaint(i) {
@@ -487,6 +506,10 @@
     /* one picture over the whole screen; Back or OK returns */
     function tileFull(i) {
         const t = multi.tiles[i], x = multi.slots[i];
+        if (nativeTiles()) {                                            // the running picture is only made larger
+            multi.full = i; t.el.classList.add('full'); t.el.parentNode.classList.add('hasfull'); document.documentElement.classList.add('mvfull');
+            window.HTNative.tileBox(i, 0, 0, 1, 1, true); multiSound(i); return;
+        }
         if (inUse(multi.src[i])) {                                     // the playlist in use: the normal full-screen player
             const list = favs.ch.filter((f) => String(f.id) === String(x.id)).length ? favs.ch : [x];
             multi.back = i; stopTiles(); playLive(list, list.map((f) => String(f.id)).indexOf(String(x.id))); return;
@@ -494,7 +517,12 @@
         multi.full = i; multi.wasHw = multi.hw; multi.hw = i; stopTiles(); t.el.classList.add('full'); t.el.parentNode.classList.add('hasfull'); tileStart(i); multiSound(i);
     }
     function tileUnfull() {
-        const i = multi.full, t = multi.tiles[i]; multi.full = null; multi.hw = multi.wasHw;
+        const i = multi.full, t = multi.tiles[i]; multi.full = null;
+        if (nativeTiles()) {
+            t.el.classList.remove('full'); t.el.parentNode.classList.remove('hasfull'); document.documentElement.classList.remove('mvfull');
+            const b = partOf(t.el); window.HTNative.tileBox(i, b[0], b[1], b[2], b[3], false); setFocus(t.el); return;
+        }
+        multi.hw = multi.wasHw;
         t.el.classList.remove('full'); t.el.parentNode.classList.remove('hasfull'); setFocus(t.el); startTiles(1500);
     }
     function tileOk(i) {
@@ -569,7 +597,8 @@
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'live';
-    const RAIL = [['rec', 'Recommended'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series']].concat(window.HTAndroid ? [] : [['multi', 'Multiview']], [['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']]);
+    const RAIL = [['rec', 'Recommended'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['multi', 'Multiview'], ['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']];
+    const nativeTiles = () => !!(window.HTNative && window.HTNative.tile);       // Google TV: Android's own player for each picture
     const IC = {
         home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
         live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
@@ -587,7 +616,7 @@
     function drawRail() {
         clear(rail);
         const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon-red.png" alt="HT IPTV">'; rail.appendChild(lg);
-        RAIL.filter((r) => r[0] !== 'multi' || (lists || []).length > 1).forEach((r) => {
+        RAIL.filter((r) => r[0] !== 'multi' || ((lists || []).length > 1 && (!window.HTAndroid || nativeTiles()))).forEach((r) => {
             const b = h('div', 'rb' + (r[0] === railKey ? ' on' : '')); b.innerHTML = '<svg viewBox="0 0 24 24">' + IC[r[0]] + '</svg>'; b.appendChild(h('span', '', r[1]));
             onClick(b, () => { stack = []; open(r[0]); });
             rail.appendChild(b);
@@ -1054,19 +1083,20 @@
             const f = sv.querySelector('.card'); if (f) setFocus(f);
         },
         multi() {
-            const src = (lists || []).slice(0, 2);
+            const src = (lists || []).slice(0, nativeTiles() ? 4 : 2);
             main.appendChild(h('h1', '', 'Multiview'));
             if (src.length < 2) { main.appendChild(h('div', 'msg', 'Multiview needs two playlists. Add one under Playlists.')); return; }
             const warn = h('div', 'mwarn', 'Multiview is not fully supported on webOS. The second picture works with many HD and SD channels, not with all.');
-            const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid n2');
-            main.appendChild(warn); main.appendChild(note); main.appendChild(grid);
+            const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid n' + src.length);
+            if (!nativeTiles()) main.appendChild(warn); main.appendChild(note); main.appendChild(grid);
             const picks = S.get('multipick', {});
-            multi = { src: src, slots: src.map((l) => picks[l.id] || null), tiles: [], sound: 0, later: [], note: note, full: null, hw: 0, cannot: [false, false], audio: window.AudioContext ? new window.AudioContext() : null };
+            multi = { src: src, slots: src.map((l) => picks[l.id] || null), tiles: [], sound: 0, later: [], note: note, full: null, hw: 0, cannot: [false, false], audio: !nativeTiles() && window.AudioContext ? new window.AudioContext() : null };
+            document.documentElement.classList.add('mv');
             multi.slots.forEach((x, i) => {
                 const el = onClick(h('div', 'mtile'), () => tileOk(i)), pic = h('div', 'mpic'), msg = h('div', 'mmsg'), name = h('div', 'mname');
                 el.appendChild(pic); el.appendChild(msg); el.appendChild(name); el.appendChild(h('div', 'mspk'));
                 el._onfocus = () => multiSound(i);
-                multi.tiles.push({ el: el, pic: pic, msg: msg, name: name, v: null }); grid.appendChild(el); tilePaint(i);
+                multi.tiles.push({ i: i, el: el, pic: pic, msg: msg, name: name, v: null }); grid.appendChild(el); tilePaint(i);
             });
             startTiles(300);
             multi.timer = setInterval(multiWatch, 2000);
@@ -1331,9 +1361,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.7.0';
+    const APP_VERSION = '1.7.1';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.7.1', date: '25 Dec 2026', notes: [
+            'New look: black, white and the logo red. What you select and your progress are marked in red.',
+            'Google TV: Multiview, using the box\'s own players. Sound comes from the selected picture.'] },
         { v: '1.7.0', date: '25 Dec 2026', notes: [
             'Multiview shows two pictures at once, with sound from the highlighted one.',
             'Not fully supported on webOS: the second picture needs an HD or SD channel.'] },
@@ -1341,9 +1374,7 @@
             'A playlist that sends no posters borrows them from your other playlist.',
             'Multiview no longer flips between its two pictures.'] },
         { v: '1.6.1', date: '25 Dec 2026', notes: [
-            'Multiview shows one picture for each playlist. It appears when you have two or more.'] },
-        { v: '1.6.0', date: '25 Dec 2026', notes: [
-            'Multiview: up to four channels on one screen, sound from the highlighted one.'] }
+            'Multiview shows one picture for each playlist. It appears when you have two or more.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');

@@ -42,6 +42,8 @@
     var net = { at: 0, bytes: 0, mbps: 0 };
 
     window.HTAndroid = {
+        tileState: function (i, what) { if (window.HTTiles) window.HTTiles.state(i, what); },
+        tileTime: function (i, at) { if (window.HTTiles) window.HTTiles.time(i, at); },
         exit: function () { if (opened) { N.close(); opened = false; } N.exit(); },
         on: function (name, state) {
             if (!opened) return;                                   // a late word from a stream already closed
@@ -82,7 +84,10 @@
     /* while something plays, the page is see-through so the picture underneath shows */
     var css = document.createElement('style');
     css.textContent = 'html.playing, html.playing body, html.playing #player, html.playing #video { background: transparent !important; }'
-        + 'html.playing #app { visibility: hidden; } #video { opacity: 0; }';
+        + 'html.playing #app { visibility: hidden; } #video { opacity: 0; }'
+        // Multiview: Android's players lie under the page, so the page is see-through where the pictures are
+        + 'html.mv, html.mv body, html.mv .mtile, html.mv .mtile.f.focus { background: transparent !important; } html.mv #main { animation: none; }'
+        + 'html.mvfull #app > *:not(#main), html.mvfull #main > *:not(.mgrid) { visibility: hidden; } html.mvfull .mtile:not(.full) { visibility: hidden; }';
     document.head.appendChild(css);
     new MutationObserver(function () { document.documentElement.classList.toggle('playing', !player.classList.contains('hidden')); })
         .observe(player, { attributes: true, attributeFilter: ['class'] });

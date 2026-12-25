@@ -62,6 +62,98 @@ public class MainActivity extends Activity {
     private PairServer pair;
     private volatile boolean pairing;
 
+    /* Multiview: one player of Android's own for each picture, under the page, which leaves a hole where each one is */
+    private static final int TILES = 4;
+    private final ExoPlayer[] tiles = new ExoPlayer[TILES];
+    private final PlayerView[] tileViews = new PlayerView[TILES];
+    private int tileSound;
+    private boolean ticking;
+
+    private final Runnable tileTick = new Runnable() {
+        @Override
+        public void run() {
+            boolean any = false;
+            for (int i = 0; i < TILES; i++) {
+                if (tiles[i] == null) continue;
+                any = true;
+                js("tileTime(" + i + "," + (tiles[i].getCurrentPosition() / 1000.0) + ")");
+            }
+            ticking = any;
+            if (any) ui.postDelayed(this, 1000);
+        }
+    };
+
+    private void place(View v, double x, double y, double w, double h) {
+        View root = (View) screen.getParent();
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams((int) Math.round(w * root.getWidth()), (int) Math.round(h * root.getHeight()));
+        at.leftMargin = (int) Math.round(x * root.getWidth());
+        at.topMargin = (int) Math.round(y * root.getHeight());
+        v.setLayoutParams(at);
+    }
+
+    private void tileOpen(final int i, String url, double x, double y, double w, double h) {
+        tileClose(i);
+        FrameLayout root = (FrameLayout) screen.getParent();
+        screen.setVisibility(View.INVISIBLE);                 // two video surfaces must not lie over each other
+        PlayerView view = new PlayerView(this);
+        view.setUseController(false);
+        view.setFocusable(false);
+        view.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        view.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        root.addView(view, 1);
+        place(view, x, y, w, h);
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(agent).setAllowCrossProtocolRedirects(true);
+        DefaultLoadControl load = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10000, 20000, 2000, 3000)
+                .setTargetBufferBytes(24 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build();
+        final ExoPlayer p = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+                .setLoadControl(load)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
+                .build();
+        tiles[i] = p;
+        tileViews[i] = view;
+        view.setPlayer(p);
+        p.addListener(new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (tiles[i] != p) return;
+                if (state == Player.STATE_READY) js("tileState(" + i + ",'playing')");
+                if (state == Player.STATE_ENDED) js("tileState(" + i + ",'ended')");
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                if (tiles[i] == p) js("tileState(" + i + ",'error')");
+            }
+        });
+        p.setVolume(tileSound == i ? 1f : 0f);
+        MediaItem item = MediaItem.fromUri(Uri.parse(url));
+        if (url.split("\\?")[0].toLowerCase().endsWith(".ts")) {
+            final LiveJoinSource.Stats stats = new LiveJoinSource.Stats();
+            p.setMediaSource(new ProgressiveMediaSource.Factory(() -> new LiveJoinSource(agent, stats))
+                    .createMediaSource(item.buildUpon().setMimeType(MimeTypes.VIDEO_MP2T).build()));
+        } else {
+            p.setMediaItem(item);
+        }
+        p.prepare();
+        p.setPlayWhenReady(true);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!ticking) { ticking = true; ui.postDelayed(tileTick, 1000); }
+    }
+
+    private void tileClose(int i) {
+        if (tiles[i] == null) return;
+        tileViews[i].setPlayer(null);
+        ((ViewGroup) tileViews[i].getParent()).removeView(tileViews[i]);
+        tiles[i].release();
+        tiles[i] = null;
+        tileViews[i] = null;
+        for (ExoPlayer p : tiles) if (p != null) return;
+        screen.setVisibility(View.VISIBLE);
+    }
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -338,6 +430,35 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void seek(double seconds) { ui.post(() -> { if (player != null) player.seekTo((long) (seconds * 1000)); }); }
 
+        @JavascriptInterface
+        public void tile(int i, String url, double x, double y, double w, double h) {
+            ui.post(() -> {
+                if (i < 0 || i >= TILES || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+                tileOpen(i, url, x, y, w, h);
+            });
+        }
+
+        @JavascriptInterface
+        public void tileStop(int i) { ui.post(() -> { if (i >= 0 && i < TILES) tileClose(i); }); }
+
+        @JavascriptInterface
+        public void tileSound(int i) {
+            ui.post(() -> {
+                tileSound = i;
+                for (int k = 0; k < TILES; k++) if (tiles[k] != null) tiles[k].setVolume(k == i ? 1f : 0f);
+            });
+        }
+
+        /** One picture over the whole screen (the others are only hidden, so they keep their connection), or back. */
+        @JavascriptInterface
+        public void tileBox(int i, double x, double y, double w, double h, boolean alone) {
+            ui.post(() -> {
+                if (i < 0 || i >= TILES || tiles[i] == null) return;
+                for (int k = 0; k < TILES; k++) if (tileViews[k] != null) tileViews[k].setVisibility(!alone || k == i ? View.VISIBLE : View.INVISIBLE);
+                place(tileViews[i], x, y, w, h);
+            });
+        }
+
         /** Smart buffer: play a little slower (the pitch is kept) so that the buffer ahead grows. */
         @JavascriptInterface
         public void rate(double speed) { ui.post(() -> { if (player != null) player.setPlaybackSpeed((float) speed); }); }
@@ -370,6 +491,7 @@ public class MainActivity extends Activity {
         super.onStop();
         js("leave()");                 // stop and remember the place: the connection is not held in the background
         release();
+        for (int i = 0; i < TILES; i++) tileClose(i);
         pair.stop();                   // no sign-in page while the app is not on screen
     }
 
