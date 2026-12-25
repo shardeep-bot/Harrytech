@@ -255,3 +255,20 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .narrow .card.po.f.focus .tt, .narrow .card.po.f.focus .ye { text-shadow: 0 2px 8px #000; }
 .narrow .card.po.f.focus { transform-origin: 50% 40%; }
 .narrow .card.po .tt, .narrow .card.po .ye { position: relative; z-index: 2; }
+
+.mnote { position: absolute !important; left: 300px; top: 62px; display: none; }
+.mgrid { display: grid; grid-template-columns: 790px 790px; grid-auto-rows: 436px; gap: 14px; margin-top: 30px; }
+.mtile, .mtile.f.focus { position: relative; border-radius: 16px; overflow: hidden; background: #111217; transform: none; }
+.mtile.f.focus { box-shadow: 0 0 0 5px #fff, 0 0 40px rgba(124,92,255,.7); z-index: 5; }
+.mpic, .mpic video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.mmsg { position: absolute; left: 0; right: 0; top: 44%; text-align: center; font-size: 28px; color: #c9cede; text-shadow: 0 2px 8px #000; }
+.mname { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 18px 12px; font-size: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(transparent, rgba(0,0,0,.85)); }
+.mtile.empty .mname { display: none; }
+.mspk { position: absolute; right: 12px; top: 12px; background: #e11d2e; color: #fff; font-size: 18px; font-weight: 800; border-radius: 8px; padding: 4px 10px; display: none; }
+.mtile.sound .mspk { display: block; }
+.mpick { position: absolute !important; left: 460px; top: 120px; width: 700px; height: 920px; padding: 30px 34px; border-radius: 28px; background: #1b1c22; box-shadow: 0 30px 90px rgba(0,0,0,.9); z-index: 40 !important; }
+.mgroup { font-size: 30px; font-weight: 700; text-align: center; margin: 14px 0; color: #8fb4ff; }
+.mlist { height: 730px; overflow: hidden; padding: 6px 8px; }
+.mrow { font-size: 28px; padding: 13px 20px; border-radius: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mrow.f.focus { transform: none; box-shadow: none; background: linear-gradient(90deg, var(--a1), var(--a2)); }
+#main:not(.loginmain) > h1 + .mnote { display: block; left: 300px; top: 1040px; font-size: 20px; color: var(--mute); }

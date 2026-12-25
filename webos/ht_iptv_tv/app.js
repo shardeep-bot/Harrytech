@@ -363,7 +363,100 @@
             playPreview(box, msg, id, false);
         }, wait);
     }
-    document.addEventListener('visibilitychange', () => { if (document.hidden) stopPreview(); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { stopPreview(); if (multi) multi.tiles.forEach(tileStop); }
+        else if (multi && !P) multi.slots.forEach((x, i) => { if (x && !multi.tiles[i].parked) tileStart(i); });
+    });
+    /* ---------- Multiview: four channels at once, sound from the highlighted one (LG). How many pictures really run
+       depends on the TV and on the provider: a picture that stands still is let go and can be swapped back in with OK ---------- */
+    let multi = null;                                  // { slots, tiles, sound, limit, timer, later }
+    const tileName = (i) => (multi.slots[i] ? favName(multi.slots[i]) : '');
+    function tileStop(t) { if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
+    function multiStop() { if (!multi) return; clearInterval(multi.timer); multi.later.forEach(clearTimeout); multi.tiles.forEach(tileStop); multi = null; }
+    function multiSound(i) { if (!multi) return; multi.sound = i; multi.tiles.forEach((t, j) => { if (t.v) t.v.muted = j !== i; t.el.classList.toggle('sound', j === i && !!multi.slots[j]); }); }
+    function tileStart(i) {
+        const t = multi.tiles[i], x = multi.slots[i]; tileStop(t); t.parked = false; if (!x) return;
+        const v = h('video'); v.autoplay = true; v.muted = multi.sound !== i; t.v = v; t.last = -1; t.since = t.from = Date.now(); t.tried = false;
+        t.msg.textContent = 'Opening...'; t.pic.appendChild(v);
+        const go = (ext) => { v.src = urlLive(x.id, ext); v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* the watch below reports it */ }); };
+        v.addEventListener('playing', () => { if (t.v === v) t.msg.textContent = ''; });
+        v.addEventListener('error', () => { if (t.v !== v) return; if (!t.tried) { t.tried = true; go('ts'); return; } tilePark(i); });
+        go('m3u8');
+    }
+    function tilePark(i) {
+        const t = multi.tiles[i]; tileStop(t); t.parked = true;
+        t.msg.textContent = 'Not playing. Press OK to watch this one.';
+    }
+    function multiWatch() {
+        if (!multi || P) return;
+        const now = Date.now(); let running = 0, filled = 0;
+        multi.tiles.forEach((t, i) => {
+            if (multi.slots[i]) filled++;
+            if (!t.v) return;
+            if (t.v.currentTime !== t.last && t.v.currentTime > 0) { t.last = t.v.currentTime; t.since = now; running++; return; }
+            if (now - t.since >= 14000) { tilePark(i); multi.parkedOnce = true; }
+        });
+        if (multi.parkedOnce && running) multi.limit = running;
+        multi.note.textContent = multi.parkedOnce && filled > running ? running + ' of ' + filled + ' playing: your TV or your provider allows no more at once.' : 'OK: choose or change a channel.  Sound follows the highlight.';
+    }
+    /* OK on a picture that is not running: give it the place of the one that has run longest */
+    function tileSwap(i) {
+        const on = multi.tiles.map((t, j) => [t, j]).filter((a) => a[0].v).sort((a, b) => a[0].from - b[0].from);
+        if (multi.limit && on.length >= multi.limit) tilePark(on[0][1]);
+        tileStart(i); multiSound(i);
+    }
+    function tilePaint(i) {
+        const t = multi.tiles[i], x = multi.slots[i];
+        t.name.textContent = tileName(i); t.el.classList.toggle('empty', !x); t.msg.textContent = x ? '' : '+  Choose a channel';
+        if (!x) return;
+        api({ action: 'get_short_epg', stream_id: String(x.id), limit: '1' }).then((j) => {
+            const e = arr(j && j.epg_listings)[0];
+            if (e && multi && multi.slots[i] === x) t.name.textContent = favName(x) + '  \u00b7  ' + clean(b64(e.title));
+        }).catch(() => { /* no guide: fine */ });
+    }
+    function tileSet(i, x) {
+        multi.slots[i] = x ? { id: x.id, name: x.name, alias: x.alias, icon: x.icon } : null; S.set(own('multi'), multi.slots);
+        tileStop(multi.tiles[i]); tilePaint(i);
+        if (x) { if (multi.limit) tileSwap(i); else tileStart(i); }
+        multiSound(i);
+    }
+    function tileOk(i) {
+        const t = multi.tiles[i], x = multi.slots[i];
+        if (!x) { picker(i); return; }
+        if (t.parked) { tileSwap(i); return; }
+        closeMenu(); menuEl = h('div', 'fmenu'); menuEl.appendChild(h('h2', '', tileName(i)));
+        const shut = () => { closeMenu(); setFocus(t.el); };
+        const add = (label, fn) => menuEl.appendChild(onClick(h('div', 'btn alt', label), fn));
+        add('Full screen', () => { closeMenu(); const list = multi.slots.filter(Boolean); multi.back = i; multi.tiles.forEach(tileStop); playLive(list, list.indexOf(x)); });
+        add('Change channel', () => { closeMenu(); picker(i); });
+        add('Remove', () => { closeMenu(); tileSet(i, null); setFocus(t.el); });
+        add('Cancel', shut);
+        menuEl._back = shut; main.appendChild(menuEl); setFocus(menuEl.querySelector('.f'));
+    }
+    /* the channel picker: left and right change the group, up and down the channel */
+    function picker(i) {
+        const t = multi.tiles[i];
+        closeMenu(); const box = h('div', 'mpick'); menuEl = box;
+        box.appendChild(h('h2', '', 'Choose a channel'));
+        const group = h('div', 'mgroup'), list = h('div', 'mlist'); box.appendChild(group); box.appendChild(list);
+        const groups = [{ id: 'fav', name: 'Favourites' }]; let at = favs.ch.length ? 0 : 1, run = 0;
+        async function show() {
+            const g = groups[at], mine = ++run; group.textContent = '\u25c0   ' + g.name + '   \u25b6'; clear(list); list.appendChild(h('div', 'msg', 'Loading...'));
+            let items = [];
+            try { items = g.id === 'fav' ? favs.ch : await liveIn(g.id); } catch (e) { items = []; }
+            if (menuEl !== box || mine !== run) return;
+            clear(list);
+            items.slice(0, 400).forEach((x) => list.appendChild(onClick(h('div', 'mrow', favName(x)), () => { closeMenu(); setFocus(t.el); tileSet(i, x); })));
+            if (!items.length) list.appendChild(h('div', 'msg', 'No channels here. Press left or right for another group.'));
+            const f = list.querySelector('.f'); if (f) setFocus(f); else setFocus(null);
+        }
+        box._side = (d) => { at = (at + d + groups.length) % groups.length; show(); };
+        box._back = () => { closeMenu(); setFocus(t.el); };
+        group.addEventListener('click', (e) => { e.stopPropagation(); box._side(1); });
+        main.appendChild(box);
+        liveCats().then((c) => { shapeCats('live', c).forEach((x) => groups.push(x)); if (menuEl !== box) return; if (at >= groups.length) at = 0; show(); }).catch(() => { at = 0; show(); });
+    }
+
     /* move, rename, remove */
     function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
     function favMenu(row) {
@@ -396,7 +489,7 @@
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'live';
-    const RAIL = [['rec', 'Recommended'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']];
+    const RAIL = [['rec', 'Recommended'], ['favs', 'Favourites'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series']].concat(window.HTAndroid ? [] : [['multi', 'Multiview']], [['lists', 'Playlists'], ['settings', 'Settings'], ['news', 'Updates']]);
     const IC = {
         home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
         live: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3M8 3l4 3 4-3"/>',
@@ -404,6 +497,7 @@
         series: '<rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 4h14v13M9 12l3 2-3 2z"/>',
         favs: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
         rec: '<path d="M7 11v9H4v-9zM7 11l4-8c2 0 3 1 2.500 3L13 9h6c1.500 0 2 1 1.700 2.300l-2 7c-.3 1-1 1.700-2.200 1.700H7"/>',
+        multi: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/>',
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
         settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
         lists: '<path d="M4 6h12M4 12h12M4 18h8M18 14v6l4-3z"/>',
@@ -464,7 +558,7 @@
         return true;
     }
     function open(view, arg, keepStack) {
-        stopPreview(); closeMenu(); moving = null; if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
+        multiStop(); stopPreview(); closeMenu(); moving = null; if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
         top.classList.toggle('hidden', view === 'login'); filterBtns.forEach((b) => b.classList.toggle('hidden', view === 'login')); if (view !== 'search') top.value = '';
         if (here && keepStack) stack.push(leave());
         here = { view: view, arg: arg };
@@ -502,9 +596,10 @@
         return open(here.view, here.arg).then(() => { const e = findSpot(k); if (e) setFocus(e); });
     }
     function back() {
+        multiStop();
         if (stack.length) {
             const p = stack.pop(), left = here && here.view;
-            if (p.here.view === 'favs' || left === 'custom' || left === 'langs') { here = p.here; redraw(p.key); return true; }
+            if (p.here.view === 'favs' || p.here.view === 'multi' || left === 'custom' || left === 'langs') { here = p.here; redraw(p.key); return true; }
             here = p.here; searchRun = p.run; if (railKey !== p.rail) { railKey = p.rail; drawRail(); }
             clear(main); main.className = p.cls; p.nodes.forEach((n) => main.appendChild(n));
             top.classList.toggle('hidden', here.view === 'login'); filterBtns.forEach((b) => b.classList.toggle('hidden', here.view === 'login')); top.value = p.q;
@@ -860,6 +955,22 @@
             });
             const f = sv.querySelector('.card'); if (f) setFocus(f);
         },
+        multi() {
+            main.appendChild(h('h1', '', 'Multiview'));
+            const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid');
+            main.appendChild(note); main.appendChild(grid);
+            const saved = S.get(own('multi'), []);
+            multi = { slots: [0, 1, 2, 3].map((i) => saved[i] || null), tiles: [], sound: 0, limit: 0, later: [], note: note };
+            multi.slots.forEach((x, i) => {
+                const el = onClick(h('div', 'mtile'), () => tileOk(i)), pic = h('div', 'mpic'), msg = h('div', 'mmsg'), name = h('div', 'mname');
+                el.appendChild(pic); el.appendChild(msg); el.appendChild(name); el.appendChild(h('div', 'mspk', 'SOUND'));
+                el._onfocus = () => multiSound(i);
+                multi.tiles.push({ el: el, pic: pic, msg: msg, name: name, v: null }); grid.appendChild(el); tilePaint(i);
+                if (x) multi.later.push(setTimeout(() => { if (multi && !P) tileStart(i); }, 300 + i * 1500));      // one after another
+            });
+            multi.timer = setInterval(multiWatch, 2000);
+            setFocus(multi.tiles[0].el);
+        },
         movies(arg) { return shelves('movie', arg); },
         series(arg) { return shelves('series', arg); },
         async 'vod-grid'(arg) {
@@ -1073,7 +1184,7 @@
     function remove(l) {
         lists.splice(lists.indexOf(l), 1); S.set('lists', lists);
         const sfx = l.id === 'p0' ? '' : '.' + l.id;
-        ['favs', 'resume', 'catpref', 'history', 'rec'].forEach((k) => S.del(k + sfx));
+        ['favs', 'resume', 'catpref', 'history', 'rec', 'multi'].forEach((k) => S.del(k + sfx));
         if (acc && l.id === acc.id) {
             if (lists.length) { use(lists[0]); open('lists'); return; }
             acc = null; S.del('acc'); m3u = null; for (const k in cache) delete cache[k]; stack = []; here = null; open('login'); return;
@@ -1119,9 +1230,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.5.0';
+    const APP_VERSION = '1.6.0';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.6.0', date: '25 Dec 2026', notes: [
+            'Multiview: up to four channels on one screen, sound from the highlighted one.'] },
         { v: '1.5.0', date: '25 Dec 2026', notes: [
             'Recommended: five films and five series picked from what you have watched and saved.',
             'The highlighted poster is raised, with its description on the right, also in Favourites.'] },
@@ -1132,9 +1245,6 @@
         { v: '1.4.2', date: '25 Dec 2026', notes: [
             'Channel numbers run down the columns.',
             'Live TV has the same three columns and preview, under the categories.'] },
-        { v: '1.4.1', date: '25 Dec 2026', notes: [
-            'Favourites: smaller channel buttons, three across, so more channels fit without scrolling.',
-            'The preview no longer stops: it now plays the same way as full screen.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1451,6 +1561,11 @@
             const g = main.querySelector('.favrows');
             if (g && g._list === was.list) { g._need(was.idx); if (g._els[was.idx]) setFocus(g._els[was.idx]); }
         }
+        if (!silent && here && here.view === 'multi' && multi) {                  // back from full screen: the pictures start again
+            multi.parkedOnce = false; multi.limit = 0; const i = multi.back || 0;
+            multi.slots.forEach((x, j) => { if (x) multi.later.push(setTimeout(() => { if (multi && !P) tileStart(j); }, j * 1200)); });
+            setFocus(multi.tiles[i].el);
+        }
         if (!silent && here && (here.view === 'favs')) redraw(favTab === 'ch' ? null : spot(cur));
     }
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
@@ -1538,6 +1653,7 @@
         }
         if (menuEl) {                                            // the menu keeps the highlight until it is closed
             if (isBack) { e.preventDefault(); menuEl._back(); return; }
+            if (menuEl._side && (k === K.LEFT || k === K.RIGHT)) { e.preventDefault(); menuEl._side(k === K.LEFT ? -1 : 1); return; }
             if (k === K.UP || k === K.DOWN) { e.preventDefault(); const l = Array.prototype.slice.call(menuEl.querySelectorAll('.f')); setFocus(l[Math.max(0, Math.min(l.length - 1, l.indexOf(cur) + (k === K.UP ? -1 : 1)))]); return; }
             if (k === K.OK && cur && !inInput) { e.preventDefault(); if (!e.repeat && !okHeld && cur._ok) cur._ok(); }
             return;
