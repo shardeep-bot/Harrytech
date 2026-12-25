@@ -59,7 +59,7 @@
 
     window.SoftPlay = function (o) {
         const g = o.canvas.getContext('2d'), ctl = new AbortController();
-        let over = false, video = [], sound = [], frames = [], dec = null, adec = null, codec = '', anchor = null, shown = 0, waited = 0, gain = null, soundOk = null, timer = null, aConf = '', stamps = [];
+        let over = false, video = [], sound = [], frames = [], dec = null, adec = null, codec = '', anchor = null, shown = 0, waited = 0, gain = null, soundOk = null, timer = null, aConf = '', stamps = [], next = 0;
         const stop = () => {
             if (over) return; over = true; clearInterval(timer); ctl.abort();
             frames.forEach((f) => f.close()); frames = []; video = []; sound = [];
@@ -103,9 +103,14 @@
                the stream they lag behind (11 s seen on an LG G5) and every sound would be thrown away as too late */
             const t = stamps.length ? stamps.shift() : a.timestamp; a.close();
             if (!anchor) return;
-            const when = o.audio.currentTime + (anchor.at + (t - anchor.t) / 1000 - performance.now()) / 1000;
-            if (when < o.audio.currentTime - 0.05) return;
-            const s = o.audio.createBufferSource(); s.buffer = buf; s.connect(gain); s.start(Math.max(o.audio.currentTime, when));
+            const now = o.audio.currentTime;
+            let when = now + (anchor.at + (t - anchor.t) / 1000 - performance.now()) / 1000;
+            /* join each piece to the one before: the two clocks read unevenly, and placing every piece by the time alone
+               leaves tiny gaps and overlaps that crackle. Only a real jump (over 0.15 s) starts afresh */
+            if (next > now && Math.abs(when - next) < 0.15) when = next;
+            if (when < now - 0.05) return;
+            when = Math.max(now, when); next = when + buf.duration;
+            const s = o.audio.createBufferSource(); s.buffer = buf; s.connect(gain); s.start(when);
         }
         /* one PES holds several ADTS frames */
         function feedSound(x) {
