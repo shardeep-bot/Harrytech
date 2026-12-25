@@ -63,7 +63,7 @@
     }
     function toggleFav(kind, item) {
         const i = favs[kind].findIndex((x) => String(x.id) === String(item.id));
-        if (i >= 0) { favs[kind].splice(i, 1); toast('Removed from favourites'); } else { favs[kind].unshift(item); toast('Added to favourites'); }
+        if (i >= 0) { favs[kind].splice(i, 1); toast('Removed from favourites'); } else { if (kind === 'ch') favs.ch.push(item); else favs[kind].unshift(item); toast('Added to favourites'); }
         S.set(own('favs'), favs);
         paintHearts(kind, item.id);
     }
@@ -229,6 +229,125 @@
         return l;
     }
 
+    /* ---------- the favourite channels ---------- */
+    let favTab = 'ch', moving = null, menuEl = null;
+    const favName = (x) => x.alias || x.name;
+    const saveFavs = () => S.set(own('favs'), favs);
+    const favList = () => favs.ch.map((x) => ({ id: x.id, name: favName(x), icon: x.icon }));
+    const hasFavs = () => !!(favs.ch.length || favs.movie.length || favs.series.length);
+    const home = () => (hasFavs() ? 'favs' : 'live');
+    const favRows = () => Array.prototype.slice.call(main.querySelectorAll('.frow'));
+    function favChannels(at) {
+        const old = main.querySelector('.favwrap'); if (old) old.remove();
+        const wrap = h('div', 'favwrap'); main.appendChild(wrap);
+        const cols = favs.ch.length > 8 ? 2 : 1;
+        const list = h('div', 'gridwrap favlist'); wrap.appendChild(list); const g = h('div', 'favrows' + (cols === 2 ? ' two' : '')); list.appendChild(g);
+        const side = h('div', 'favside'); wrap.appendChild(side);
+        const box = h('div', 'pv'), msg = h('div', 'pvmsg', opts.preview === false ? 'Preview is off (Settings)' : ''); box.appendChild(msg); side.appendChild(box);
+        const title = h('div', 'pvt'), now = h('div', 'pvn'), bar = h('div', 'pvbar'), fill = h('i'), next = h('div', 'pvx'); bar.appendChild(fill);
+        [title, now, bar, next, h('div', 'pvk', window.HTAndroid ? 'OK: full screen     Hold OK: move, rename, remove' : 'OK: full screen     Hold OK or red: move, rename, remove')].forEach((e) => side.appendChild(e));
+        const show = (it) => {
+            title.textContent = favName(it);
+            const l = guideOf(it.id), a = l[0], b = l[1];
+            now.textContent = a ? hm(a.s) + ' – ' + hm(a.e) + '   ' + a.t : '';
+            bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
+            next.textContent = b ? 'Next ' + hm(b.s) + '   ' + b.t : '';
+        };
+        favs.ch.forEach((x, i) => {
+            const row = onClick(h('div', 'frow'), () => { if (moving) { endMove(); return; } S.set(own('lastfav'), x.id); playLive(favList(), favs.ch.indexOf(x)); });
+            row.dataset.fav = 'ch:' + x.id; row._item = x;
+            row.appendChild(h('div', 'num', String(i + 1)));
+            const lg = h('div', 'lg'), ini = h('span', '', (favName(x).replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
+            if (x.icon) { const im = h('img'); im.decoding = 'async'; im.src = x.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
+            row.appendChild(lg);
+            const tx = h('div', 'tx'), nm = h('div', 'nm'); nm.appendChild(h('span', 'tt', favName(x))); const tags = h('span', 'tags'); nm.appendChild(tags); tx.appendChild(nm);
+            row._sub = h('div', 'sub2', (guideOf(x.id)[0] || {}).t || ''); tx.appendChild(row._sub); row.appendChild(tx); drawTags(row, x.id);
+            row._onfocus = () => { show(x); if (!moving) previewSoon(box, msg, x.id); };
+            row._fav = () => { if (!moving) favMenu(row); };
+            row._hold = true;
+            g.appendChild(row);
+        });
+        const rows = favRows(), last = S.get(own('lastfav'), '');
+        setFocus(rows[at !== undefined ? Math.max(0, Math.min(at, rows.length - 1)) : Math.max(0, favs.ch.findIndex((x) => String(x.id) === String(last)))]);
+        loadGuide(() => { if (!wrap.isConnected) return; favRows().forEach((r) => { r._sub.textContent = (guideOf(r._item.id)[0] || {}).t || ''; }); if (cur && cur._item && wrap.contains(cur)) show(cur._item); });
+    }
+    /* what is on now and next, asked one channel at a time and kept for ten minutes */
+    const guide = {};
+    const guideOf = (id) => ((guide[id] && guide[id].l) || []).filter((x) => x.e * 1000 > Date.now());
+    let guideRun = 0;
+    async function loadGuide(changed) {
+        const my = ++guideRun;
+        for (const x of favs.ch.slice(0, 40)) {
+            if (my !== guideRun || !here || here.view !== 'favs' || P) return;
+            if (guide[x.id] && Date.now() - guide[x.id].at < 600000) continue;
+            try {
+                const j = await api({ action: 'get_short_epg', stream_id: String(x.id), limit: '2' });
+                guide[x.id] = { at: Date.now(), l: arr(j && j.epg_listings).map((e) => ({ s: Number(e.start_timestamp) || 0, e: Number(e.stop_timestamp) || 0, t: clean(b64(e.title)) })).sort((a, b) => a.s - b.s) };
+                changed();
+            } catch (e) { guide[x.id] = { at: Date.now(), l: [] }; }
+        }
+    }
+    /* the preview starts once the highlight rests on a channel; it is closed before anything else plays */
+    let pvTimer = null, pvVideo = null, pvNative = false, pvId = null;
+    function stopPreview() {
+        clearTimeout(pvTimer); pvId = null;
+        if (pvVideo) { try { pvVideo.pause(); pvVideo.removeAttribute('src'); pvVideo.load(); } catch (e) { /* ignore */ } pvVideo.remove(); pvVideo = null; }
+        if (pvNative) { pvNative = false; window.HTNative.close(); }
+    }
+    function previewSoon(box, msg, id) {
+        if (opts.preview === false || pvId === id) return;
+        stopPreview(); pvId = id; msg.textContent = '';
+        const wait = Math.max(900, 3900 - performance.now());          // not under the start-up screen
+        pvTimer = setTimeout(() => {
+            if (P || menuEl || !box.isConnected || document.hidden) { pvId = null; return; }
+            const ext = opts.live === 'hls' ? 'm3u8' : 'ts', url = urlLive(id, ext);
+            if (window.HTAndroid) {                                    // Android's own player, laid over the box
+                if (!window.HTNative.preview) return;
+                const r = box.getBoundingClientRect(); pvNative = true;
+                window.HTNative.preview(url, r.left / 1920, r.top / 1080, r.width / 1920, r.height / 1080);
+                return;
+            }
+            const v = h('video'); v.autoplay = true; let tried = false; pvVideo = v; box.appendChild(v);
+            v.addEventListener('error', () => {
+                if (pvVideo !== v) return;
+                if (!tried) { tried = true; v.src = urlLive(id, ext === 'ts' ? 'm3u8' : 'ts'); v.load(); return; }
+                v.remove(); pvVideo = null; msg.textContent = 'No preview for this channel';
+            });
+            v.src = url; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ });
+        }, wait);
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopPreview(); });
+    /* move, rename, remove */
+    function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+    function favMenu(row) {
+        const x = row._item, at = favRows().indexOf(row);
+        closeMenu(); menuEl = h('div', 'fmenu'); menuEl.appendChild(h('h2', '', favName(x)));
+        const back_ = () => { closeMenu(); setFocus(row); };
+        const add = (t, fn) => menuEl.appendChild(onClick(h('div', 'btn alt', t), fn));
+        add('Move', () => { closeMenu(); moving = row; row.classList.add('moving'); setFocus(row); toast('Arrows move it. OK when done.'); });
+        add('Rename', () => {
+            clear(menuEl); menuEl.appendChild(h('h2', '', 'New name'));
+            const inp = h('input', 'f'); inp.type = 'text'; inp.value = favName(x); menuEl.appendChild(inp);
+            const save = () => { const t = inp.value.trim(); if (t && t !== x.name) x.alias = t; else delete x.alias; saveFavs(); closeMenu(); favChannels(at); };
+            inp.addEventListener('keydown', (e) => { if (e.keyCode === 13) { e.preventDefault(); e.stopPropagation(); save(); } });
+            add('Save', save); add('Original name', () => { delete x.alias; saveFavs(); closeMenu(); favChannels(at); }); add('Cancel', back_);
+            setFocus(inp);
+        });
+        add('Remove from favourites', () => { closeMenu(); toggleFav('ch', x); if (favs.ch.length) favChannels(at); else { stopPreview(); open('favs'); } });
+        add('Cancel', back_);
+        menuEl._back = back_; main.appendChild(menuEl); setFocus(menuEl.querySelector('.f'));
+    }
+    function moveBy(d) {
+        const rows = favRows(), i = rows.indexOf(moving), j = i + d;
+        if (i < 0 || j < 0 || j >= rows.length) return;
+        const g = moving.parentNode, other = rows[j];
+        g.insertBefore(moving, d > 0 ? other.nextSibling : other);
+        favs.ch.splice(j, 0, favs.ch.splice(i, 1)[0]); saveFavs();
+        favRows().forEach((r, n) => { r.firstChild.textContent = String(n + 1); });
+        setFocus(moving);
+    }
+    function endMove() { if (moving) { moving.classList.remove('moving'); moving = null; toast('Order saved'); if (cur && cur._onfocus) cur._onfocus(); } }
+
     /* ---------- screens ---------- */
     const main = $('main'), rail = $('rail');
     let stack = [], here = null, railKey = 'live';
@@ -299,7 +418,7 @@
         return true;
     }
     function open(view, arg, keepStack) {
-        if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
+        stopPreview(); closeMenu(); moving = null; if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
         top.classList.toggle('hidden', view === 'login'); filterBtns.forEach((b) => b.classList.toggle('hidden', view === 'login')); if (view !== 'search') top.value = '';
         if (here && keepStack) stack.push(leave());
         here = { view: view, arg: arg };
@@ -350,7 +469,7 @@
             if (p.from && main.contains(p.from)) setFocus(p.from); else firstFocus();
             return true;
         }
-        if (here && here.view !== 'live') { open('live'); return true; }
+        if (here && here.view !== home()) { open(home()); return true; }
         return false;
     }
     function fail(e) {
@@ -688,22 +807,24 @@
             });
             const f = box.querySelector('.f'); if (f) setFocus(f);
         },
+        /* Favourites. Channels are a numbered list in one or two columns with the highlighted one playing top right;
+           holding OK (or the red button) on a channel moves, renames or removes it. Films, series and what was
+           started are tabs next to it. The order and the names are kept with the favourites on this device. */
         favs() {
-            main.appendChild(h('h1', '', 'Favourites'));
-            const sv = h('div', 'shelves'); main.appendChild(sv); let any = false;
-            [['Channels', 'ch'], ['Movies', 'movie'], ['Series', 'series']].forEach((k) => {
-                if (!favs[k[1]].length) return; any = true;
-                const s = h('div', 'shelf'); s.appendChild(h('h2', '', k[0])); const row = h('div', k[1] === 'ch' ? 'grid favgrid' : 'row');      // channels as a grid, like Live TV
-                favs[k[1]].forEach((x, i) => row.appendChild(k[1] === 'ch' ? chCard(x, favs.ch, i) : poCard(x)));
-                s.appendChild(row); sv.appendChild(s);
-            });
             const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
-            if (cont.length) {
-                any = true; const s = h('div', 'shelf'); s.appendChild(h('h2', '', 'Continue watching')); const row = h('div', 'row');
-                cont.forEach((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; row.appendChild(c); });
-                s.appendChild(row); sv.appendChild(s);
-            }
-            if (!any) main.appendChild(h('div', 'msg', window.HTAndroid ? 'Nothing yet. Hold OK on a channel, a film or a series.' : 'Nothing yet. Press the red button on a channel, a film or a series.'));
+            const TABS = [['ch', 'Channels', favs.ch.length], ['movie', 'Movies', favs.movie.length], ['series', 'Series', favs.series.length], ['cont', 'Continue watching', cont.length]];
+            if (!(TABS.filter((t) => t[0] === favTab)[0] || [])[2]) favTab = (TABS.filter((t) => t[2])[0] || TABS[0])[0];
+            main.appendChild(h('h1', '', 'Favourites'));
+            if (!TABS.some((t) => t[2])) { main.appendChild(h('div', 'msg', window.HTAndroid ? 'Nothing yet. Hold OK on a channel, a film or a series.' : 'Nothing yet. Press the red button on a channel, a film or a series.')); return; }
+            const tabs = h('div', 'ftabs'); main.appendChild(tabs);
+            TABS.filter((t) => t[2]).forEach((t) => tabs.appendChild(onClick(h('div', 'pill' + (t[0] === favTab ? ' on' : ''), t[1]), () => {
+                favTab = t[0]; open('favs').then(() => { const e = main.querySelector('.ftabs .pill.on'); if (e) setFocus(e); });
+            })));
+            if (favTab === 'ch') { favChannels(); return; }
+            const box = h('div', 'gridwrap favposters'); main.appendChild(box); const g = h('div', 'favpo'); box.appendChild(g);
+            if (favTab === 'cont') cont.forEach((r) => { const c = poCard(Object.assign({}, r.item, { kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; g.appendChild(c); });
+            else favs[favTab].forEach((x) => g.appendChild(poCard(x)));
+            const f = g.querySelector('.f'); if (f) setFocus(f);
         },
         search() {
             main.appendChild(h('h1', '', 'Search'));
@@ -758,6 +879,7 @@
             row('Show channels of quality', qualityName, () => { nextQuality(); paintFilters(); });
             row('Show channels with sound', soundName, () => { nextSound(); paintFilters(); });
             row('Live buffer', () => (opts.buf ? 'on (smooth)' : 'off (direct stream)'), () => { opts.buf = opts.buf ? 0 : 30; });
+            row('Preview in Favourites', () => (opts.preview === false ? 'off' : 'on'), () => { opts.preview = opts.preview === false; });
             row('Smart buffer', () => (opts.smart ? 'on' : 'off'), () => { opts.smart = !opts.smart;  });
             row('Live quality', () => (opts.live === 'hls' ? 'HLS (m3u8, often lower quality)' : 'Original stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
@@ -836,13 +958,14 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.3.5';
+    const APP_VERSION = '1.4.0';
     /* the last two versions' notes (newest first); add the new one on top and drop the third when a version is released */
     const RELEASES = [
+        { v: '1.4.0', date: '25 Dec 2026', notes: [
+            'The app opens on Favourites: a channel list in columns with a live preview top right.',
+            'Hold OK on a channel to move, rename or remove it. The order and names are kept through updates.'] },
         { v: '1.3.5', date: '24 Dec 2026', notes: [
             'HDR tag on live channels is now read from the stream itself.'] },
-        { v: '1.3.4', date: '24 Dec 2026', notes: [
-            'Quality and sound tags on movie and series posters too.'] },
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1112,7 +1235,7 @@
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
     }
     function openPlayer(p) {
-        stopPlayer(true); clearTimeout(resTimer); $('pres').classList.add('hidden'); P = p; P.bf = false; P.bi = 0; $('player').classList.remove('hidden'); showBar();
+        stopPreview(); stopPlayer(true); clearTimeout(resTimer); $('pres').classList.add('hidden'); P = p; P.bf = false; P.bi = 0; $('player').classList.remove('hidden'); showBar();
         if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo();
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
     }
@@ -1151,8 +1274,9 @@
     function stopPlayer(silent) {
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
+        if (!silent && P && P.type === 'live' && here && here.view === 'favs') S.set(own('lastfav'), P.id);
         P = null; $('player').classList.add('hidden'); pbar.classList.add('hidden'); pmsg.classList.add('hidden');
-        if (!silent && here && (here.view === 'favs')) redraw(spot(cur));
+        if (!silent && here && (here.view === 'favs')) redraw(favTab === 'ch' ? null : spot(cur));
     }
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
     vid.addEventListener('playing', () => pmsg.classList.add('hidden'));
@@ -1230,6 +1354,31 @@
             showBar(); return;
         }
         const inInput = cur && cur.tagName === 'INPUT';
+        const isBack = k === K.BACK || k === K.ESC || (k === K.BS && !inInput);
+        if (moving) {
+            e.preventDefault(); const two = moving.parentNode.classList.contains('two') ? 2 : 1;
+            if (isBack || (k === K.OK && !e.repeat && !okHeld)) endMove(); else if (k === K.UP) moveBy(-two); else if (k === K.DOWN) moveBy(two); else if (k === K.LEFT) moveBy(-1); else if (k === K.RIGHT) moveBy(1);
+            return;
+        }
+        if (menuEl) {                                            // the menu keeps the highlight until it is closed
+            if (isBack) { e.preventDefault(); menuEl._back(); return; }
+            if (k === K.UP || k === K.DOWN) { e.preventDefault(); const l = Array.prototype.slice.call(menuEl.querySelectorAll('.f')); setFocus(l[Math.max(0, Math.min(l.length - 1, l.indexOf(cur) + (k === K.UP ? -1 : 1)))]); return; }
+            if (k === K.OK && cur && !inInput) { e.preventDefault(); if (!e.repeat && !okHeld && cur._ok) cur._ok(); }
+            return;
+        }
+        if (cur && cur._hold && (k === K.LEFT || k === K.RIGHT || k === K.UP || k === K.DOWN)) {      // the channel list is a grid
+            const rows = favRows(), i = rows.indexOf(cur), n = cur.parentNode.classList.contains('two') ? 2 : 1;
+            let j = -1;
+            if (k === K.RIGHT) { e.preventDefault(); if (i % n < n - 1 && rows[i + 1]) setFocus(rows[i + 1]); return; }
+            if (k === K.LEFT && i % n) j = i - 1;
+            if (k === K.UP && i >= n) j = i - n;
+            if (k === K.DOWN) { e.preventDefault(); if (rows.length) setFocus(rows[Math.floor(i / n) < Math.floor((rows.length - 1) / n) ? Math.min(i + n, rows.length - 1) : i]); return; }
+            if (j >= 0) { e.preventDefault(); setFocus(rows[j]); return; }
+        }
+        if (k === K.OK && cur && cur._hold && !window.HTAndroid) {      // LG: a short press plays, holding opens the menu
+            e.preventDefault(); if (e.repeat || okTimer) return;
+            const row = cur; okTimer = setTimeout(() => { okTimer = null; okHeld = true; if (cur === row) row._fav(); }, 650); okRow = row; return;
+        }
         if (k === K.BACK || k === K.ESC || (k === K.BS && !inInput)) { e.preventDefault(); if (inInput) cur.blur(); if (!back() && k === K.BACK && window.webOS && webOS.platformBack) webOS.platformBack(); return; }
         if (k === K.RED) { if (cur && cur._fav) { e.preventDefault(); cur._fav(); } return; }
         const pastText = inInput && k === K.RIGHT && cur.selectionStart === cur.value.length;     // on to the filters
@@ -1239,6 +1388,13 @@
         }
         if (k === K.OK && cur && !inInput) { e.preventDefault(); if (cur._ok) cur._ok(); }
     });
+    let okTimer = null, okRow = null, okHeld = false;
+    document.addEventListener('keyup', (e) => {
+        if (e.keyCode !== K.OK) return;
+        okHeld = false;
+        if (!okTimer) return;
+        clearTimeout(okTimer); okTimer = null; if (cur === okRow && okRow._ok) okRow._ok();
+    });
     window.addEventListener('beforeunload', () => saveResume());
     setInterval(() => { if (P && P.type === 'file' && !vid.paused) saveResume(); }, 15000);
 
@@ -1247,5 +1403,5 @@
     (() => { const s = $('spsnd'); if (!s) return; const off = () => { if (!s.parentNode) return; s.pause(); s.removeAttribute('src'); s.load(); s.parentNode.removeChild(s); };
         s.addEventListener('ended', off); $('video').addEventListener('loadstart', off); })();
     applyFit();
-    if (acc) open('live'); else open('login');
+    if (acc) open(home()); else open('login');
 })();

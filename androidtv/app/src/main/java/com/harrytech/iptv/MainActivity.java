@@ -56,6 +56,8 @@ public class MainActivity extends Activity {
     private LiveJoinSource.Stats joinStats;
     private volatile boolean editing;
     private boolean okDown, okLong;
+    private String fitMode = "contain";
+    private boolean small;                              // the player is showing the preview box in Favourites
     private int generation;
     private PairServer pair;
     private volatile boolean pairing;
@@ -183,7 +185,38 @@ public class MainActivity extends Activity {
     }
 
     /* ---------- the player ---------- */
+    private void applyFit() {
+        screen.setResizeMode("cover".equals(fitMode) || "zoom".equals(fitMode) ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                : "fill".equals(fitMode) ? AspectRatioFrameLayout.RESIZE_MODE_FILL : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        float scale = "zoom".equals(fitMode) ? 1.15f : 1f;
+        screen.setScaleX(scale);
+        screen.setScaleY(scale);
+    }
+
+    /* the preview: the player laid over a box of the page (given as parts of the screen), and back */
+    private void box(double x, double y, double w, double h) {
+        View root = (View) screen.getParent();
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams((int) (w * root.getWidth()), (int) (h * root.getHeight()));
+        at.leftMargin = (int) (x * root.getWidth());
+        at.topMargin = (int) (y * root.getHeight());
+        screen.setLayoutParams(at);
+        screen.setScaleX(1f);
+        screen.setScaleY(1f);
+        screen.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        screen.bringToFront();
+        small = true;
+    }
+
+    private void full() {
+        if (!small) return;
+        small = false;
+        screen.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        web.bringToFront();
+        applyFit();
+    }
+
     private void release() {
+        full();
         ui.removeCallbacks(tick);
         generation++;
         if (player != null) {
@@ -291,6 +324,15 @@ public class MainActivity extends Activity {
         public void close() { ui.post(MainActivity.this::release); }
 
         @JavascriptInterface
+        public void preview(String url, double x, double y, double w, double h) {
+            ui.post(() -> {
+                if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+                MainActivity.this.open(url, true);
+                box(x, y, w, h);
+            });
+        }
+
+        @JavascriptInterface
         public void play(boolean on) { ui.post(() -> { if (player != null) { player.setPlayWhenReady(on); report("timeupdate"); } }); }
 
         @JavascriptInterface
@@ -301,15 +343,7 @@ public class MainActivity extends Activity {
         public void rate(double speed) { ui.post(() -> { if (player != null) player.setPlaybackSpeed((float) speed); }); }
 
         @JavascriptInterface
-        public void fit(String mode) {
-            ui.post(() -> {
-                screen.setResizeMode("cover".equals(mode) || "zoom".equals(mode) ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        : "fill".equals(mode) ? AspectRatioFrameLayout.RESIZE_MODE_FILL : AspectRatioFrameLayout.RESIZE_MODE_FIT);
-                float scale = "zoom".equals(mode) ? 1.15f : 1f;
-                screen.setScaleX(scale);
-                screen.setScaleY(scale);
-            });
-        }
+        public void fit(String mode) { ui.post(() -> { fitMode = mode; applyFit(); }); }
 
         @JavascriptInterface
         public String pairStart() {

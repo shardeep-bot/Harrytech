@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -139,7 +139,7 @@ mgu.run({
 
             // 0.3.0: favourite films and series (the channels' list above is for channels only), kept with the app's data
             let VFAV_FILE = path.join(ctx.dataDir, 'favourites_vod.json');
-            let vfavs = [], favTab = 'live';
+            let vfavs = [], favTab = 'live', favEdit = false, renaming = null, held = null, holding = false;
             try { vfavs = JSON.parse(fs.readFileSync(VFAV_FILE, 'utf8')).filter((f) => f && f.id != null && (f.kind === 'movies' || f.kind === 'series')); } catch (e) { vfavs = []; }
             const isVFav = (kind, id) => vfavs.some((f) => f.kind === kind && String(f.id) === String(id));
             function toggleVFav(kind, it) {
@@ -183,6 +183,7 @@ mgu.run({
             let edKind = 'live', edFrom = 'home', edMode = 'cats', edCat = null, edSel = null, edFollow = false;
 
             /* each profile keeps its own favourites, resume places, hidden categories and order; the first ('p0') keeps the plain names */
+            const startPage = () => { if (!favs.length && !vfavs.length) return 'home'; if (!favs.length) favTab = vfavs[0].kind; return 'favs'; };
             let curProfile = null, removing = null;
             function loadProfile(pid) {
                 const tail = !pid || pid === 'p0' ? '' : '_' + String(pid).replace(/[^a-z0-9]/gi, '');
@@ -246,6 +247,7 @@ mgu.run({
                         const first = curProfile === null;
                         curProfile = st.profile || null;
                         loadProfile(curProfile);
+                        if (first && page === 'home') page = startPage();
                         if (!first) forget();
                     }
                     // signed in already: the QR page stays until the phone has sent a login that worked
@@ -437,7 +439,7 @@ mgu.run({
             let splashAt = null;
             function exitApp() {
                 stopPlay();
-                splashAt = null; page = 'home';
+                splashAt = null; page = startPage(); favEdit = false; renaming = null;
                 Promise.resolve(ui.close('MAIN')).catch((e) => log.warn('exit: ' + e));
             }
             // the logo on black for 1.6 s, then for 1.6 s it grows and bursts away over the first page (drawn last, on top)
@@ -466,7 +468,7 @@ mgu.run({
             process.once('exit', () => { try { audio.want(false); } catch (e) { /* ending */ } });
             function play(c, list) {
                 if (!c) return;
-                playingCh = { id: c.id, name: c.name, icon: c.icon || '', cat: c.cat || '' };
+                playingCh = { id: c.id, name: (favs.filter((f) => f.id === c.id)[0] || {}).alias || c.name, icon: c.icon || '', cat: c.cat || '' };
                 playingFilm = null;
                 if (list) zapList = list;
                 if (page !== 'player') playFrom = page;   // 0.6.0: the page the channel was started from, where the arrow and Stop return
@@ -532,15 +534,20 @@ mgu.run({
                 if (phase === 1) {
                     // 0.4.0: every scroll region under the finger; the first move says which one (a shelf goes sideways, the page up and down)
                     const hits = regions.filter((g) => !g.seek && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h);
+                    clearTimeout(held); if (holding) { holding = false; dragged = 0; }
+                    if (page === 'favs' && favTab === 'live' && !favEdit && !renaming && hits.some((r) => r.key === 'fgrid')) {
+                        held = setTimeout(() => { if (page === 'favs' && !(drag && drag.moved)) { favEdit = true; holding = true; dragged = Date.now() + 3600000; } }, 700);
+                    }
                     drag = hits.length ? { c: hits.map((r) => ({ key: r.key, max: r.max, s0: scroll[r.key] || 0, axis: r.axis === 'x' ? 'x' : 'y' })), x0: x, y0: y, pick: null, moved: false } : null;
                     return false;
                 }
+                if (phase === 3) { clearTimeout(held); if (holding) { holding = false; dragged = Date.now(); drag = null; return true; } }
                 if (!drag) return false;
                 if (phase === 2) {
                     const dx = drag.x0 - x, dy = drag.y0 - y;
                     if (!drag.pick && Math.max(Math.abs(dx), Math.abs(dy)) > 12) {
                         drag.pick = drag.c.filter((r) => r.axis === (Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'))[0] || false;
-                        drag.moved = !!drag.pick;
+                        drag.moved = !!drag.pick; clearTimeout(held);
                     }
                     if (drag.pick) { scroll[drag.pick.key] = Math.max(0, Math.min(drag.pick.max, drag.pick.s0 + (drag.pick.axis === 'x' ? dx : dy))); dragged = Date.now(); }
                     return drag.moved;
@@ -1023,7 +1030,7 @@ mgu.run({
             let soonWhat = '';
             let liveView = 'grid';   // 0.7.2: Live TV as shelves (a row of channels per category), "See all" opens the category as a grid
             function go(p) {
-                panel = null;
+                panel = null; favEdit = false; renaming = null;
                 if (p !== 'signin' && phoneSince) { phoneSince = 0; svc.ask({ cmd: 'signin-close' }).catch(() => {}); }
                 
                 if (p === 'series' || p === 'movies') { loadVodCats(p); if (page === p) vod[p].view = 'shelves'; }
@@ -1083,8 +1090,8 @@ mgu.run({
                 plate(cv, c, x, y, PLATE.card, 18, 'top');
                 cv.fillRect(x, y + ph - 8, pw, 8, C.card);
                 progress(cv, x, y + ph - 4, pw, n);
-                cv.text(fit(cv, n && n.now ? n.now.title : short(c.name), 19, pw - 30, B), x + 16, y + ph + 30, 19, C.text, B);
-                cv.text(fit(cv, short(c.name), 16, pw - 30, M), x + 16, y + ph + 56, 16, C.grey, M);
+                cv.text(fit(cv, n && n.now ? n.now.title : c.alias || short(c.name), 19, pw - 30, B), x + 16, y + ph + 30, 19, C.text, B);
+                cv.text(fit(cv, c.alias || short(c.name), 16, pw - 30, M), x + 16, y + ph + 56, 16, C.grey, M);
                 // 0.6.1: a heart on every channel card: a tap adds or removes the favourite (registered first, so it wins the tap over the card)
                 const hx = x + pw - 48, hy = y + 6, on = isFav(c.id);
                 cv.circle(hx + 20, hy + 20, 20, A_('#000000', 0.55));
@@ -1204,6 +1211,69 @@ mgu.run({
                     }
                 });
             }
+            /** the favourite channels: a numbered list in two columns; "Edit list" (or a long press) moves, renames and removes */
+            function saveFavs() { try { fs.writeFileSync(FAV_FILE, JSON.stringify(favs)); } catch (e) { log.warn('favourites: ' + e.message); } }
+            function moveFav(i, d) { const j = i + d; if (j < 0 || j >= favs.length) return; favs.splice(j, 0, favs.splice(i, 1)[0]); saveFavs(); }
+            function startRename(c) {
+                const v = c.alias || short(c.name);
+                renaming = { id: c.id, kb: new KB.Keyboard('abc'), field: { value: v, caret: v.length, mask: false, max: 60 } };
+            }
+            function endRename(name) {
+                const c = renaming && favs.filter((f) => f.id === renaming.id)[0];
+                if (c) { const t = String(name || '').trim(); if (t && t !== short(c.name)) c.alias = t; else delete c.alias; saveFavs(); }
+                renaming = null;
+            }
+            function drawRename(cv, A, x0, top, gw) {
+                const h = 52, bw = 150;
+                cv.roundRect(x0, top, gw - 3 * (bw + 8), h, h / 2, C.pill);
+                cv.text(fit(cv, renaming.field.value, 24, gw - 3 * (bw + 8) - 60, B) + (Math.floor(Date.now() / 500) % 2 ? '|' : ''), x0 + 26, top + h / 2 + 9, 24, C.text, B);
+                [['Save', () => endRename(renaming.field.value)], ['Original', () => endRename('')], ['Cancel', () => { renaming = null; }]].forEach((b, i) => {
+                    const x = A.right - (3 - i) * (bw + 8) + 8;
+                    cv.roundRect(x, top, bw, h, h / 2, i ? C.pill : C.accent);
+                    cv.text(b[0], x + bw / 2, top + h / 2 + 7, 19, C.text, Object.assign({ align: 'center' }, B));
+                    btn(cv, 'ren_' + i, x, top, bw, h, b[1], h / 2);
+                });
+                drawKeyboard(cv, A, renaming.kb, x0, top + h + 18, Math.min(900, gw), renaming.field, () => endRename(renaming.field.value));
+            }
+            function favChannels(cv, A, x0, top, gw) {
+                if (renaming) { drawRename(cv, A, x0, top, gw); return; }
+                const cols = favEdit || favs.length < 2 ? 1 : 2, rh = 82, step = rh + 10, w = (gw - (cols - 1) * 12) / cols;
+                const maxS = Math.max(0, Math.ceil(favs.length / cols) * step - (A.bottom - top));
+                scroll.fgrid = Math.min(scroll.fgrid, maxS);
+                regions.push({ key: 'fgrid', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
+                cv.clip(x0, top, gw, A.bottom - top);
+                favs.forEach((c, i) => {
+                    const x = x0 + (i % cols) * (w + 12), y = top + Math.floor(i / cols) * step - scroll.fgrid;
+                    if (y + rh < top || y > A.bottom) return;
+                    const on = playingCh && playingCh.id === c.id, n = nowOf(c.id);
+                    glass(cv, x, y, w, rh, 16);
+                    if (on) cv.strokeRoundRect(x, y, w, rh, 16, 2, C.accent);
+                    cv.text(String(i + 1), x + 46, y + rh / 2 + 8, 22, C.grey, Object.assign({ align: 'right' }, M));
+                    plate(cv, c, x + 60, y + 6, PLATE.guide, 12, 'all');
+                    const tx = x + 60 + PLATE.guide[0] + 18, right = favEdit ? x + w - 4 * 92 - 4 : x + w - 16;
+                    const t = seen[c.id], tl = t ? [t.res, t.sound].filter(Boolean) : [], tagW = tl.reduce((sum, l) => sum + cv.textWidth(l, 14, B) + 18, 0);
+                    const name = fit(cv, c.alias || short(c.name), 22, right - tx - tagW - 8, B);
+                    cv.text(name, tx, y + 36, 22, C.text, B);
+                    let gx = tx + cv.textWidth(name, 22, B) + 10;
+                    tl.forEach((l) => {
+                        const lw = cv.textWidth(l, 14, B) + 12;
+                        cv.roundRect(gx, y + 19, lw, 22, 6, '#ffd60a'); cv.text(l, gx + lw / 2, y + 36, 14, '#000000', Object.assign({ align: 'center' }, B));
+                        gx += lw + 6;
+                    });
+                    cv.text(fit(cv, n && n.now ? n.now.title : '', 16, right - tx, M), tx, y + 64, 16, C.grey, M);
+                    if (!favEdit) { btn(cv, 'fav_' + c.id, x, y, w, rh, () => play(c, favs), 16); return; }
+                    [['up', i > 0, () => moveFav(i, -1)], ['down', i < favs.length - 1, () => moveFav(i, 1)], ['Rename', true, () => startRename(c)], ['Remove', true, () => toggleFav(c)]].forEach((b, k) => {
+                        const bx = x + w - (4 - k) * 92 - 2, by = y + 15, cx = bx + 42, cy = by + 26;
+                        cv.roundRect(bx, by, 84, 52, 14, A_('#ffffff', b[1] ? 0.16 : 0.05));
+                        const col = b[1] ? C.text : C.grey;
+                        if (k === 0) { cv.line(cx - 10, cy + 5, cx, cy - 6, 4, col); cv.line(cx, cy - 6, cx + 10, cy + 5, 4, col); }
+                        else if (k === 1) { cv.line(cx - 10, cy - 5, cx, cy + 6, 4, col); cv.line(cx, cy + 6, cx + 10, cy - 5, 4, col); }
+                        else cv.text(b[0], cx, cy + 6, 16, col, Object.assign({ align: 'center' }, B));
+                        if (b[1]) btn(cv, 'f' + b[0] + '_' + c.id, bx, by, 84, 52, b[2], 14);
+                    });
+                });
+                cv.noclip();
+            }
             /** 0.3.0: the favourites, a grid that scrolls up and down, three tabs on top: Live TV, Movies, Series */
             function drawFavs(cv, A, x0) {
                 cv.text('Favourites', x0 + 8, A.y + 38, 32, C.text, B);
@@ -1213,9 +1283,15 @@ mgu.run({
                     const lab = t[1] + (t[2] ? '  ' + t[2] : ''), w = cv.textWidth(lab, 20, B) + 52, on = favTab === t[0];
                     cv.roundRect(tx, A.y + 4, w, 46, 23, on ? C.accent : A_('#ffffff', 0.14));
                     cv.text(lab, tx + w / 2, A.y + 34, 20, C.text, Object.assign({ align: 'center' }, B));
-                    btn(cv, 'ftab_' + t[0], tx, A.y + 4, w, 46, () => { if (favTab !== t[0]) { favTab = t[0]; scroll.fgrid = 0; } }, 23);
+                    btn(cv, 'ftab_' + t[0], tx, A.y + 4, w, 46, () => { if (favTab !== t[0]) { favTab = t[0]; scroll.fgrid = 0; favEdit = false; renaming = null; } }, 23);
                     tx += w + 12;
                 });
+                if (favTab === 'live' && favs.length && !renaming) {
+                    const lab = favEdit ? 'Done' : 'Edit list', w = cv.textWidth(lab, 20, B) + 52;
+                    cv.roundRect(A.right - w, A.y + 4, w, 46, 23, favEdit ? C.accent : A_('#ffffff', 0.14));
+                    cv.text(lab, A.right - w / 2, A.y + 34, 20, C.text, Object.assign({ align: 'center' }, B));
+                    btn(cv, 'fedit', A.right - w, A.y + 4, w, 46, () => { favEdit = !favEdit; renaming = null; }, 23);
+                }
                 const top = A.y + 70, gw = A.right - x0, live = favTab === 'live';
                 const items = live ? favs : vfavs.filter((f) => f.kind === favTab);
                 if (!items.length) {
@@ -1224,8 +1300,9 @@ mgu.run({
                     cv.text(live ? 'Play a channel, tap the picture, then Favourite.' : 'Open one and tap Add to favourites.', x0 + 28, top + 88, 18, C.grey, M);
                     return;
                 }
-                const pw = live ? PLATE.card[0] : POSTER.shelf[0], ph = live ? PLATE.card[1] : POSTER.shelf[1];
-                const cw = pw + (live ? 18 : 16), chH = live ? ph + 70 + 18 : ph + 64, cols = Math.max(1, Math.floor((gw + 18) / cw));
+                if (live) { favChannels(cv, A, x0, top, gw); return; }
+                const pw = POSTER.shelf[0], ph = POSTER.shelf[1];
+                const cw = pw + 16, chH = ph + 64, cols = Math.max(1, Math.floor((gw + 18) / cw));
                 const maxS = Math.max(0, Math.ceil(items.length / cols) * chH - (A.bottom - top));
                 scroll.fgrid = Math.min(scroll.fgrid, maxS);
                 regions.push({ key: 'fgrid', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
@@ -1236,7 +1313,6 @@ mgu.run({
                         const it = items[r * cols + k];
                         if (!it) continue;
                         const x = x0 + k * cw, y = top + r * chH - scroll.fgrid;
-                        if (live) { card(cv, it, x, y, favs); continue; }
                         posterAt(cv, favTab, it, x, y, POSTER.shelf); posterHeart(cv, favTab, it, x, y, pw);
                         cv.text(fit(cv, it.name, 16, pw, B), x, y + ph + 24, 16, C.text, B);
                         const sub = [it.year, it.rating ? Number(it.rating).toFixed(1) : null].filter(Boolean).join('  ·  ');
@@ -1598,7 +1674,7 @@ mgu.run({
                 });
                 cv.noclip();
             }
-            function drawKeyboard(cv, A, kb, x0, ry, kbW) {
+            function drawKeyboard(cv, A, kb, x0, ry, kbW, field, done) {
                 const rows = kb.rows(), ky = ry, kh = Math.min(64, Math.floor((A.bottom - ky - 3 * 8) / 4)), gap = 8;
                 rows.forEach((row, r) => {
                     const units = row.reduce((s, id) => s + (id === '#space' ? 4 : /^#/.test(id) ? 1.5 : 1), 0);
@@ -1610,7 +1686,8 @@ mgu.run({
                         cv.roundRect(x, yy, w - 0.5, kh, 12, /^#/.test(id) ? '#3a3a40' : C.pill);
                         cv.text(label, x + w / 2, yy + kh / 2 + 8, /^#/.test(id) ? 18 : 24, C.text, Object.assign({ align: 'center' }, /^#/.test(id) ? M : B));
                         btn(cv, 'key_' + r + '_' + id + '_' + x, x, yy, w, kh, () => {
-                            const res2 = kb.apply(id, search.field);
+                            const res2 = kb.apply(id, field || search.field);
+                            if (field) { if (res2 && res2.action === 'enter') done(); return; }
                             if (res2 && res2.action === 'enter') { search.at = 0; runSearch(); } else search.at = Date.now();
                         }, 12);
                         x += w + gap;

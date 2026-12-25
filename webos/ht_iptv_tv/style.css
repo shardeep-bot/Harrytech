@@ -185,3 +185,37 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 @keyframes spshard { 0% { transform: rotate(var(--a)) translateX(90px) scaleX(.2); opacity: 0; } 15% { opacity: 1; } 100% { transform: rotate(var(--a)) translateX(var(--d)) scaleX(1.6); opacity: 0; } }
 @keyframes spbg { to { opacity: 0; } }
 @keyframes spgone { to { visibility: hidden; } }
+
+/* favourites: numbered channel list, preview top right */
+.ftabs { display: flex; gap: 14px; margin: 26px 0 14px; padding: 4px 6px; }
+.favwrap { display: flex; gap: 30px; padding-right: 40px; }
+.favlist { flex: 1; height: 850px; overflow: hidden; padding: 6px 12px; }
+.favrows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.favrows.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.frow { display: flex; align-items: center; gap: 16px; height: 94px; padding: 0 16px; border-radius: 18px; background: #121214; }
+.frow.f.focus { transform: none; background: #fff; color: #000; box-shadow: none; }
+.frow.moving, .frow.moving.f.focus { background: #ffd12e; color: #000; box-shadow: 0 0 0 4px #fff; }
+.frow .num { width: 36px; font-size: 24px; opacity: .5; flex: none; text-align: right; }
+.frow .lg { width: 84px; height: 66px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #23242a; color: #fff; font-size: 30px; font-weight: 800; overflow: hidden; }
+.frow .lg img { max-width: 76px; max-height: 58px; object-fit: contain; }
+.frow .tx { flex: 1; min-width: 0; }
+.frow .nm { display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: 700; white-space: nowrap; }
+.frow .nm .tt { overflow: hidden; text-overflow: ellipsis; }
+.frow .tags { display: flex; gap: 6px; flex: none; }
+.frow .tags span { font-size: 13px; font-weight: 800; border-radius: 6px; padding: 2px 7px; background: #ffd12e; color: #000; }
+.frow .sub2 { font-size: 20px; opacity: .65; margin-top: 4px; min-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.favside { width: 640px; flex: none; margin-top: -66px; }
+.pv { width: 640px; height: 360px; background: #101012; border-radius: 14px; overflow: hidden; position: relative; }
+.pv video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; object-fit: contain; }
+.pvmsg { position: absolute; left: 0; right: 0; top: 165px; text-align: center; color: #777; font-size: 24px; }
+.pvt { font-size: 38px; font-weight: 800; margin-top: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvn { font-size: 26px; color: #d2d8e6; margin: 10px 0 14px; min-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvbar { height: 6px; background: #333; border-radius: 3px; } .pvbar i { display: block; height: 6px; background: #e11d2e; border-radius: 3px; }
+.pvx { font-size: 23px; color: #9aa; margin-top: 14px; min-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvk { font-size: 21px; color: #777; margin-top: 26px; white-space: pre; }
+.favposters { height: 850px; overflow: hidden; padding: 16px 20px; }
+.favpo { display: flex; flex-wrap: wrap; gap: 30px 26px; }
+.fmenu { position: absolute !important; left: 200px; top: 250px; width: 560px; padding: 34px 40px; border-radius: 28px; background: #1b1c22; box-shadow: 0 30px 90px rgba(0,0,0,.85); z-index: 40 !important; }
+.fmenu h2 { margin: 0 0 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fmenu .btn { display: block; margin: 12px 0 0; text-align: center; }
+.fmenu input { width: 100%; box-sizing: border-box; font-size: 28px; padding: 14px 22px; border-radius: 16px; }
