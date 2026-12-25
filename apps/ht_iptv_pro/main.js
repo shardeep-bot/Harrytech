@@ -41,9 +41,17 @@ const { RenderClient } = require('./kit/renderd');
 const WHEEL = require('./wheel');
 const LOGO = require('./logos');
 const KB = require('./keyboard');
+const LT = require('./localtime');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
+// the Updates page: the last four versions
+const RELEASES = [
+    { v: '0.5.0', date: '25 Dec 2026', notes: ['A new, calmer opening animation.', 'Favourites: a live preview top right and a clock. Tap a channel to watch it there, tap again for full screen.', 'The version button in Favourites opens this Updates page.'] },
+    { v: '0.4.1', date: '25 Dec 2026', notes: ['Black, white and the logo red.'] },
+    { v: '0.4.0', date: '25 Dec 2026', notes: ['For you: suggestions from what you watch.', 'The highlighted film or series raised, with its description.'] },
+    { v: '0.3.3', date: '25 Dec 2026', notes: ['Favourite channels come first in Live TV.', 'Long names wrap onto two lines.'] },
+];
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -456,24 +464,37 @@ mgu.run({
                 splashAt = null; page = startPage(); favEdit = false; renaming = null;
                 Promise.resolve(ui.close('MAIN')).catch((e) => log.warn('exit: ' + e));
             }
-            // the logo on black for 1.6 s, then for 1.6 s it grows and bursts away over the first page (drawn last, on top)
+            // the living-room app's opening (0.5.0), silent here: ten strings light one after another and gather, the tile
+            // comes, then the arrow, then the letters, and the mark glides to the top left as the first page appears.
+            // The times are those of the TV app's start-up tone. Drawn last, on top
+            const STRINGS = [0.09, 0.15, 0.22, 0.28, 0.35, 0.41, 0.48, 0.54, 0.61, 0.67];
+            const ease = (p) => { p = Math.max(0, Math.min(1, p)); return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
             function drawSplash(cv, fullH) {
                 if (splashAt === null) splashAt = Date.now();
                 const t = (Date.now() - splashAt) / 1000;
-                if (t >= 3.2) return;
-                const f = Math.max(0, (t - 1.6) / 1.6), cx = W / 2, cy = fullH / 2;
-                cv.fillRect(0, 0, W, fullH, A_('#000000', 1 - Math.max(0, f - 0.4) / 0.6));
-                if (f > 0) {
-                    for (let i = 0; i < 36; i++) {
-                        const a = i * Math.PI / 18 + (i % 3) * 0.05, r0 = 110 + f * (380 + (i * 53) % 330), len = 50 + (i * 37) % 130;
-                        const col = i % 6 === 0 ? '#ffffff' : i % 2 ? '#ff3b4e' : '#e0142c';
-                        cv.line(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * (r0 + len), cy + Math.sin(a) * (r0 + len), 5 + i % 4 * 2, A_(col, 1 - f));
-                    }
-                }
-                const k = 1 + f * f * 5, al = 1 - Math.max(0, f - 0.3) / 0.7, z = 190 * k, u = z / 130, x = cx - z / 2, y = cy - z / 2;
+                if (t >= 3.45) return;
+                const cx = W / 2, cy = fullH / 2;
+                cv.fillRect(0, 0, W, fullH, A_('#000000', 1 - (t - 3.02) / 0.4));
+                // the glow: up with each bell, gone by the time the mark leaves
+                const bell = [0.84, 1.18, 1.54].filter((b) => t >= b).pop();
+                const glow = bell ? Math.max(0, 0.45 + 0.55 * Math.max(0, 1 - (t - bell) / 0.3)) * Math.max(0, Math.min(1, (2.9 - t) / 0.9)) : 0;
+                if (glow > 0) for (let r = 340; r >= 130; r -= 15) cv.circle(cx, cy, r, A_('#e0142c', 0.018 * glow));
+                if (t < 0.85) STRINGS.forEach((at, i) => {
+                    if (t < at) return;
+                    const g = ease((t - 0.74) / 0.11), fresh = Math.max(0, 1 - (t - at) / 0.22), h = (90 + i * 20) * (1 - 0.4 * g);
+                    const x = cx + (i - 4.5) * 36 * (1 - g) + Math.sin(fresh * 9) * 5 * fresh;
+                    cv.fillRect(x - 2 - 3 * fresh, cy - h / 2, 4 + 6 * fresh, h, A_('#e0142c', (0.55 + 0.45 * fresh) * (1 - g)));
+                });
+                if (t < 0.83) return;
+                const m = ease((t - 2.2) / 1), al = 1 - Math.max(0, (t - 3.15) / 0.3);
+                const z = (190 * (0.78 + 0.22 * Math.min(1, (t - 0.83) / 0.16))) * (1 - 0.66 * m), u = z / 130;
+                const px = cx + (84 - cx) * m, py = cy + (64 - cy) * m, x = px - z / 2, y = py - z / 2;
                 cv.roundRect(x, y, z, z, 30 * u, A_('#e0203a', al));
-                cv.quad([[x + 34 * u, y + 27 * u], [x + 112 * u, y + 64 * u], [x + 112 * u, y + 66 * u], [x + 34 * u, y + 103 * u]], A_('#111114', al));
-                cv.text('HT', x + 55 * u, y + 75 * u, Math.min(150, Math.round(29 * u)), A_('#ffffff', al), Object.assign({ align: 'center' }, B));
+                if (t >= 1.17) {
+                    const k = 1 + 0.35 * Math.max(0, 1 - (t - 1.17) / 0.12), tx = (v) => px + (v - 65) * u * k, ty = (v) => py + (v - 65) * u * k;
+                    cv.quad([[tx(34), ty(27)], [tx(112), ty(64)], [tx(112), ty(66)], [tx(34), ty(103)]], A_('#111114', al));
+                }
+                if (t >= 1.53) cv.text('HT', x + 55 * u, y + 75 * u, Math.max(8, Math.round(29 * u)), A_('#ffffff', al * Math.min(1, (t - 1.53) / 0.1)), Object.assign({ align: 'center' }, B));
             }
 
             /* ---------- playing ---------- */
@@ -1282,7 +1303,39 @@ mgu.run({
                     }
                 });
             }
-            /** the favourite channels: a numbered list, three across; "Edit list" (or a long press) moves, renames and removes */
+            function drawUpdates(cv, A, x0) {
+                cv.text('Updates', x0 + 8, A.y + 38, 32, C.text, B);
+                const w = (A.right - x0 - 20) / 2, h = (A.bottom - A.y - 70 - 16) / 2;
+                RELEASES.forEach((r, i) => {
+                    const x = x0 + (i % 2) * (w + 20), y = A.y + 64 + Math.floor(i / 2) * (h + 16);
+                    glass(cv, x, y, w, h, 18);
+                    cv.text('Version ' + r.v + (i === 0 ? '   (this one)' : '') + '   ' + r.date, x + 22, y + 34, 20, i === 0 ? C.accent : C.text, B);
+                    let ly = y + 66;
+                    r.notes.forEach((n) => wrapText(cv, n, 17, w - 44, M, 3).forEach((l) => { if (ly < y + h - 8) cv.text(l, x + 22, ly, 17, C.grey, M); ly += 24; }));
+                });
+            }
+            /** the channel playing, small, top right of Favourites: a tap on it (or on its row again) is the full screen.
+             *  The picture only while parked, as everywhere */
+            const previewOn = () => settingsGet('preview') !== false && favTab === 'live' && !favEdit && !renaming && favs.length > 0;
+            function drawPreview(cv, x, y, w, h) {
+                const pb = (st && st.playback) || {}, ch = !isFilm() && playingCh;
+                cv.fillRect(x, y, w, h, '#000000');
+                let msg = 'Tap a channel to watch it here';
+                if (ch) {
+                    const pic = videoReady() && typeof cv.video === 'function';
+                    if (!pictureAllowed()) msg = 'The picture shows while parked';
+                    else if (pb.state === 'playing' && pic) { srcVideo = pb.video || null; cv.video(VID, x, y, w, h); msg = ''; }
+                    else msg = pb.state === 'error' ? 'This channel did not play' : 'Starting...';
+                }
+                if (msg) cv.text(fit(cv, msg, 17, w - 24, M), x + w / 2, y + h / 2 + 6, 17, C.grey, Object.assign({ align: 'center' }, M));
+                cv.strokeRoundRect(x, y, w, h, 4, 2, ch ? C.accent : A_('#ffffff', 0.2));
+                if (!ch) return;
+                const n = nowOf(ch.id);
+                cv.text(fit(cv, ch.name, 20, w, B), x, y + h + 32, 20, C.text, B);
+                if (n && n.now) cv.text(fit(cv, n.now.title, 16, w, M), x, y + h + 58, 16, C.grey, M);
+                btn(cv, 'preview', x, y, w, h, () => { playFrom = 'favs'; page = 'player'; panel = null; overlayUntil = Date.now() + 6000; }, 4);
+            }
+            /** the favourite channels: a numbered list, three across (two beside the preview); "Edit list" (or a long press) moves, renames and removes */
             function saveFavs() { try { fs.writeFileSync(FAV_FILE, JSON.stringify(favs)); } catch (e) { log.warn('favourites: ' + e.message); } }
             function moveFav(i, d) { const j = i + d; if (j < 0 || j >= favs.length) return; favs.splice(j, 0, favs.splice(i, 1)[0]); saveFavs(); }
             function startRename(c) {
@@ -1308,7 +1361,12 @@ mgu.run({
             }
             function favChannels(cv, A, x0, top, gw) {
                 if (renaming) { drawRename(cv, A, x0, top, gw); return; }
-                const cols = favEdit ? 1 : 3, rh = 64, step = rh + 8, w = (gw - (cols - 1) * 12) / cols, perCol = Math.max(1, Math.ceil(favs.length / cols));
+                if (previewOn()) {
+                    const pw = Math.round(gw * 0.36);
+                    drawPreview(cv, x0 + gw - pw, top, pw, Math.round(pw * 9 / 16));
+                    gw -= pw + 18;
+                }
+                const cols = favEdit ? 1 : previewOn() ? 2 : 3, rh = 64, step = rh + 8, w = (gw - (cols - 1) * 12) / cols, perCol = Math.max(1, Math.ceil(favs.length / cols));
                 const maxS = Math.max(0, perCol * step - (A.bottom - top));
                 scroll.fgrid = Math.min(scroll.fgrid, maxS);
                 regions.push({ key: 'fgrid', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
@@ -1317,7 +1375,12 @@ mgu.run({
                     const x = x0 + Math.floor(i / perCol) * (w + 12), y = top + (i % perCol) * step - scroll.fgrid;
                     if (y + rh < top || y > A.bottom) return;
                     chanRow(cv, c, i, x, y, w, rh, favEdit ? 4 * 92 + 4 : 0);
-                    if (!favEdit) { btn(cv, 'fav_' + c.id, x, y, w, rh, () => play(c, favs), 16); return; }
+                    if (!favEdit) { btn(cv, 'fav_' + c.id, x, y, w, rh, () => {
+                        if (!previewOn()) { play(c, favs); return; }
+                        const again = playingCh && !isFilm() && playingCh.id === c.id && playing();
+                        play(c, favs);
+                        if (!again) page = 'favs';            // first tap: in the preview; a second one: full screen
+                    }, 16); return; }
                     [['up', i > 0, () => moveFav(i, -1)], ['down', i < favs.length - 1, () => moveFav(i, 1)], ['Rename', true, () => startRename(c)], ['Remove', true, () => toggleFav(c)]].forEach((b, k) => {
                         const bx = x + w - (4 - k) * 92 - 2, by = y + 6, cx = bx + 42, cy = by + 26;
                         cv.roundRect(bx, by, 84, 52, 14, A_('#ffffff', b[1] ? 0.16 : 0.05));
@@ -1379,6 +1442,8 @@ mgu.run({
             }
             function drawFavs(cv, A, x0) {
                 cv.text('Favourites', x0 + 8, A.y + 38, 32, C.text, B);
+                // the car's clock runs on UTC: localtime.js gives Dutch time
+                cv.text(LT.hhmm(Date.now()), A.right - (favTab === 'live' && favs.length && !renaming ? cv.textWidth(favEdit ? 'Done' : 'Edit list', 20, B) + 76 : 8), A.y + 36, 24, C.grey, Object.assign({ align: 'right' }, M));
                 const tabs = [['live', 'Live TV', favs.length], ['movies', 'Movies', vfavs.filter((f) => f.kind === 'movies').length], ['series', 'Series', vfavs.filter((f) => f.kind === 'series').length]];
                 let tx = x0 + cv.textWidth('Favourites', 32, B) + 40;
                 tabs.forEach((t) => {
@@ -1388,6 +1453,12 @@ mgu.run({
                     btn(cv, 'ftab_' + t[0], tx, A.y + 4, w, 46, () => { if (favTab !== t[0]) { favTab = t[0]; scroll.fgrid = 0; favEdit = false; renaming = null; } }, 23);
                     tx += w + 12;
                 });
+                {   // the Updates page, from a small button after the tabs: the side bar has no room for one more
+                    const lab = 'v' + VERSION, uw = cv.textWidth(lab, 18, M) + 36;
+                    cv.strokeRoundRect(tx + 8, A.y + 8, uw, 38, 19, 1.5, A_('#ffffff', 0.25));
+                    cv.text(lab, tx + 8 + uw / 2, A.y + 33, 18, C.grey, Object.assign({ align: 'center' }, M));
+                    btn(cv, 'updates', tx + 8, A.y + 4, uw, 46, () => go('updates'), 23);
+                }
                 if (favTab === 'live' && favs.length && !renaming) {
                     const lab = favEdit ? 'Done' : 'Edit list', w = cv.textWidth(lab, 20, B) + 52;
                     cv.roundRect(A.right - w, A.y + 4, w, 46, 23, favEdit ? C.accent : A_('#ffffff', 0.14));
@@ -2113,6 +2184,7 @@ mgu.run({
                     if (page === 'signin' || (!signedIn() && page !== 'soon')) drawSignin(cv, A, x0);
                     else if (page === 'home') drawHome(cv, A, x0);
                     else if (page === 'profiles') drawProfiles(cv, A, x0);
+                    else if (page === 'updates') drawUpdates(cv, A, x0);
                     else if (page === 'mycats') drawCustomise(cv, A, x0);
                     else if (page === 'favs') drawFavs(cv, A, x0);
                     else if (page === 'rec') drawRec(cv, A, x0);

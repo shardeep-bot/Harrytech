@@ -1,8 +1,8 @@
 {
   "id": "ht_iptv",
   "title": "HT IPTV",
-  "description": "The live TV channels, films and series of your own Xtream Codes IPTV account on the centre screen, in the style of UHF: favourites with what is on now, the TV guide, every category, search, and a full-screen player with the guide and the channel list over the picture. Sign in once from your phone (QR code): the login stays on this car's head unit, never in the app. The picture shows while parked (a setting lets a passenger watch while driving); the sound plays on the car's speakers; the steering wheel's skip changes the channel. Needs the IPTV service and a GPU renderer from the Store.",
-  "version": "0.7.7",
+  "description": "HT IPTV, in the living-room app's look: your own Xtream Codes account on the centre screen, films and series by year, search results grouped by category, the picture size shown when something starts. A player only: it provides no channels, films or series, and you are responsible for the streams you use. The picture shows only while parked; the sound goes on while you drive. Sign in once from your phone (QR code). Needs the IPTV service 0.1.9 and a GPU renderer from the Store.",
+  "version": "0.8.0",
   "vendor": "custom",
   "loggingId": "OAH9",
   "requires": {
@@ -79,12 +79,6 @@
   ],
   "settings": [
     {
-      "key": "motion",
-      "label": "Video while driving (for a passenger: the driver sees the centre screen)",
-      "type": "bool",
-      "default": false
-    },
-    {
       "key": "wheel",
       "label": "Steering wheel skip changes the channel",
       "type": "bool",
@@ -139,6 +133,62 @@
       "label": "List 4K / HEVC channels",
       "type": "bool",
       "default": true
+    },
+    {
+      "key": "preview",
+      "label": "Live preview in Favourites",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "smart",
+      "label": "Smart buffer (holds 10 s instead of 5, starts later)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "quality",
+      "label": "Show channels of quality",
+      "type": "choice",
+      "default": "all",
+      "options": [
+        [
+          "all",
+          "All"
+        ],
+        [
+          "4K",
+          "4K"
+        ],
+        [
+          "FHD",
+          "FHD"
+        ],
+        [
+          "HD",
+          "HD"
+        ],
+        [
+          "SD",
+          "SD"
+        ]
+      ]
+    },
+    {
+      "key": "sound",
+      "label": "Show channels with sound",
+      "type": "choice",
+      "default": "all",
+      "options": [
+        [
+          "all",
+          "All"
+        ],
+        [
+          "dolby",
+          "Dolby"
+        ]
+      ]
     },
     {
       "key": "signout",

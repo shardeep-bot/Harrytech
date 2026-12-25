@@ -16,3 +16,5 @@ picture goes on. Not yet tried on a car.
 
 0.2.0: start-up animation, Exit in the side bar, SD/HD/FHD/4K and Dolby tags on watched channels, quality and sound
 filters, Smart buffer (10 s held instead of 5) in the channel controls and Settings. No start-up sound.
+
+0.5.0: the TV app's new opening animation (silent), live preview and clock in Favourites, an Updates page. Not yet tried on a car.

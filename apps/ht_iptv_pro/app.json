@@ -2,7 +2,7 @@
   "id": "ht_iptv_pro",
   "title": "HT IPTV Pro",
   "description": "HT IPTV with the living-room app's look: your own Xtream Codes account on the centre screen, films and series by year, search results grouped by category, the picture size shown when something starts. A player only: it provides no channels, films or series, and you are responsible for the streams you use. The picture shows only while parked; the sound goes on while you drive. Sign in once from your phone (QR code). Needs the IPTV service 0.1.9 and a GPU renderer from the Store.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "vendor": "custom",
   "loggingId": "OAHA",
   "requires": {
@@ -131,6 +131,12 @@
     {
       "key": "hevc",
       "label": "List 4K / HEVC channels",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "preview",
+      "label": "Live preview in Favourites",
       "type": "bool",
       "default": true
     },
