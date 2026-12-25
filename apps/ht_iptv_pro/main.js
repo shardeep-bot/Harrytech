@@ -43,7 +43,7 @@ const LOGO = require('./logos');
 const KB = require('./keyboard');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.3.3';
+const VERSION = '0.4.0';
 const BUFFER_S = 5;               // seconds of live TV the service holds, so a dropped connection does not stop the picture
 const SMART_S = 10;               // with Smart buffer on: the most the installed service holds; the channel starts that much later
 const QUALITY = ['all', '4K', 'FHD', 'HD', 'SD'], SOUNDS = ['all', 'dolby'];
@@ -114,6 +114,10 @@ mgu.run({
             let detail = null, playingFilm = null;
             const isFilm = () => !!(st && st.playback && st.playback.kind === 'film');
             // where each film and episode stopped (resume), kept on the head unit with the app's data
+            let HIST_FILE = path.join(ctx.dataDir, 'history.json'), watched = [];
+            const readHist = () => { try { const l = JSON.parse(fs.readFileSync(HIST_FILE, 'utf8')); watched = Array.isArray(l) ? l : []; } catch (e) { watched = []; } };
+            readHist();
+            let rec = { sig: '', movies: [], series: [], busy: false, err: null };
             let RESUME_FILE = path.join(ctx.dataDir, 'resume.json');
             let resume = {}, resumeSaved = 0;
             try { resume = JSON.parse(fs.readFileSync(RESUME_FILE, 'utf8')) || {}; } catch (e) { /* none yet */ }
@@ -198,8 +202,9 @@ mgu.run({
                 const tail = !pid || pid === 'p0' ? '' : '_' + String(pid).replace(/[^a-z0-9]/gi, '');
                 const at = (n) => path.join(ctx.dataDir, n + tail + '.json');
                 const read = (f, otherwise) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) || otherwise; } catch (e) { return otherwise; } };
-                RESUME_FILE = at('resume'); FAV_FILE = at('favourites'); VFAV_FILE = at('favourites_vod'); HIDE_FILE = at('hidden'); ORDER_FILE = at('order');
+                HIST_FILE = at('history'); RESUME_FILE = at('resume'); FAV_FILE = at('favourites'); VFAV_FILE = at('favourites_vod'); HIDE_FILE = at('hidden'); ORDER_FILE = at('order');
                 resume = read(RESUME_FILE, {});
+                readHist(); rec = { sig: '', movies: [], series: [], busy: false, err: null };
                 const f = read(FAV_FILE, []), v = read(VFAV_FILE, []), h = read(HIDE_FILE, {}), o = read(ORDER_FILE, {});
                 favs = Array.isArray(f) ? f.filter((c) => c && c.id) : [];
                 vfavs = Array.isArray(v) ? v.filter((x) => x && x.id != null && (x.kind === 'movies' || x.kind === 'series')) : [];
@@ -690,12 +695,63 @@ mgu.run({
                 const d = pb.duration || playingFilm.duration || 0;
                 if (pb.state === 'ended' || (d && pb.pos > d - 60)) { if (resume[playingFilm.key]) { delete resume[playingFilm.key]; saveResume(true); } return; }
                 if (pb.pos > 30 && (pb.state === 'playing' || pb.state === 'paused')) {
+                    if (pb.pos > 60) noteWatched(playingFilm);
                     resume[playingFilm.key] = { pos: Math.floor(pb.pos), dur: Math.floor(d), at: Date.now(),
                         f: { kind: playingFilm.kind, id: playingFilm.id, ext: playingFilm.ext, name: playingFilm.name, duration: playingFilm.duration || d || null, key: playingFilm.key, series: playingFilm.series, poster: playingFilm.poster } };
                     saveResume(pb.state === 'paused');
                 }
             }
             const VC = { movies: ['film-cats', 'films'], series: ['series-cats', 'series'] };
+            /* ---------- For you: five films and five series picked in the car from what was watched and saved ---------- */
+            function noteWatched(f) {
+                const kind = f.kind === 'series' ? 'series' : 'movies', id = kind === 'series' ? (f.series || f.id) : f.id;
+                if (watched[0] && watched[0].kind === kind && String(watched[0].id) === String(id)) return;
+                watched = [{ kind, id, name: String(f.name || '').replace(/\s+S\d+ E.*$/, '') }].concat(watched.filter((x) => !(x.kind === kind && String(x.id) === String(id)))).slice(0, 100);
+                try { fs.writeFileSync(HIST_FILE, JSON.stringify(watched)); } catch (e) { log.warn('history: ' + e.message); }
+            }
+            function seeds(kind) {
+                const out = [], had = {};
+                const add = (x) => { if (x.id != null && !had[x.id]) { had[x.id] = 1; out.push({ kind, id: x.id, name: x.name }); } };
+                watched.filter((x) => x.kind === kind).forEach(add);
+                Object.keys(resume).map((k) => resume[k]).filter((r) => r && r.f && (r.f.kind === 'series') === (kind === 'series')).sort((a, b) => b.at - a.at)
+                    .forEach((r) => add({ id: kind === 'series' ? (r.f.series || r.f.id) : r.f.id, name: String(r.f.name || '').replace(/\s+S\d+ E.*$/, '') }));
+                vfavs.filter((f) => f.kind === kind).forEach(add);
+                return out;
+            }
+            const baseName = (n) => String(n || '').toLowerCase().replace(/^\s*[a-z]{2,3}\s*[|:-]\s*/, '').replace(/[([].*$/, '').replace(/\b(4k|uhd|fhd|hd)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+            const words = (v) => String(v || '').toLowerCase().split(/[,\/|&]+/).map((x) => x.trim()).filter(Boolean);
+            const infoOf = (kind, id) => svc.ask({ cmd: kind === 'movies' ? 'film-info' : 'series-info', id }, 35000).then((r) => r.info || {}, () => ({}));
+            async function pick(kind, taste) {
+                const cr = await svc.ask({ cmd: VC[kind][0] }, 70000);
+                const cats = (cr.categories || []).filter((c) => langOK(c.name) && !isHidden(kind, c.id)).map((c, i) => ({ c, i, h: isHi(c.name) ? 0 : 1 })).sort((a, b) => a.h - b.h || a.i - b.i).map((x) => x.c);
+                const mine = seeds(kind), mineId = {}, seen = {}, pool = [];
+                mine.forEach((m) => { mineId[m.id] = m.name; seen[baseName(m.name)] = 1; });
+                for (const c of byOrder(kind, cats).slice(0, 8)) {                  // the first shown categories, one at a time
+                    const r = await svc.ask({ cmd: VC[kind][1], cat: c.id }, 130000).catch(() => ({}));
+                    const items = r[VC[kind][1]] || [], own = items.filter((x) => mineId[x.id] !== undefined);
+                    items.forEach((x) => pool.push({ x, w: own.length, like: own.length ? mineId[own[0].id] : '' }));
+                }
+                const first = (p) => p.w * 10 + (Number(p.x.rating) || 0) + (Number(p.x.year) || 2000) / 10 - 200;
+                const had = {}, top = [];
+                pool.sort((a, b) => first(b) - first(a)).some((p) => { const n = baseName(p.x.name); if (mineId[p.x.id] === undefined && !seen[n] && !had[n]) { had[n] = 1; top.push(p); } return top.length >= 16; });
+                for (const p of top) {
+                    const f = await infoOf(kind, p.x.id); p.score = first(p) / 4; let best = 0;
+                    taste.forEach((t) => { const n = words(f.genre).filter((g) => t.genre.indexOf(g) >= 0).length * 3; p.score += n; if (n > best) { best = n; p.like = t.name; } });
+                }
+                return top.sort((a, b) => b.score - a.score).slice(0, 5).map((p) => Object.assign({}, p.x, { like: p.like }));
+            }
+            function buildRec(force) {
+                const sm = seeds('movies'), ss = seeds('series');
+                const sig = new Date().toDateString() + '|' + sm.concat(ss).map((m) => m.kind + m.id).join(',');
+                if (rec.busy || (!force && rec.sig === sig) || (!sm.length && !ss.length)) return;
+                rec.busy = true; rec.err = null;
+                (async () => {
+                    const taste = [];
+                    for (const m of sm.slice(0, 4).concat(ss.slice(0, 4))) { const f = await infoOf(m.kind, m.id); taste.push({ name: m.name, genre: words(f.genre) }); }
+                    const movies = await pick('movies', taste), series = await pick('series', taste);
+                    rec = { sig, movies, series, busy: false, err: null };
+                })().catch((e) => { rec.busy = false; rec.err = e.message; });
+            }
             function loadVodCats(kind) {
                 const v = vod[kind];
                 if (v.cats || v.busy || (v.err && Date.now() - v.errAt < 15000)) return;
@@ -731,7 +787,7 @@ mgu.run({
                 return v.lists[cat];
             }
             function openDetail(kind, item) {
-                const d = detail = { kind, item, info: null, error: null, season: null, from: (page === 'favs' || page === 'home' || page === 'search') ? page : kind };
+                const d = detail = { kind, item, info: null, error: null, season: null, from: (page === 'rec' || page === 'favs' || page === 'home' || page === 'search') ? page : kind };
                 page = 'detail'; scroll.eps = 0;
                 svc.ask({ cmd: kind === 'movies' ? 'film-info' : 'series-info', id: item.id }, 35000).then((r) => {
                     if (detail !== d) return;
@@ -1024,7 +1080,7 @@ mgu.run({
             function rail(cv, A) {
                 const x = A.x, w = 108;
                 cv.roundRect(x, A.y, w, A.h, 28, C.rail);
-                const items = [['home', 'Home'], ['favs', 'Favourites'], ['live', 'Live TV'], ['series', 'Series'], ['movies', 'Movies'], ['profiles', 'Profiles'], ['exit', 'Exit']];
+                const items = [['home', 'Home'], ['rec', 'For you'], ['favs', 'Favourites'], ['live', 'Live TV'], ['series', 'Series'], ['movies', 'Movies'], ['profiles', 'Profiles'], ['exit', 'Exit']];
                 const step = Math.min(96, (A.h - 40) / items.length);
                 items.forEach((it, i) => {
                     const cy = A.y + 24 + i * step + step / 2;
@@ -1042,11 +1098,17 @@ mgu.run({
                 panel = null; favEdit = false; renaming = null;
                 if (p !== 'signin' && phoneSince) { phoneSince = 0; svc.ask({ cmd: 'signin-close' }).catch(() => {}); }
                 
+                if (p === 'rec') { buildRec(); scroll.rec = 0; }
                 if (p === 'series' || p === 'movies') { loadVodCats(p); if (page === p) vod[p].view = 'shelves'; }
                 page = p;
                 if (p === 'search') { search.kb = search.kb || new KB.Keyboard('abc'); }
             }
             function icon(cv, kind, cx, cy, col) {
+                if (kind === 'rec') {                                       // a star
+                    const pt = (i) => { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; return [cx + Math.cos(a) * 13, cy + Math.sin(a) * 13]; };
+                    [0, 2, 4, 1, 3].forEach((i, n, o) => { const a = pt(i), b = pt(o[(n + 1) % 5]); cv.line(a[0], a[1], b[0], b[1], 2.5, col); });
+                    return;
+                }
                 if (kind === 'exit') {                                      // a power switch
                     cv.arc(cx, cy + 1, 9.5, 13.5, 35, 325, col); cv.line(cx, cy - 15, cx, cy + 1, 4, col);
                 } else if (kind === 'profiles') {                                  // a person
@@ -1288,6 +1350,33 @@ mgu.run({
                 cv.text(fit(cv, n && n.now ? n.now.title : '', 15, right - tx, M), tx, y + 52, 15, C.grey, M);
             }
             /** 0.3.0: the favourites, a grid that scrolls up and down, three tabs on top: Live TV, Movies, Series */
+            function drawRec(cv, A, x0) {
+                cv.text('For you', x0 + 8, A.y + 38, 32, C.text, B);
+                cv.roundRect(A.right - 130, A.y + 4, 130, 46, 23, C.pill);
+                cv.text(rec.busy ? 'Picking...' : 'Refresh', A.right - 65, A.y + 34, 19, C.text, Object.assign({ align: 'center' }, B));
+                btn(cv, 'rec_refresh', A.right - 130, A.y + 4, 130, 46, () => buildRec(true), 23);
+                const top = A.y + 66, gw = A.right - x0, [pw, ph] = POSTER.shelf, shH = 38 + ph + 69 + 12;
+                if (!seeds('movies').length && !seeds('series').length) { cv.text('Watch a film or series, or add one to your favourites, and suggestions appear here.', x0 + 8, top + 40, 18, C.grey, M); return; }
+                if (!rec.movies.length && !rec.series.length) { cv.text(fit(cv, rec.busy ? 'Picking titles for you...' : rec.err ? 'Could not load: ' + rec.err : 'Nothing to suggest yet.', 18, gw, M), x0 + 8, top + 40, 18, C.grey, M); return; }
+                const maxS = Math.max(0, 2 * shH - (A.bottom - top));
+                scroll.rec = Math.min(scroll.rec || 0, maxS);
+                regions.push({ key: 'rec', x: x0, y: top, w: gw, h: A.bottom - top, max: maxS });
+                cv.clip(x0, top, gw, A.bottom - top);
+                [['movies', 'Movies for you'], ['series', 'Series for you']].forEach((k, r) => {
+                    const y = top + r * shH - scroll.rec, kind = k[0];
+                    cv.text(k[1], x0 + 8, y + 28, 28, C.text, B);
+                    rec[kind].forEach((it, i) => {
+                        const x = x0 + i * (pw + 16), ry = y + 38;
+                        if (ry >= A.bottom || ry + ph + 69 <= top || x + pw > A.right) return;
+                        posterAt(cv, kind, it, x, ry, POSTER.shelf); posterHeart(cv, kind, it, x, ry, pw);
+                        const tl = titleLines(cv, it.name, 16, pw, B); tl.forEach((t, n) => cv.text(t, x, ry + ph + 24 + n * 19, 16, C.text, B));
+                        if (it.like) cv.text(fit(cv, 'Like ' + it.like, 14, pw, M), x, ry + ph + 25 + tl.length * 19, 14, C.grey, M);
+                        const cy = Math.max(ry, top), ch = Math.min(ry + ph + 48, A.bottom) - cy;
+                        if (ch > 20) btn(cv, 'rec_' + kind + '_' + it.id, x, cy, pw, ch, () => openDetail(kind, it), 12);
+                    });
+                });
+                cv.noclip();
+            }
             function drawFavs(cv, A, x0) {
                 cv.text('Favourites', x0 + 8, A.y + 38, 32, C.text, B);
                 const tabs = [['live', 'Live TV', favs.length], ['movies', 'Movies', vfavs.filter((f) => f.kind === 'movies').length], ['series', 'Series', vfavs.filter((f) => f.kind === 'series').length]];
@@ -2026,6 +2115,7 @@ mgu.run({
                     else if (page === 'profiles') drawProfiles(cv, A, x0);
                     else if (page === 'mycats') drawCustomise(cv, A, x0);
                     else if (page === 'favs') drawFavs(cv, A, x0);
+                    else if (page === 'rec') drawRec(cv, A, x0);
                     else if (page === 'live') drawLive(cv, A, x0);
                     else if (page === 'search') drawSearch(cv, A, x0);
                     else if (page === 'movies' || page === 'series') (vod[page].view === 'grid' ? drawVod : drawShelves)(cv, A, x0, page);
