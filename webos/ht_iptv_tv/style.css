@@ -271,7 +271,7 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .mlist { height: 730px; overflow: hidden; padding: 6px 8px; }
 .mrow { font-size: 28px; padding: 13px 20px; border-radius: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mrow.f.focus { transform: none; box-shadow: none; background: linear-gradient(90deg, var(--a1), var(--a2)); }
-#main:not(.loginmain) > h1 + .mnote { display: block; left: 300px; top: 1040px; font-size: 20px; color: var(--mute); }
+#main:not(.loginmain) > .mnote { display: block; left: 300px; top: 1040px; font-size: 20px; color: var(--mute); }
 .mname { top: 0; bottom: auto; padding: 14px 130px 34px 18px; background: linear-gradient(rgba(0,0,0,.85), transparent); }
 .mgrid.n2 { grid-auto-rows: 444px; margin-top: 260px; }
 .mgrid.n3 .mtile:nth-child(3) { grid-column: 1 / 3; justify-self: center; width: 790px; }
@@ -279,3 +279,8 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .mtile.full, .mtile.full.f.focus { position: fixed; left: 0; top: 0; width: 1920px; height: 1080px; border-radius: 0; box-shadow: none; z-index: 100; background: #000; }
 .mtile.full .mpic video { object-fit: contain; }
 .mtile.full .mname, .mtile.full .mspk { display: none; }
+.mpic canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.mtile.full .mpic canvas { object-fit: contain; }
+.mwarn { position: absolute !important; left: 28px; top: 170px; right: 60px; font-size: 24px; color: #ffd12e; }
+.mspk::after { content: "SOUND"; }
+.mtile.nosound .mspk::after { content: "NO SOUND"; }

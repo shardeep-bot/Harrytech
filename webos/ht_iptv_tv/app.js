@@ -364,12 +364,12 @@
         }, wait);
     }
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { stopPreview(); if (multi) multi.tiles.forEach(tileStop); }
-        else if (multi && !P) multi.slots.forEach((x, i) => { if (x && !multi.tiles[i].parked) tileStart(i); });
+        if (document.hidden) { stopPreview(); if (multi) stopTiles(); }
+        else if (multi && !P) startTiles(500);
     });
-    /* ---------- Multiview (LG): one picture for each playlist (two to four), sound from the highlighted one. A provider login
-       usually allows one stream, so each picture has its own playlist. The TV may still run only one video: a picture that
-       stands still is let go and can be swapped back in with OK ---------- */
+    /* ---------- Multiview (LG): two pictures from two playlists (a provider login usually allows one stream). The TV's own
+       player runs one video only, so one picture goes through it and the other is decoded by the app (softplay.js: HD or
+       SD, H.264). Sound comes from the highlighted one. If a channel cannot be decoded by the app, the two change places ---------- */
     let multi = null;                                  // { src, slots, tiles, sound, limit, timer, later, full }
     const m3uOf = {};                                  // loaded M3U playlists that are not the one in use
     const inUse = (l) => !!acc && l.id === acc.id;
@@ -390,14 +390,21 @@
     const liveFor = async (l, cat) => (inUse(l) ? liveIn(cat) : cached('ml' + l.id + ':' + cat, async () => arr(await apiFor(l, { action: 'get_live_streams', category_id: cat })).filter((x) => x && x.stream_id)
         .map((x) => ({ id: x.stream_id, name: clean(x.name), icon: /^https?:/i.test(x.stream_icon || '') ? x.stream_icon : '' }))));
     const tileName = (i) => (multi.slots[i] ? favName(multi.slots[i]) : '');
-    function tileStop(t) { if (t.relay) { relayCall('close', { id: t.relay }); t.relay = null; } if (multi && multi.relayAt === t) multi.relayAt = null; if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
-    function multiStop() { if (!multi) return; clearInterval(multi.timer); multi.later.forEach(clearTimeout); multi.tiles.forEach(tileStop); multi = null; }
-    function multiSound(i) { if (!multi) return; multi.sound = i; multi.tiles.forEach((t, j) => { if (t.v) t.v.muted = j !== i; t.el.classList.toggle('sound', j === i && !!multi.slots[j]); }); }
+    function tileStop(t) { t.run = (t.run || 0) + 1; if (t.sw) { t.sw.stop(); t.sw = null; } if (t.can) { t.can.remove(); t.can = null; } if (t.relay) { relayCall('close', { id: t.relay }); t.relay = null; } if (multi && multi.relayAt === t) multi.relayAt = null; if (t.v) { try { t.v.pause(); t.v.removeAttribute('src'); t.v.load(); } catch (e) { /* ignore */ } t.v.remove(); t.v = null; } }
+    function multiStop() { if (!multi) return; clearInterval(multi.timer); multi.later.forEach(clearTimeout); multi.tiles.forEach(tileStop); if (multi.audio) multi.audio.close().catch(() => {}); multi = null; }
+    function stopTiles() { multi.later.forEach(clearTimeout); multi.later = []; multi.tiles.forEach(tileStop); }
+    /* the TV player's picture first, then the app's own (the account may need a moment to let the last stream go) */
+    function startTiles(wait) {
+        stopTiles();
+        [multi.hw, 1 - multi.hw].forEach((i, n) => { if (multi.slots[i]) multi.later.push(setTimeout(() => { if (multi && !P) tileStart(i); }, wait + n * 1500)); });
+    }
+    function multiSound(i) { if (!multi) return; multi.sound = i; multi.tiles.forEach((t, j) => { if (t.v) t.v.muted = j !== i; if (t.sw) t.sw.mute(j !== i); t.el.classList.toggle('sound', j === i && !!multi.slots[j]); }); }
     /* again: the same channel once more after it stood still. One picture at a time goes through the relay, as full screen
        does (it keeps a stream going over the provider's breaks); the others come straight from the provider */
     function tileStart(i, again) {
         const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i]; tileStop(t); t.parked = false; if (!x) return;
         if (!again) { t.tries = 0; t.played = false; t.plain = false; }
+        if (i !== multi.hw) { softStart(i, again); return; }
         const v = h('video'); v.autoplay = true; v.muted = multi.sound !== i; t.v = v; t.last = -1; t.since = t.from = Date.now(); let other = false;
         t.msg.textContent = again ? 'Reconnecting...' : 'Opening...'; t.pic.appendChild(v);
         const go = (u) => { if (t.v !== v) return; v.src = u; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* the watch below reports it */ }); };
@@ -419,13 +426,33 @@
             });
         }).catch(() => { if (t.v === v) tilePark(i); });
     }
+    function softStart(i, again) {
+        const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i], run = t.run;
+        const can = h('canvas'); t.can = can; t.pic.appendChild(can); t.since = t.from = Date.now(); t.last = 0; t.mute = false;
+        t.msg.textContent = again ? 'Reconnecting...' : 'Opening...';
+        urlFor(l, x.id, 'ts').then((u) => {
+            if (!multi || t.run !== run) return;
+            const ts = u.replace(/\.m3u8(\?.*)?$/, '.ts');
+            if (!window.SoftPlay || !window.VideoDecoder || !/\.ts(\?|$)/i.test(ts)) { softFail(i, 'codec'); return; }
+            t.sw = window.SoftPlay({ url: ts, canvas: can, audio: multi.audio, muted: multi.sound !== i,
+                onPlaying: () => { if (t.run === run) t.msg.textContent = ''; },
+                onSound: (ok) => { if (t.run === run) t.el.classList.toggle('nosound', !ok); },
+                onFail: (why) => { if (multi && t.run === run) softFail(i, why); } });
+        }).catch(() => { if (multi && t.run === run) tilePark(i); });
+    }
+    /* the app cannot decode this one: the TV's player takes it and the app takes the other, unless it could not take that either */
+    function softFail(i, why) {
+        const t = multi.tiles[i], other = 1 - i;
+        if (why === 'net') { tileLost(i); return; }
+        multi.cannot[i] = true;
+        if (!multi.slots[other] || !multi.cannot[other]) { multi.hw = i; startTiles(1500); return; }
+        tilePark(i); t.msg.textContent = why === 'big' ? 'Too large for the second picture. Press OK to watch this one.' : 'Only the TV player can show this one. Press OK to watch it.';
+    }
     /* a picture that stood still or ended is opened again; after three tries in a row it is let go */
     function tileLost(i) {
         const t = multi.tiles[i];
         if (t.relay && !t.played) { t.plain = true; tileStart(i, true); return; }          // the relay cannot open this one
-        // this TV runs one video: while another picture is running, leave it alone instead of taking its place back
-        const busy = multi.tiles.some((o) => o !== t && o.v && o.played && Date.now() - o.since < 6000);
-        if (t.played && t.tries < 3 && !busy) { t.tries++; tileStart(i, true); return; }
+        if (t.played && t.tries < 3) { t.tries++; tileStart(i, true); return; }
         tilePark(i);
     }
     function tilePark(i) {
@@ -436,19 +463,11 @@
         if (!multi || P) return;
         const now = Date.now();
         multi.tiles.forEach((t, i) => {
-            if (!t.v) return;
-            if (t.v.currentTime !== t.last && t.v.currentTime > 0) { t.last = t.v.currentTime; t.since = now; t.played = true; if (now - t.from > 60000) t.tries = 0; return; }
-            if (now - t.since >= (t.relay ? 20000 : t.played ? 10000 : 14000)) tileLost(i);
+            const at = t.v ? t.v.currentTime : t.sw ? t.sw.shown() : null;
+            if (at === null) return;
+            if (at !== t.last && at > 0) { t.last = at; t.since = now; t.played = true; if (now - t.from > 60000) t.tries = 0; return; }
+            if (now - t.since >= (t.relay || t.sw ? 20000 : t.played ? 10000 : 14000)) tileLost(i);
         });
-        const filled = multi.slots.filter(Boolean).length, stood = multi.tiles.filter((t, i) => multi.slots[i] && t.parked).length;
-        if (stood && multi.full === null && filled > stood) multi.limit = filled - stood;
-        multi.note.textContent = stood ? (filled - stood) + ' of ' + filled + ' playing. Your TV may allow only one video at a time.' : 'OK: choose or change a channel.  Sound follows the highlight.';
-    }
-    /* OK on a picture that is not running: give it the place of the one that has run longest */
-    function tileSwap(i) {
-        const on = multi.tiles.map((t, j) => [t, j]).filter((a) => a[0].v).sort((a, b) => a[0].from - b[0].from);
-        if (multi.limit && on.length >= multi.limit) tilePark(on[0][1]);
-        tileStart(i); multiSound(i);
     }
     function tilePaint(i) {
         const t = multi.tiles[i], x = multi.slots[i], l = multi.src[i], who = listTitle(l, i);
@@ -462,30 +481,27 @@
     function tileSet(i, x) {
         const picks = S.get('multipick', {});
         multi.slots[i] = x ? { id: x.id, name: x.name, alias: x.alias, icon: x.icon } : null; picks[multi.src[i].id] = multi.slots[i]; S.set('multipick', picks);
-        tileStop(multi.tiles[i]); tilePaint(i);
-        if (x) { if (multi.limit) tileSwap(i); else tileStart(i); }
-        multiSound(i);
+        tileStop(multi.tiles[i]); tilePaint(i); multi.cannot[i] = false; multi.tiles[i].el.classList.remove('nosound'); multiSound(i);
+        if (x) startTiles(1500);
     }
     /* one picture over the whole screen; Back or OK returns */
     function tileFull(i) {
         const t = multi.tiles[i], x = multi.slots[i];
         if (inUse(multi.src[i])) {                                     // the playlist in use: the normal full-screen player
             const list = favs.ch.filter((f) => String(f.id) === String(x.id)).length ? favs.ch : [x];
-            multi.back = i; multi.tiles.forEach(tileStop); playLive(list, list.map((f) => String(f.id)).indexOf(String(x.id))); return;
+            multi.back = i; stopTiles(); playLive(list, list.map((f) => String(f.id)).indexOf(String(x.id))); return;
         }
-        multi.full = i; multi.tiles.forEach((o, j) => { if (j !== i) tileStop(o); });
-        t.el.classList.add('full'); t.el.parentNode.classList.add('hasfull'); if (!t.v) tileStart(i); multiSound(i);
+        multi.full = i; multi.wasHw = multi.hw; multi.hw = i; stopTiles(); t.el.classList.add('full'); t.el.parentNode.classList.add('hasfull'); tileStart(i); multiSound(i);
     }
     function tileUnfull() {
-        const i = multi.full, t = multi.tiles[i]; multi.full = null; multi.limit = 0;
-        t.el.classList.remove('full'); t.el.parentNode.classList.remove('hasfull'); setFocus(t.el);
-        multi.slots.forEach((x, j) => { if (x && j !== i) multi.later.push(setTimeout(() => { if (multi && !P && multi.full === null) tileStart(j); }, 300)); });
+        const i = multi.full, t = multi.tiles[i]; multi.full = null; multi.hw = multi.wasHw;
+        t.el.classList.remove('full'); t.el.parentNode.classList.remove('hasfull'); setFocus(t.el); startTiles(1500);
     }
     function tileOk(i) {
         const t = multi.tiles[i], x = multi.slots[i];
         if (multi.full !== null) { tileUnfull(); return; }
         if (!x) { picker(i); return; }
-        if (t.parked) { tileSwap(i); return; }
+        if (t.parked) { multi.cannot = [false, false]; multi.hw = i; startTiles(1500); multiSound(i); return; }
         closeMenu(); menuEl = h('div', 'fmenu'); menuEl.appendChild(h('h2', '', favName(x)));
         const shut = () => { closeMenu(); setFocus(t.el); };
         const add = (label, fn) => menuEl.appendChild(onClick(h('div', 'btn alt', label), fn));
@@ -1038,20 +1054,21 @@
             const f = sv.querySelector('.card'); if (f) setFocus(f);
         },
         multi() {
-            const src = (lists || []).slice(0, 4);
+            const src = (lists || []).slice(0, 2);
             main.appendChild(h('h1', '', 'Multiview'));
             if (src.length < 2) { main.appendChild(h('div', 'msg', 'Multiview needs two playlists. Add one under Playlists.')); return; }
-            const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid n' + src.length);
-            main.appendChild(note); main.appendChild(grid);
+            const warn = h('div', 'mwarn', 'Multiview is not fully supported on webOS. The second picture works with many HD and SD channels, not with all.');
+            const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid n2');
+            main.appendChild(warn); main.appendChild(note); main.appendChild(grid);
             const picks = S.get('multipick', {});
-            multi = { src: src, slots: src.map((l) => picks[l.id] || null), tiles: [], sound: 0, limit: 0, later: [], note: note, full: null };
+            multi = { src: src, slots: src.map((l) => picks[l.id] || null), tiles: [], sound: 0, later: [], note: note, full: null, hw: 0, cannot: [false, false], audio: window.AudioContext ? new window.AudioContext() : null };
             multi.slots.forEach((x, i) => {
                 const el = onClick(h('div', 'mtile'), () => tileOk(i)), pic = h('div', 'mpic'), msg = h('div', 'mmsg'), name = h('div', 'mname');
-                el.appendChild(pic); el.appendChild(msg); el.appendChild(name); el.appendChild(h('div', 'mspk', 'SOUND'));
+                el.appendChild(pic); el.appendChild(msg); el.appendChild(name); el.appendChild(h('div', 'mspk'));
                 el._onfocus = () => multiSound(i);
                 multi.tiles.push({ el: el, pic: pic, msg: msg, name: name, v: null }); grid.appendChild(el); tilePaint(i);
-                if (x) multi.later.push(setTimeout(() => { if (multi && !P) tileStart(i); }, 300 + i * 1500));      // one after another
             });
+            startTiles(300);
             multi.timer = setInterval(multiWatch, 2000);
             setFocus(multi.tiles[0].el);
         },
@@ -1314,19 +1331,19 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.6.2';
+    const APP_VERSION = '1.7.0';
     /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
     const RELEASES = [
+        { v: '1.7.0', date: '25 Dec 2026', notes: [
+            'Multiview shows two pictures at once, with sound from the highlighted one.',
+            'Not fully supported on webOS: the second picture needs an HD or SD channel.'] },
         { v: '1.6.2', date: '25 Dec 2026', notes: [
             'A playlist that sends no posters borrows them from your other playlist.',
             'Multiview no longer flips between its two pictures.'] },
         { v: '1.6.1', date: '25 Dec 2026', notes: [
             'Multiview shows one picture for each playlist. It appears when you have two or more.'] },
         { v: '1.6.0', date: '25 Dec 2026', notes: [
-            'Multiview: up to four channels on one screen, sound from the highlighted one.'] },
-        { v: '1.5.0', date: '25 Dec 2026', notes: [
-            'Recommended: five films and five series picked from what you have watched and saved.',
-            'The highlighted poster is raised, with its description on the right, also in Favourites.'] }
+            'Multiview: up to four channels on one screen, sound from the highlighted one.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1644,9 +1661,7 @@
             if (g && g._list === was.list) { g._need(was.idx); if (g._els[was.idx]) setFocus(g._els[was.idx]); }
         }
         if (!silent && here && here.view === 'multi' && multi) {                  // back from full screen: the pictures start again
-            multi.parkedOnce = false; multi.limit = 0; const i = multi.back || 0;
-            multi.slots.forEach((x, j) => { if (x) multi.later.push(setTimeout(() => { if (multi && !P) tileStart(j); }, j * 1200)); });
-            setFocus(multi.tiles[i].el);
+            startTiles(1500); setFocus(multi.tiles[multi.back || 0].el);
         }
         if (!silent && here && (here.view === 'favs')) redraw(favTab === 'ch' ? null : spot(cur));
     }
