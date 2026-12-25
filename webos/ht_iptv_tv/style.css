@@ -177,51 +177,30 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #app > #topsearch { width: 300px; }
 
 /* start-up: the logo on black for the first half of the sound, then it bursts open for the second half into the app. CSS only, so it can never get stuck. */
-/* start-up, one picture for each note of the start-up tone: first horn (0 s) a red line draws while it holds; second
-   (0.65 s) the tile snaps open; third (1.25 s) the arrow and letters; the full chord (1.85 s) and its top note (2.1 s)
-   burst; the glow swells with the organ while the mark keeps its size; from 2.5 s the mark moves to its corner, leaving
-   sparkles, and the app appears only when it is nearly there. Only transform and opacity move, and the mark is never drawn larger
-   than its own size, so the edges stay sharp */
+/* start-up, one picture for each sound of the start-up tone (times measured from the sound file): ten strings light as
+   the harp plays its ten notes (0.09 to 0.67 s) and gather; the tile is there on the first bell (0.84 s), the arrow on the
+   second (1.18 s), the letters on the third (1.54 s); the glow rises with each bell and dies with the sound, and as it
+   fades (2.2 s) the mark glides to its place at the top left. No bursts and no overshoot */
 #splash { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; overflow: hidden; pointer-events: none; animation: spgone 0s linear 3.45s forwards; }
 #splash.wait, #splash.wait * { animation-play-state: paused !important; }
-#splash .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; animation: spbg .3s ease-in 3.12s forwards; }
+#splash .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; animation: spbg .4s ease-in-out 3.02s forwards; }
 #splash b { position: absolute; left: 50%; top: 50%; }
-#splash .glow { width: 1400px; height: 1400px; margin: -700px 0 0 -700px; opacity: 0; background: radial-gradient(circle, rgba(224,20,44,.55) 0, rgba(224,20,44,0) 60%); animation: spglow 3.4s linear forwards; }
-#splash .line { width: 1920px; height: 4px; margin: -2px 0 0 -960px; background: #e0142c; transform: scaleX(0); animation: spline .75s linear forwards; }
-#splash .mark { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px; opacity: 0; animation: spmark 3.4s linear forwards; }
+#splash .glow { width: 1200px; height: 1200px; margin: -600px 0 0 -600px; opacity: 0; background: radial-gradient(circle, rgba(224,20,44,.45) 0, rgba(224,20,44,0) 60%); animation: spglow 3.4s linear forwards; }
+#splash .str { width: 6px; height: var(--h); margin: calc(var(--h) / -2) 0 0 -3px; border-radius: 3px; background: #e0142c; opacity: 0;
+  transform: translateX(var(--x)); animation: spstr .22s ease-out forwards, spgather .11s ease-in forwards; }
+#splash .mark { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px; opacity: 0;
+  animation: sptile .16s cubic-bezier(.1,.9,.2,1) .83s forwards, spmove 1s cubic-bezier(.65,0,.2,1) 2.2s forwards; }
 #splash .tri, #splash .ht { transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; }
-#splash .tri { animation: sptri .2s cubic-bezier(.1,.9,.2,1) 1.25s forwards; }
-#splash .ht { animation: spht .18s cubic-bezier(.1,.9,.2,1) 1.38s forwards; }
-#splash .ring { width: 440px; height: 440px; margin: -220px 0 0 -220px; border: 3px solid #e0142c; border-radius: 96px; opacity: 0; animation: spring .65s cubic-bezier(.1,.8,.2,1) forwards; }
-#splash .ring.r1 { animation-delay: .7s; }
-#splash .ring.r2 { animation-delay: 1.3s; }
-#splash .ring.r3 { animation-delay: 1.9s; border-width: 6px; }
-#splash .ring.r4 { animation-delay: 2.15s; border-color: #fff; border-width: 2px; }
-#splash i { position: absolute; left: 50%; top: 50%; width: var(--w); height: var(--h); margin-top: -4px; opacity: 0; transform-origin: 0 50%;
-  -webkit-clip-path: polygon(0 50%, 100% 8%, 100% 50%); clip-path: polygon(0 50%, 100% 8%, 100% 50%); animation: spshard .6s cubic-bezier(.05,.8,.2,1) 1.9s forwards; }
-#splash i:nth-of-type(3n) { animation-delay: 2.15s; }
-#splash i:nth-of-type(3n+1) { animation-delay: 2.4s; }
-/* sparkles left behind along the way */
-#splash .spark { width: 34px; height: 34px; margin: -17px 0 0 -17px; background: #fff; opacity: 0;
-  -webkit-clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%); clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%);
-  animation: spspark .45s ease-out forwards; }
-#splash .spark:nth-of-type(odd) { background: #ff3b4e; }
-@keyframes spspark { 0% { transform: translate(var(--x), var(--y)) scale(0) rotate(0deg); opacity: 1; } 35% { transform: translate(var(--x), var(--y)) scale(var(--s)) rotate(35deg); opacity: 1; } 100% { transform: translate(var(--x), var(--y)) scale(0) rotate(80deg); opacity: 0; } }
-@keyframes spline { 0% { transform: scaleX(0); opacity: 1; } 85% { transform: scaleX(1); opacity: 1; } 100% { transform: scale(.12, 1); opacity: 0; } }
-@keyframes spmark {
-  0%, 19% { transform: scale(.62, .008); opacity: 0; }
-  19.2% { transform: scale(.62, .008); opacity: 1; }
-  24% { transform: scale(.62); opacity: 1; }
-  37% { transform: scale(.62); }
-  40% { transform: scale(.72); }
-  /* from here it keeps its size; at 2.5 s it sets off to its place at the top left of the app: 86 px at 36, 46 */
-  73.5% { transform: translate(0, 0) scale(.72); opacity: 1; animation-timing-function: cubic-bezier(.6,0,.25,1); }
-  96%, 100% { transform: translate(-881px, -451px) scale(.2389); opacity: 1; } }
-@keyframes spglow { 0%, 18% { opacity: 0; } 21% { opacity: .35; } 34% { opacity: .15; } 39% { opacity: .5; } 52% { opacity: .25; } 57% { opacity: .75; } 61% { opacity: .55; } 64% { opacity: .85; } 76% { opacity: 1; } 92%, 100% { opacity: 0; } }
-@keyframes sptri { 0% { transform: translateX(-70px) scale(.4); opacity: 0; } 100% { transform: none; opacity: 1; } }
-@keyframes spht { 0% { transform: scale(2.2); opacity: 0; } 100% { transform: none; opacity: 1; } }
-@keyframes spring { 0% { transform: scale(.55); opacity: 1; } 100% { transform: scale(2.6); opacity: 0; } }
-@keyframes spshard { 0% { transform: rotate(var(--a)) translateX(200px) scaleX(.3); opacity: 1; } 70% { opacity: 1; } 100% { transform: rotate(var(--a)) translateX(var(--d)) scaleX(2); opacity: 0; } }
+#splash .tri { animation: sptri .12s cubic-bezier(.1,.9,.2,1) 1.17s forwards; }
+#splash .ht { animation: spht .1s ease-out 1.53s forwards; }
+@keyframes spstr { 0% { transform: translateX(var(--x)) scale(3.2, 1); opacity: 1; } 35% { transform: translateX(calc(var(--x) + 7px)); opacity: 1; } 65% { transform: translateX(calc(var(--x) - 4px)); opacity: .8; } 100% { transform: translateX(var(--x)); opacity: .55; } }
+@keyframes spgather { 0% { transform: translateX(var(--x)); opacity: .55; } 100% { transform: translateX(0) scaleY(.6); opacity: 0; } }
+@keyframes sptile { 0% { transform: scale(.56); opacity: 1; } 100% { transform: scale(.72); opacity: 1; } }
+/* 86 px at 36, 46: where the app has its logo */
+@keyframes spmove { 0% { transform: translate(0, 0) scale(.72); opacity: 1; } 100% { transform: translate(-881px, -451px) scale(.2389); opacity: 1; } }
+@keyframes spglow { 0% { opacity: 0; } 20% { opacity: .2; } 23.5% { opacity: .15; } 25% { opacity: 1; } 33% { opacity: .45; } 35.5% { opacity: .85; } 44% { opacity: .4; } 46% { opacity: .7; } 62% { opacity: .4; } 78% { opacity: .3; } 92%, 100% { opacity: 0; } }
+@keyframes sptri { 0% { transform: scale(1.35); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes spht { to { opacity: 1; } }
 @keyframes spbg { to { opacity: 0; } }
 @keyframes spgone { to { visibility: hidden; } }
 
