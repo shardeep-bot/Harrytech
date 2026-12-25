@@ -177,12 +177,33 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #app > #topsearch { width: 300px; }
 
 /* start-up: the logo on black for the first half of the sound, then it bursts open for the second half into the app. CSS only, so it can never get stuck. */
-#splash { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; overflow: hidden; pointer-events: none; animation: spgone 0s linear 3.2s forwards; }
-#splash .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; animation: spbg .7s ease-in 2.5s forwards; }
-#splash .mark { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px; will-change: transform, opacity; animation: spmark 1.6s cubic-bezier(.5,0,.8,.5) 1.6s forwards; }
-#splash i { position: absolute; left: 50%; top: 50%; width: var(--w); height: var(--h); margin-top: -4px; border-radius: 8px; opacity: 0; transform-origin: 0 50%; animation: spshard 1.45s cubic-bezier(.15,.55,.4,1) 1.75s forwards; }
-@keyframes spmark { 0% { transform: scale(1); opacity: 1; } 22% { transform: scale(.86); opacity: 1; } 65% { opacity: 1; } 100% { transform: scale(9); opacity: 0; } }
-@keyframes spshard { 0% { transform: rotate(var(--a)) translateX(90px) scaleX(.2); opacity: 0; } 15% { opacity: 1; } 100% { transform: rotate(var(--a)) translateX(var(--d)) scaleX(1.6); opacity: 0; } }
+/* start-up, timed to the horns of the start-up tone: a red line cuts across (0 s), the tile snaps open from it (0.65 s),
+   the arrow and the letters strike in (1.25 s), the full chord bursts (1.85 s), and the mark flies to its corner (2.7 s).
+   Only transform and opacity move, and the mark is never drawn larger than its own size, so the edges stay sharp */
+#splash { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; overflow: hidden; pointer-events: none; animation: spgone 0s linear 3.3s forwards; }
+#splash .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; animation: spbg .5s ease-in 2.75s forwards; }
+#splash b { position: absolute; left: 50%; top: 50%; }
+#splash .line { width: 1920px; height: 4px; margin: -2px 0 0 -960px; background: #e0142c; transform: scaleX(0); animation: spline .75s cubic-bezier(.9,0,.1,1) .05s forwards; }
+#splash .mark { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px; opacity: 0;
+  animation: sptile .28s cubic-bezier(.1,.9,.2,1) .65s forwards, sppunch .45s cubic-bezier(.2,.9,.3,1) 1.85s forwards, spfly .5s cubic-bezier(.8,0,.15,1) 2.7s forwards; }
+#splash .tri, #splash .ht { transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; }
+#splash .tri { animation: sptri .22s cubic-bezier(.1,.9,.2,1) 1.25s forwards; }
+#splash .ht { animation: spht .2s cubic-bezier(.1,.9,.2,1) 1.45s forwards; }
+#splash .ring { width: 440px; height: 440px; margin: -220px 0 0 -220px; border: 3px solid #e0142c; border-radius: 96px; opacity: 0; animation: spring .7s cubic-bezier(.1,.8,.2,1) 1.85s forwards; }
+#splash .ring.r2 { border-color: #fff; border-width: 2px; animation-delay: 1.98s; }
+#splash i { position: absolute; left: 50%; top: 50%; width: var(--w); height: var(--h); margin-top: -4px; opacity: 0; transform-origin: 0 50%;
+  -webkit-clip-path: polygon(0 50%, 100% 8%, 100% 50%); clip-path: polygon(0 50%, 100% 8%, 100% 50%); animation: spshard .6s cubic-bezier(.05,.8,.2,1) 1.85s forwards; }
+#splash i:nth-of-type(3n) { animation-delay: 1.9s; }
+#splash i:nth-of-type(3n+1) { animation-delay: 1.97s; }
+@keyframes spline { 0% { transform: scaleX(0); opacity: 1; } 75% { transform: scaleX(1); opacity: 1; } 100% { transform: scale(.19, 1); opacity: 0; } }
+@keyframes sptile { 0% { transform: scale(1, .012); opacity: 1; } 100% { transform: scale(.82); opacity: 1; } }
+@keyframes sppunch { 0% { transform: scale(.82); opacity: 1; } 35% { transform: scale(1); } 100% { transform: scale(.9); opacity: 1; } }
+/* to the mark's place at the top left of the app: 86 px at 36, 46 */
+@keyframes spfly { 0% { transform: translate(0, 0) scale(.9); opacity: 1; } 100% { transform: translate(-881px, -451px) scale(.2389); opacity: 1; } }
+@keyframes sptri { 0% { transform: translateX(-70px) scale(.4); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes spht { 0% { transform: scale(2.2); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes spring { 0% { transform: scale(.7); opacity: 1; } 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes spshard { 0% { transform: rotate(var(--a)) translateX(200px) scaleX(.3); opacity: 1; } 70% { opacity: 1; } 100% { transform: rotate(var(--a)) translateX(var(--d)) scaleX(2); opacity: 0; } }
 @keyframes spbg { to { opacity: 0; } }
 @keyframes spgone { to { visibility: hidden; } }
 
