@@ -374,3 +374,8 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .alist h3 { margin: 0 8px 12px; font-size: 24px; color: #aaa; }
 .alist .ar { padding: 12px 22px; margin-top: 6px; border-radius: 14px; font-size: 26px; white-space: nowrap; }
 .alist .ar.focus { background: var(--a1); color: #fff; }
+
+/* a channel that did not play: a small red dot */
+.card.ch.dead::after { content: ''; position: absolute; left: 12px; bottom: 14px; width: 12px; height: 12px; border-radius: 6px; background: #e0142c; box-shadow: 0 0 0 2px #fff; z-index: 6; }
+.frow.dead { position: relative; }
+.frow.dead::after { content: ''; position: absolute; left: 7px; top: 7px; width: 10px; height: 10px; border-radius: 5px; background: #e0142c; box-shadow: 0 0 0 2px #fff; }

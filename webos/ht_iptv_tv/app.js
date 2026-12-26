@@ -22,6 +22,7 @@
     const own = (k) => (acc && acc.id !== 'p0' ? k + '.' + acc.id : k);
     let favs, resume, catPref;
     let seen = {};
+    let dead = {};          // channels that did not play the last time they were tried
     let opts = S.get('opts', {});
     // a TV that already had a playlist before these two settings existed keeps what it did; a new install starts neutral
     if (acc) { if (opts.hindi === undefined) opts.hindi = true; }
@@ -31,6 +32,7 @@
         favs = S.get(own('favs'), { ch: [], movie: [], series: [] });
         resume = S.get(own('resume'), {});             // key -> { pos, dur, at, item }
         seen = S.get(own('seen'), {});                 // channel id -> { res, sound, hdr }, as last watched
+        dead = S.get(own('dead'), {});
         catPref = S.get(own('catpref'), { live: { order: [], hidden: {} }, movie: { order: [], hidden: {} }, series: { order: [], hidden: {} } });
     }
     loadProfile();
@@ -66,6 +68,14 @@
         if (i >= 0) { favs[kind].splice(i, 1); toast('Removed from favourites'); } else { if (kind === 'ch') favs.ch.push(item); else favs[kind].unshift(item); toast('Added to favourites'); }
         S.set(own('favs'), favs);
         paintHearts(kind, item.id);
+    }
+
+    /* A channel that would not play gets a small red dot wherever it is listed; playing it again takes the dot away. */
+    function setDead(id, on) {
+        if (id === undefined || !!dead[id] === on || (on && navigator.onLine === false)) return;       // no network says nothing about the channel
+        if (on) dead[id] = 1; else delete dead[id];
+        S.set(own('dead'), dead);
+        document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((e) => e.classList.toggle('dead', on));
     }
 
     /* ---------- Xtream ---------- */
@@ -295,6 +305,7 @@
             const x = list[i];
             const row = onClick(h('div', 'frow'), () => { if (moving) { endMove(); return; } o.play(g._els.indexOf(row)); });
             row.dataset.fav = 'ch:' + x.id; row._item = x;
+            if (dead[x.id]) row.classList.add('dead');
             row.appendChild(h('div', 'num', String(i + 1)));
             const lg = h('div', 'lg'), ini = h('span', '', (o.name(x).replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
             channelLogo(lg, ini, x.icon, x.name);
@@ -359,7 +370,7 @@
     /* what keeps a preview going: started afresh when it ends, fails or stands still */
     function watchPreview(box, msg, id, direct, relay, failed) {
         const v = vid; let last = -1, since = Date.now();
-        const playing = () => { msg.textContent = ''; }, ended = () => { if (pvVideo === v) playPreview(box, msg, id, !relay); };
+        const playing = () => { msg.textContent = ''; setDead(id, false); }, ended = () => { if (pvVideo === v) playPreview(box, msg, id, !relay); };
         v.addEventListener('playing', playing); v.addEventListener('ended', ended); v.addEventListener('error', failed);
         pvOff = () => { v.removeEventListener('playing', playing); v.removeEventListener('ended', ended); v.removeEventListener('error', failed); };
         pvWatch = setInterval(() => {
@@ -386,7 +397,7 @@
             if (pvVideo !== v) return;
             if (relay) { const refused = v.error && v.error.code === 4; if (refused) markAppOnly(id); playPreview(box, msg, id, !refused); return; }
             if (!tried && !(ext === 'ts' && noHls())) { tried = true; go(urlLive(id, ext === 'ts' ? 'm3u8' : 'ts')); return; }
-            dropPreview(); msg.textContent = 'No preview for this channel';
+            dropPreview(); msg.textContent = 'No preview for this channel'; setDead(id, true);
         };
         watchPreview(box, msg, id, direct, relay, failed);
         if (!relay) { go(plain); return; }
@@ -1074,6 +1085,7 @@
         channelLogo(lg, ini, item.icon, item.name);
         c.appendChild(lg); c.appendChild(h('div', 'nm', item.name)); const tags = h('div', 'tags'); tags.appendChild(h('span', 'live', 'LIVE')); c.appendChild(tags); drawTags(c, item.id);
         const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh); c.dataset.fav = 'ch:' + item.id;
+        if (dead[item.id]) c.classList.add('dead');
         c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); };
         hh.addEventListener('click', (e) => { e.stopPropagation(); c._fav(); });
         return c;
@@ -1139,6 +1151,16 @@
         const name = kind === 'series' ? String(mk.name).replace(/ - S\d+E.*$/, '') : mk.name;
         const l = S.get(own('history'), []).filter((x) => !(x.kind === kind && String(x.id) === String(id)));
         l.unshift({ kind: kind, id: id, name: name, at: Date.now() }); S.set(own('history'), l.slice(0, 100));
+    }
+    /* Continue watching: the first row of Movies and of Series. In Customise it moves and hides like any category. */
+    const CONT = '_cont';
+    const unfinished = (kind) => Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.item.kind === (kind === 'movie' ? 'movie' : 'episode') && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
+    function withCont(kind, cats, all) {
+        const cp = catPref[kind] || { order: [], hidden: {} }, l = cats.slice(), at = (cp.order || []).indexOf(CONT);
+        if (!all && cp.hidden[CONT]) return l;
+        const before = at < 0 ? 0 : l.filter((c) => { const i = cp.order.indexOf(c.id); return i >= 0 && i < at; }).length;
+        l.splice(before, 0, { id: CONT, name: 'Continue watching' });
+        return l;
     }
     /* the same film often appears several times (languages, qualities): one title, one suggestion */
     const baseName = (n) => String(n || '').toLowerCase().replace(/^\s*[a-z]{2,3}\s*[|:-]\s*/, '').replace(/[([].*$/, '').replace(/\b(4k|uhd|fhd|hd)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim() || String(n || '').toLowerCase();
@@ -1209,7 +1231,7 @@
                 'Easier: scan the QR code with your phone (same Wi-Fi as the TV) and type there.',
                 'Add more under Playlists. Each playlist keeps its own favourites and settings.']],
             ['favs', 'Favourites', ['The app opens here. Rest on a channel to see it playing top right, press OK for full screen.',
-                'Channels are numbered down the columns. Movies, Series and Continue watching are on the tabs above.',
+                'Channels are numbered down the columns. Movies and Series are on the tabs above; what you started is the first row of the Movies and Series pages.',
                 'The clock is top right.']],
             ['live', 'Live TV and adding favourites', ['Pick a category along the top, then a channel.',
                 hold + ' on a channel to add it to Favourites, and again to remove it. A heart shows it is saved.',
@@ -1480,6 +1502,7 @@
             const cp = catPref[kind] = catPref[kind] || { order: [], hidden: {} };
             if (cp.hideNew && cp.seen) all.forEach((c) => { if (!cp.seen[c.id]) { cp.seen[c.id] = 1; cp.hidden[c.id] = true; } });
             let list = shapeCats(kind, all, true);
+            if (kind !== 'live') list = withCont(kind, list, true);
             const shownFirst = () => { list = list.filter((c) => !cp.hidden[c.id]).concat(list.filter((c) => cp.hidden[c.id])); };     // shown rows on top, hidden ones below, in the same order
             shownFirst();
             const box = h('div', 'cust'); main.appendChild(box);
@@ -1523,8 +1546,7 @@
            holding OK (or the red button) on a channel moves, renames or removes it. Films, series and what was
            started are tabs next to it. The order and the names are kept with the favourites on this device. */
         favs() {
-            const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
-            const TABS = [['ch', 'Channels', favs.ch.length], ['movie', 'Movies', favs.movie.length], ['series', 'Series', favs.series.length], ['cont', 'Continue watching', cont.length]];
+            const TABS = [['ch', 'Channels', favs.ch.length], ['movie', 'Movies', favs.movie.length], ['series', 'Series', favs.series.length]];
             if (!(TABS.filter((t) => t[0] === favTab)[0] || [])[2]) favTab = (TABS.filter((t) => t[2])[0] || TABS[0])[0];
             main.appendChild(h('h1', '', 'Favourites'));
             if (!TABS.some((t) => t[2])) { main.appendChild(h('div', 'msg', window.HTAndroid ? 'Nothing yet. Hold OK on a channel, a film or a series.' : 'Nothing yet. Press the red button on a channel, a film or a series.')); return; }
@@ -1536,8 +1558,7 @@
             const show = sidePanel(), host = h('div', 'narrow'); main.appendChild(host);
             const box = h('div', 'gridwrap favposters'); host.appendChild(box); const g = h('div', 'favpo'); box.appendChild(g);
             const card = (x) => { const c = poCard(x); c._onfocus = () => show(x); g.appendChild(c); return c; };
-            if (favTab === 'cont') cont.forEach((r) => { const c = card(Object.assign({}, r.item, { id: r.item.kind === 'episode' ? (r.item.seriesId || r.item.id) : r.item.id, kind: r.item.kind === 'episode' ? 'series' : r.item.kind })); c._ok = () => playResume(r); c._fav = null; });
-            else favs[favTab].forEach((x) => card(Object.assign({ kind: favTab }, x)));
+            favs[favTab].forEach((x) => card(Object.assign({ kind: favTab }, x)));
             const f = g.querySelector('.f'); if (f) setFocus(f);
         },
         search() {
@@ -1637,23 +1658,40 @@
     }
     async function shelves(kind, arg) {
         pageHead(kind === 'movie' ? 'Movies' : 'Series', kind);
-        const at = here, cats = shapeCats(kind, await (kind === 'movie' ? filmCats() : seriesCats()));
+        const at = here, cats = withCont(kind, shapeCats(kind, await (kind === 'movie' ? filmCats() : seriesCats())));
         if (here !== at) return;
         if (!cats.length) { main.appendChild(h('div', 'msg', 'No categories to show. Check Customise or Settings > Countries.')); return; }
         const show = sidePanel(), sv = h('div', 'shelves narrow'); main.appendChild(sv);
         let loaded = 0;
         const holders = cats.map((c) => { const s = h('div', 'shelf'); const hd = h('div', 'sh'); hd.appendChild(h('h2', '', c.name));
-            hd.appendChild(onClick(h('div', 'all', 'See all  >'), () => open('vod-grid', { kind: kind, cat: c.id, name: c.name }, true))); s.appendChild(hd);
+            if (c.id !== CONT) hd.appendChild(onClick(h('div', 'all', 'See all  >'), () => open('vod-grid', { kind: kind, cat: c.id, name: c.name }, true))); s.appendChild(hd);
             const row = h('div', 'row'); s.appendChild(row); sv.appendChild(s); return row; });
+        function contRow(row) {                              // nothing started: the row is not there
+            const list = unfinished(kind);
+            clear(row); row.parentNode.style.display = list.length ? '' : 'none';
+            list.forEach((r) => {
+                const x = Object.assign({}, r.item, { id: r.item.kind === 'episode' ? (r.item.seriesId || r.item.id) : r.item.id, kind: kind });
+                const c = poCard(x); c._ok = () => playResume(r); c._fav = null; c._onfocus = () => { show(x); load(cats.findIndex((y) => y.id === CONT) + 4); }; row.appendChild(c);
+            });
+        }
+        /* after playing something from this page the row is brought up to date */
+        sv._cont = () => {
+            const i = cats.findIndex((c) => c.id === CONT), row = holders[i];
+            if (!row) return;
+            const had = cur && row.contains(cur);
+            contRow(row);
+            if (had) { const f = row.querySelector('.f') || sv.querySelector('.row .f'); if (f) setFocus(f); }
+        };
         async function load(upto) {
             while (loaded < Math.min(upto, cats.length)) {
                 const i = loaded++, row = holders[i];
+                if (cats[i].id === CONT) { contRow(row); continue; }
                 row.appendChild(h('div', 'msg', 'Loading...'));
                 try { const list = (await (kind === 'movie' ? filmsIn(cats[i].id) : seriesIn(cats[i].id))).slice(0, 24); clear(row);
                     list.forEach((x) => { const c = poCard(x); c._onfocus = () => { show(x); load(i + 4); }; row.appendChild(c); });
                     if (!list.length) row.appendChild(h('div', 'msg', 'Nothing in this category.'));
                 } catch (e) { if (e.auth) { fail(e); return; } clear(row); row.appendChild(h('div', 'msg', e.message)); }
-                if (i === 0) { const f = row.querySelector('.f'); if (f && (!cur || !cur.offsetParent || cur.classList.contains('rb'))) setFocus(f); }
+                if (i <= 1) { const f = sv.querySelector('.row .f'); if (f && f.offsetParent && (!cur || !cur.offsetParent || cur.classList.contains('rb'))) setFocus(f); }
             }
         }
         await load(4);
@@ -1674,9 +1712,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.9.0';
+    const APP_VERSION = '1.10.0';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.10.0', date: '26 Dec 2026', notes: [
+            'Continue watching moved from Favourites to the first row of Movies and of Series. Customise can move or hide it.',
+            'A channel that will not play gets a small red dot; it goes when the channel plays again.'] },
         { v: '1.9.0', date: '26 Dec 2026', notes: [
             'Channel icons are kept on the TV in a smaller size, so later starts show them without downloading again.',
             'A format your provider does not allow is no longer tried, so a dead channel gives up sooner.'] },
@@ -2191,11 +2232,13 @@
             startTiles(1500); setFocus(multi.tiles[multi.back || 0].el);
         }
         if (!silent && here && (here.view === 'favs')) redraw(favTab === 'ch' ? null : spot(cur));
+        const sv = !silent && main.querySelector('.shelves');
+        if (sv && sv._cont) sv._cont();
     }
     /* a preview whose box has left the screen (another tab or page) stops at once */
     new MutationObserver(() => { if (pvBox && !pvBox.isConnected && (pvVideo || pvNative)) stopPreview(); }).observe(main, { childList: true, subtree: true });
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
-    vid.addEventListener('playing', () => { pmsg.classList.add('hidden'); setTimeout(applyAudio, 800); });
+    vid.addEventListener('playing', () => { pmsg.classList.add('hidden'); setTimeout(applyAudio, 800); if (P && P.type === 'live') { P.played = true; setDead(P.id, false); } });
     vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });
     vid.addEventListener('timeupdate', () => { if (P && P.type === 'file' && !pbar.classList.contains('hidden')) drawBar(); });
     vid.addEventListener('ended', () => {
@@ -2210,6 +2253,7 @@
         if (P.type === 'live' && P.relay) { if (vid.error && vid.error.code === 4) markAppOnly(P.id); relayFail('the TV player refused the relay stream'); return; }
         if (P.type === 'live' && P.smooth) { plainLive('player: video error'); return; }
         if (P.type === 'live' && P.tried === 0 && !(opts.live !== 'hls' && noHls())) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
+        if (P.type === 'live' && !P.played) setDead(P.id, true);
         pmsg.textContent = P.type === 'live' ? 'This channel will not play. Press up or down for another one.' : 'This title will not play on the TV (' + P.mk.ext + ').'; pmsg.classList.remove('hidden'); showBar();
     });
     $('player').addEventListener('mousemove', () => { if (P) showBar(P.bf); });
@@ -2222,10 +2266,11 @@
         const t = vid.currentTime, now = Date.now();
         if (vid.paused && !P.bf && vid.readyState > 2) { wdPos = t; wdAt = now; return; }
         if (mp && P.smooth && t === wdPos && now - wdAt >= 3000) { const b = vid.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) > t + 0.05) { vid.currentTime = b.start(i) + 0.05; return; } }   // step over a hole
-        if (t !== wdPos) { wdPos = t; wdAt = now; if (P.fixing) { P.fixing = false; pmsg.classList.add('hidden'); } return; }
+        if (t !== wdPos) { if (t > 0 && wdPos >= 0) P.played = true; wdPos = t; wdAt = now; if (P.fixing) { P.fixing = false; pmsg.classList.add('hidden'); } return; }
         if (fillTimer) { wdAt = now; return; }                       // still filling the cushion: not stuck
         if (now - wdAt < (P.smooth || window.HTAndroid ? 20000 : 7000) || P.src === undefined) return;
         wdAt = now; P.fixes = (P.fixes || 0) + 1; P.fixing = true;
+        if (!P.played && P.fixes >= 3) setDead(P.id, true);          // it never started, however it was tried
         pmsg.textContent = 'Stream stopped, reconnecting...'; pmsg.classList.remove('hidden');
         if (P.relay && P.fixes % 2 === 0) { P.tried = 1; relayFail('kept stopping through the relay'); return; }
         if (P.smooth && P.fixes % 3 === 0) { P.tried = 1; plainLive('kept stopping with the buffer'); return; }
