@@ -50,6 +50,9 @@ const Clock = require('./localtime');   // 0.7.21 / 0.11.21: Dutch time (the hea
 let AVG_ZONES = [];
 try { AVG_ZONES = require('./avgzones'); } catch (e) { AVG_ZONES = []; }   // OpenStreetMap's average-speed zones (NL, BE)
 const Nav = require('./nav');
+const Exits = require('./exits');       // 1.5.0: an exit's name from its number
+let exits = Exits.createExits('');
+try { exits = Exits.createExits(require('./exits_data')); } catch (e) { /* the number alone */ }
 const NavPic0 = require('./hud_nav');
 const NavSign = require('./hud-nav2');
 // Max 1 keeps the plain directions; Max 2 / 3 draw them as a sign panel
@@ -894,13 +897,23 @@ function startHud(ctx) {
                 setTimeout(tick, 0); setTimeout(tick, 320);
             } catch (e) { /* the next tick draws it */ }
         }
+        /* phone maps send an exit as its number only: it gets the sign's colour, and the name from the map when one exit fits */
+        function withExit(m) {
+            try {
+                const no = m && m.kind === 'branch' ? Exits.exitNumber(m.road) : '';
+                if (!no) return m;
+                const name = exits.name(no, m.dist, m.unit, pos.fix());
+                if (navLook === 'max1') return name ? Object.assign({}, m, { road: no + ' ' + name }) : m;       // text only there
+                return Object.assign({}, m, { exitNo: no, road: name });
+            } catch (e) { return m; }
+        }
         function tick() {
             try {
                 if (!cr || !layer || shown !== 'hud') return;
                 if (paused()) { first = true; lastKey = ''; return; }
                 if (navLayer && directions) {                             // the next turn, redrawn only when it changed
                     const v = directions.view(navMode()), m = v && v.show, op = { color: [255, 255, 255, 255], align: 'right' };
-                    const nm = layout.nav && layout.nav.modes, off = nm && nm.indexOf(frameData().mode) < 0, mm = off ? null : m;
+                    const nm = layout.nav && layout.nav.modes, off = nm && nm.indexOf(frameData().mode) < 0, mm = off ? null : withExit(m);
                     const nk = (mm ? NavPic.richKey(mm, op) : '') + '|' + navK();
                     if (nk !== navLast) { navLast = nk; paintNav(mm, op); cr.pixels(navLayer, null, asBuffer(navBig.d)); }
                 }

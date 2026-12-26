@@ -3,7 +3,7 @@
  * HT HUD Max, Max 2 / Max 3: the directions as a sign panel (like the road signs of Apple Maps): a green panel with the
  * arrow and the distance on top, the street (up to two lines) under them, and the lanes on a darker band at the bottom.
  * Same object as shared/hud_nav.js drawRich (nav.js's), same size (RW x RH), so it drops into the same layer.
- * Not drawn: an exit number or a road shield (I-97) - the car's data, as nav.js reads it, carries only the street or junction name.
+ * An exit number on its own (phone maps) is drawn as the maps draw it, a blue-green box with an arrow, then the exit's name.
  */
 const N = require('./hud_nav');
 const { withAlpha, mix } = require('./kit/canvas');
@@ -11,6 +11,16 @@ const { withAlpha, mix } = require('./kit/canvas');
 const RW = N.RW, RH = N.RH;
 // black and white, like the ETA card (black is see-through on the glass); only the road markers carry colour (Europe: A red, N yellow, E green, S / M blue, B / D yellow)
 const SHIELD = { A: ['#D3212D', '#FFFFFF'], N: ['#FFD100', '#000000'], E: ['#0A8F45', '#FFFFFF'], S: ['#1F5FBF', '#FFFFFF'], M: ['#1F5FBF', '#FFFFFF'], B: ['#FFD100', '#000000'], D: ['#FFD100', '#000000'] };
+const EXIT = ['#1F8A9E', '#FFFFFF'];
+/** the exit's box at x, its text's baseline at y; returns its width */
+function exitBadge(cv, no, x, y) {
+    const w = Math.round(cv.textWidth(no, 24, B) + 34);
+    cv.roundRect(x, y - 22, w, 29, 5, EXIT[0]);
+    cv.text(no, x + 7, y, 24, EXIT[1], B);
+    const ax = x + w - 21, ay = y - 2;                 // the arrow, up and to the right
+    cv.line(ax, ay, ax + 13, ay - 13, 3, EXIT[1]); cv.line(ax + 4, ay - 13, ax + 14, ay - 13, 3, EXIT[1]); cv.line(ax + 13, ay - 14, ax + 13, ay - 4, 3, EXIT[1]);
+    return w;
+}
 const CODE = /(?:^|[\s,;/(])([ANESMBD])\s?-?(\d{1,3})(?=$|[\s,;/)])/gi;
 /** the words and road numbers (A2, N201, E35 ...) of a street text, in the order written (1.1.2: the numbers moved to the front) */
 function partsOf(t) {
@@ -71,7 +81,16 @@ function drawSign(cv, m, opts) {
     const road = m.road ? N.foldText(m.road) : '';
     const low = hasL ? 113 : RH - 2;                    // the lowest text baseline
     let last = 74;
-    if (road) {
+    if (m.exitNo) {
+        const bw = exitBadge(cv, m.exitNo, 6, 100);
+        last = 107;
+        if (road) {
+            const tx = 6 + bw + 8, room = RW - 6 - tx;
+            if (cv.textWidth(road, 24, B) <= room) cv.text(road, tx, 100, 24, col, B);
+            else if (cv.textWidth(road, 15, B) <= room) cv.text(road, tx, 98, 15, col, B);
+            else { const t = N.wrap(cv, road, 15, RW - 12, B, 1)[0]; if (t) { cv.text(t, 6, 124, 15, col, B); last = 124; } }
+        }
+    } else if (road) {
         const parts = partsOf(road), marked = parts.some((p) => p.code), W = RW - 12;
         const one = flow(cv, parts, 24, W);
         if (one.length === 1 && !one[0].some((p) => !p.code && /\.\.\.$/.test(p.word))) { drawLine(cv, one[0], 6, 96, 24, col); last = 96; }
@@ -105,6 +124,6 @@ function drawSign(cv, m, opts) {
     }
     return {};
 }
-function signKey(m, opts) { return m ? 's|' + N.navKey(m, opts) : ''; }
+function signKey(m, opts) { return m ? 's|' + (m.exitNo || '') + '|' + N.navKey(m, opts) : ''; }
 
 module.exports = { drawSign, signKey, RW, RH };
