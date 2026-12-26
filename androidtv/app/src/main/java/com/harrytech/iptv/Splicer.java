@@ -19,6 +19,10 @@ import java.util.Map;
  * And some channels go through spells in which the numbers jump ahead several times a second, in picture and sound alike,
  * though nothing is missing between them (the sound runs on over the jump). Played by the numbers that is a burst and a
  * pause, over and over; such jumps are taken out. Jumps in the picture alone are left as they are.
+ *
+ * And when the provider restarts a channel, its numbers start again (from 0, usually), also in the middle of a connection.
+ * What follows is numbered on from the last picture passed on, so the player never sees it. Each stretch of numbers is an
+ * "age" here; sound belongs to the newest one as soon as it fits the picture it arrives with.
  */
 final class Splicer {
     interface Out { void write(byte[] data); }
@@ -35,6 +39,10 @@ final class Splicer {
         long shift;                                                                   // added to this sound's time stamps (1/90000 s)
         final List<List<byte[]>> held = new ArrayList<>();                            // sound waiting for a verdict
         final List<Double> leads = new ArrayList<>();
+        int age;                                                                      // which stretch of numbers this stream is in
+        long raw = -1, seen = -1;                                                     // the last number it passed on, and the last it received
+        long with = -1;                                                               // the picture's number when its packet began
+        long oldShift;                                                                // the shift that went with 'age'
         long rawEnd = -1, end = -1;                                                   // where the last piece of this sound ended: as numbered by the provider, and as passed on
     }
 
@@ -45,9 +53,14 @@ final class Splicer {
     private final ArrayDeque<Long> pictureJumps = new ArrayDeque<>(), soundJumps = new ArrayDeque<>();
     private final ArrayDeque<long[]> cuts = new ArrayDeque<>();                       // { the picture's time after a jump, all that was taken out up to there }
     private long removed, before, lastPicture = -1;                                   // 1/90000 s; 'before': taken out before the oldest cut kept
+    private static final double BACK = 1, AHEAD = 10, REPEAT = 60;                     // seconds: a step beyond these is a new age; a new connection repeats less than REPEAT
+    private final ArrayList<Long> bases = new ArrayList<>(Collections.singletonList(0L));    // per age: what is added to its numbers
+    private int behind;                                                               // connections in a row that never reached what was passed on already
+    private long pictureOut = -1;                                                     // the last picture's time, as passed on
     private double step;                                                              // one picture's time
     private long picture = -1;                                                        // the newest picture's time on this connection
     private boolean hasVideo;
+    private long shown = -1;                                                          // the number of the last picture passed on
 
     private final Out out;
     private final Map<Integer, Pid> pids = new HashMap<>();
@@ -59,6 +72,17 @@ final class Splicer {
     Splicer(Out out) { this.out = out; }
 
     int dropped() { return dropped; }
+
+    /* for the log: numbers only */
+    String state() {
+        long out = removed;
+        StringBuilder b = new StringBuilder("ages " + bases.size() + ", repeats " + dropped + ", taken out " + out / 90 + " ms");
+        for (Map.Entry<Integer, Pid> e : pids.entrySet()) {
+            Pid s = e.getValue();
+            if (s.video || s.sound) b.append(s.video ? ", picture at " : ", sound at ").append(s.seen < 0 ? "-" : String.valueOf(s.seen / 90)).append(s.shift != 0 ? " moved " + s.shift / 90 : "");
+        }
+        return b.toString();
+    }
 
     private static int u(byte b) { return b & 0xff; }
 
@@ -141,8 +165,21 @@ final class Splicer {
         return jumps.size() >= OFTEN;
     }
 
-    private void sendPicture(List<byte[]> list, long t) {
+    private static boolean newAge(double d) { return d < -BACK || d > AHEAD; }
+
+    private void sendPicture(Pid s, List<byte[]> list, long t) {
         if (t >= 0) {
+            if (s.raw >= 0 && newAge(diff(t, s.raw))) {
+                int now = bases.size() - 1;
+                bases.set(now, bases.get(now) - removed);                             // for what is still to come of the old age
+                bases.add(0L);
+                bases.set(now + 1, pictureOut + Math.round((step > 0 ? step : 0.04) * 90000) - t);
+                s.age = now + 1;
+                removed = before = 0;
+                cuts.clear(); pictureJumps.clear(); soundJumps.clear();
+                lastPicture = -1;
+            }
+            s.raw = shown = t;
             if (lastPicture >= 0) {
                 double d = diff(t, lastPicture);
                 if (d > 0.005 && d <= JUMP) step = d;
@@ -156,34 +193,47 @@ final class Splicer {
                 }
             }
             lastPicture = t;
-            if (removed != 0) move(list.get(0), -removed);
+            long by = bases.get(s.age) - removed;
+            pictureOut = ((t + by) % WRAP + WRAP) % WRAP;
+            if (by != 0) move(list.get(0), by);
         }
         send(list);
     }
 
-    private void sendSound(Pid s, List<byte[]> list) {
+    /* where sound numbered t (its shift added) goes when it belongs to this age */
+    private long placeIn(int age, long t) {
+        long out = 0;
+        if (age == bases.size() - 1) { out = before; for (long[] c : cuts) { if (diff(t, c[0]) < 0) break; out = c[1]; } }
+        return t + bases.get(age) - out;
+    }
+
+    /* 'sure': it fits the picture it came with, so it is of the newest age; otherwise of whichever carries the sound on best */
+    private void sendSound(Pid s, List<byte[]> list, boolean sure) {
         byte[] p = list.get(0);
-        long t = timeOf(p);
-        if (t >= 0) {
-            t += s.shift;
-            long len = lasts(list), to = t;
-            double d = s.rawEnd < 0 || len == 0 ? 0 : diff(t, s.rawEnd);
-            if (d > JUMP && d <= LONGEST) note(soundJumps, t);
-            if (removed != 0) {
-                long out = before;
-                for (long[] c : cuts) { if (diff(t, c[0]) < 0) break; out = c[1]; }
-                to = t - out;
-                if (s.end >= 0 && len > 0 && Math.abs(diff(to, s.end)) < 0.25) to = s.end;      // the sound runs on: no small steps in it
-            }
-            if (to != timeOf(p)) move(p, to - timeOf(p));
-            s.rawEnd = len == 0 ? -1 : t + len;
-            s.end = len == 0 ? -1 : to + len;
+        final long own = timeOf(p);
+        if (own < 0) { send(list); return; }
+        final int now = bases.size() - 1;
+        if (!hasVideo && s.raw >= 0 && s.end >= 0 && newAge(diff(own, s.raw))) s.shift = s.oldShift = s.end - own;      // radio: just number it on
+        s.raw = own;
+        long t = own + s.shift, to = placeIn(now, t);
+        if (s.age != now || s.shift != s.oldShift) {
+            long t0 = own + s.oldShift, old = placeIn(s.age, t0);
+            if (!sure && s.end >= 0 && Math.abs(diff(old, s.end)) < Math.abs(diff(to, s.end))) { t = t0; to = old; }
+            else { s.age = now; s.oldShift = s.shift; s.rawEnd = -1; }
         }
+        if (!sure && s.end >= 0 && Math.abs(diff(to, s.end)) > 1) { dropped++; return; }        // a stray from between two ages
+        long len = lasts(list);
+        double d = s.rawEnd < 0 || len == 0 ? 0 : diff(t, s.rawEnd);
+        if (d > JUMP && d <= LONGEST) note(soundJumps, t);
+        if ((removed != 0 || now > 0) && s.end >= 0 && len > 0 && Math.abs(diff(to, s.end)) < 0.25) to = s.end;      // the sound runs on: no small steps in it
+        if (to != own) move(p, to - own);
+        s.rawEnd = len == 0 ? -1 : t + len;
+        s.end = len == 0 ? -1 : to + len;
         send(list);
     }
 
     private void release(Pid s) {
-        for (List<byte[]> l : s.held) sendSound(s, l);
+        for (List<byte[]> l : s.held) sendSound(s, l, false);
         s.held.clear();
         s.leads.clear();
     }
@@ -191,8 +241,12 @@ final class Splicer {
     /* sound that fits its picture goes straight on; sound that does not is kept back until SURE pieces in a row say so */
     private void sound(Pid s, List<byte[]> list) {
         double off = s.lead - s.shift / 90000.0;
-        if (!hasVideo || (!Double.isNaN(off) && Math.abs(off) <= FAR)) { release(s); sendSound(s, list); return; }
+        // the picture it came with has not been passed on yet, or its numbers have started again since: wait for the next piece
+        if (hasVideo && s.with >= 0 && shown >= 0 && diff(s.with, shown) < -3 && !pictureIsNew()) { dropped++; return; }      // it came with a repeated picture
+        boolean waits = hasVideo && s.with >= 0 && shown >= 0 && Math.abs(diff(s.with, shown)) > 3;
+        if (!waits && (!hasVideo || (!Double.isNaN(off) && Math.abs(off) <= FAR))) { release(s); sendSound(s, list, true); return; }
         s.held.add(list);
+        if (waits) { if (s.held.size() >= HOLD) release(s); return; }
         if (!Double.isNaN(off)) s.leads.add(s.lead);
         if (s.leads.size() >= SURE) {
             List<Double> l = new ArrayList<>(s.leads);
@@ -201,6 +255,12 @@ final class Splicer {
             s.shift = Math.abs(lead) <= FAR ? 0 : Math.round((lead - USUAL) * 90000);
             release(s);
         } else if (s.held.size() >= HOLD) release(s);
+    }
+
+    /* the picture of this connection is past what was shown: sound that comes with it is new too, whatever its number */
+    private boolean pictureIsNew() {
+        for (Pid s : pids.values()) if (s.video && !s.rejoin) return true;
+        return false;
     }
 
     private void finish(Pid s) {
@@ -213,14 +273,15 @@ final class Splicer {
         if (o >= 0 && o + 14 <= TS && p[o] == 0 && p[o + 1] == 0 && p[o + 2] == 1 && (p[o + 7] & 0x80) != 0) {
             t = stamp(p, (p[o + 7] & 0x40) != 0 && o + 19 <= TS ? o + 14 : o + 9);   // the decode time if there is one: it only goes up
         }
+        if (t >= 0) s.seen = t;
         if (t >= 0 && s.last >= 0) {
             double d = diff(t, s.last);
-            if (s.rejoin && d <= 0.0001 && d > -180) { dropped++; return; }          // seen before
+            if (s.rejoin && d <= 0.0001 && d > -REPEAT && behind < 2 && !(s.sound && d < -3 && pictureIsNew())) { dropped++; return; }      // seen before
         }
         if (s.rejoin && t < 0 && s.last >= 0) return;
         s.rejoin = false;
         if (t >= 0) s.last = t;
-        if (s.sound) sound(s, list); else if (s.video) sendPicture(list, t); else send(list);
+        if (s.sound) sound(s, list); else if (s.video) sendPicture(s, list, t); else send(list);
     }
 
     /* a stream's kind in the table; DVB lists Dolby sound as private data (6) with a descriptor that names it */
@@ -280,6 +341,7 @@ final class Splicer {
             s.pes = one;
             long t = timeOf(p);
             if (s.video && t >= 0) picture = t;
+            if (s.sound) s.with = picture;
             if (s.sound) s.lead = t >= 0 && picture >= 0 ? diff(picture, t) : Double.NaN;
         } else if (s.pes != null) s.pes.add(p);
     }
@@ -304,6 +366,11 @@ final class Splicer {
     void rejoin() {
         carry = new byte[0];
         picture = -1;
+        // a channel that was restarted counts from 0 again and may look like a repeat: two connections in a row that ended well short of what was shown
+        boolean isBehind = false;
+        for (Pid s : pids.values()) if (s.video && s.rejoin && s.seen >= 0 && s.last >= 0 && diff(s.seen, s.last) < -3) isBehind = true;
+        behind = isBehind ? behind + 1 : 0;
+        for (Pid s : pids.values()) s.seen = -1;
         for (Pid s : pids.values()) { s.pes = null; s.rejoin = true; }
     }
 }

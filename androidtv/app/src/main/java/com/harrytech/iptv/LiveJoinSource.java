@@ -94,6 +94,7 @@ final class LiveJoinSource extends BaseDataSource {
                 HttpURLConnection old = connection;
                 connection = null;
                 if (old != null) old.disconnect();
+                android.util.Log.i("HTLive", "connection " + stats.joins + " ended after " + got / 1000 + " kB: " + splicer.state());      // no address, no names
                 if (stopped) break;
                 splicer.rejoin();
                 backoff = got > 100000 ? 200 : Math.min(4000, backoff * 2);

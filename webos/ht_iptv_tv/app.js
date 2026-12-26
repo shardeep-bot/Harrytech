@@ -1747,9 +1747,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.11.2';
+    const APP_VERSION = '1.11.3';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.11.3', date: '27 Dec 2026', notes: [
+            'Google TV: when the provider restarts a channel while you watch, it plays on instead of losing its sound or stopping.'] },
         { v: '1.11.2', date: '26 Dec 2026', notes: [
             'Google TV: channels whose time stamps jump several times a second (USA: Fox News at times) now play smoothly.',
             'The preview shows the size of the picture, such as 1280 \u00d7 720, for every channel you move to.'] },
