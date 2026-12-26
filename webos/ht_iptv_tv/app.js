@@ -259,7 +259,7 @@
         [title, tagsAt, now, bar, next, h('div', 'pvk', o.keys)].forEach((e) => side.appendChild(e));
         const show = (it) => {
             title.textContent = o.name(it);
-            clear(tagsAt); const t = seen[it.id]; if (t) [t.res, t.sound, t.hdr].forEach((x) => { if (x) tagsAt.appendChild(h('span', '', x)); });
+            clear(tagsAt); const t = seen[it.id]; if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) tagsAt.appendChild(h('span', '', x)); });
             const l = guideOf(it.id), a = l[0], b = l[1];
             now.textContent = a ? hm(a.s) + ' – ' + hm(a.e) + '   ' + a.t : '';
             bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
@@ -279,6 +279,7 @@
             if (o.hearts) { const hh = h('span', 'heart' + (heartOn('ch', x.id) ? ' on' : ''), heartOn('ch', x.id) ? '♥' : '♡'); hh.addEventListener('click', (e) => { e.stopPropagation(); o.hold(row); }); row.appendChild(hh); }   // Magic Remote pointer
             row._onfocus = () => { g._need(g._els.indexOf(row)); show(x); guideFor(x.id, () => { if (cur === row) show(x); }); if (!moving) previewSoon(box, msg, x.id); };
             row._fav = () => { if (!moving) o.hold(row); };
+            drawTags(row, x.id);
             row._hold = true;
             row.style.gridRow = String(i % g._rows + 1); row.style.gridColumn = String(Math.floor(i / g._rows) + 1);
             g._els[i] = row; g.appendChild(row);
@@ -339,6 +340,10 @@
         v.addEventListener('playing', playing); v.addEventListener('ended', ended); v.addEventListener('error', failed);
         pvOff = () => { v.removeEventListener('playing', playing); v.removeEventListener('ended', ended); v.removeEventListener('error', failed); };
         pvWatch = setInterval(() => {
+            try {                                            // does this channel carry several sound tracks?
+                if (pvApp && live) markMulti(id, (live.stats().audio || []).length);
+                else if (pvRelay) relayCall('stats', {}, (r) => { if (r && r.returnValue && pvId === id && r.audio) markMulti(id, r.audio.length); });
+            } catch (e) { /* not known yet */ }
             if (v.currentTime !== last) { last = v.currentTime; since = Date.now(); return; }
             if (Date.now() - since >= (relay ? 20000 : 10000)) playPreview(box, msg, id, direct);
         }, 2000);
@@ -363,7 +368,7 @@
         watchPreview(box, msg, id, direct, relay, failed);
         if (!relay) { go(plain); return; }
         msg.textContent = 'Opening...';
-        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: 0, audio: audioPicked[id] }, (r) => {
+        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: 0, audio: audioIndex(liveKey(id)) }, (r) => {
             if (run !== pvRun) { if (r && r.id) relayCall('close', { id: r.id }); return; }
             if (!r || !r.returnValue || !r.url) { playPreview(box, msg, id, true); return; }
             pvRelay = r.id; go(r.url);
@@ -374,7 +379,7 @@
     function previewBuffered(box, msg, id, ts) {
         const v = vid, run = pvRun, since = Date.now(); pvVideo = v; pvApp = true; pvSrc = ts; miniPlayer(true, box);
         const plain = () => { if (pvRun === run && pvApp) playPreview(box, msg, id, true); };
-        try { live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6, audio: audioPicked[id] }); live.start(); } catch (e) { plain(); return; }
+        try { live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6, audio: audioIndex(liveKey(id)) }); live.start(); } catch (e) { plain(); return; }
         msg.textContent = 'Opening...';
         fillTimer = setInterval(() => {
             if (pvRun !== run || !live) return;
@@ -820,15 +825,21 @@
     }
     /* a channel tile's yellow tags: what the stream turned out to be when it was last watched */
     function drawTags(card, id) {
-        const box = card.querySelector('.tags'), t = seen[id]; if (!box) return;
+        const t = seen[id];
+        if (card.classList.contains('frow')) {
+            const old = card.querySelector('.tg'); if (old) old.remove();
+            if (t && t.multi) card.insertBefore(h('span', 'tg', t.multi), card.querySelector('.heart'));
+            return;
+        }
+        const box = card.querySelector('.tags'); if (!box) return;
         box.querySelectorAll('.tg').forEach((n) => n.remove());
-        if (t) [t.res, t.sound, t.hdr].forEach((x) => { if (x) box.appendChild(h('span', 'tg', x)); });
+        if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) box.appendChild(h('span', 'tg', x)); });
     }
     /* notes what is playing: size from the player, sound and HDR from the stream (stereo and SDR get no tag) */
     function noteSeen() {
         if (P && P.type === 'file' && P.mk && vid.currentTime > 0 && vid.videoWidth && !vid.paused) {      // a film or episode: its picture as played
             const series = P.mk.kind === 'episode', sid = series ? P.mk.seriesId : P.mk.id;
-            if (sid != null) keepVodTags(series ? 'series' : 'movie', sid, { res: resOfSize(vid.videoWidth, vid.videoHeight) });
+            if (sid != null) keepVodTags(series ? 'series' : 'movie', sid, { res: resOfSize(vid.videoWidth, vid.videoHeight), multi: audioTracks().length > 1 ? 'MULTI AUDIO' : '' });
             return;
         }
         if (!P || P.type !== 'live' || !(vid.currentTime > 0) || !vid.videoWidth || vid.paused) return;
@@ -844,7 +855,9 @@
         if (old && !t.hdr && P.relay && !(relayStats && relayStats.encoding)) t.hdr = old.hdr;       // not read yet
         // the sound is read a moment after the picture: until then what was known stays
         if (old && (!enc || /reading|not known/.test(enc))) { t.sound = t.sound || old.sound; }
-        if (old && old.res === t.res && old.sound === t.sound && old.hdr === t.hdr) return;
+        const tracks = audioTracks().length;
+        t.multi = tracks ? (tracks > 1 ? 'MULTI AUDIO' : '') : (old && old.multi) || '';
+        if (old && old.res === t.res && old.sound === t.sound && old.hdr === t.hdr && (old.multi || '') === t.multi) return;
         seen[id] = t; S.set(own('seen'), seen);
         document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((c) => drawTags(c, id));
     }
@@ -865,12 +878,12 @@
         const box = card.querySelector('.tags'), tt = card.querySelector('.tt'); if (!box || !card.dataset.fav) return;
         const i = card.dataset.fav.indexOf(':'), t = seen[vodKey(card.dataset.fav.slice(0, i), card.dataset.fav.slice(i + 1))] || {}, n = nameTags(tt && tt.textContent);
         box.textContent = '';
-        ['res', 'sound', 'hdr'].forEach((k) => { const x = t[k] || n[k]; if (x) box.appendChild(h('span', 'tg', x)); });
+        ['res', 'sound', 'hdr', 'multi'].forEach((k) => { const x = t[k] || n[k]; if (x) box.appendChild(h('span', 'tg', x)); });
     }
     function keepVodTags(kind, id, t) {
         const key = vodKey(kind, id), old = seen[key] || {};
-        const now = { res: t.res || old.res || '', sound: t.sound || old.sound || '', hdr: t.hdr || old.hdr || '' };
-        if (!(now.res || now.sound || now.hdr) || (now.res === old.res && now.sound === old.sound && now.hdr === old.hdr)) return;
+        const now = { res: t.res || old.res || '', sound: t.sound || old.sound || '', hdr: t.hdr || old.hdr || '', multi: t.multi || old.multi || '' };
+        if (!(now.res || now.sound || now.hdr || now.multi) || (now.res === old.res && now.sound === old.sound && now.hdr === old.hdr && now.multi === (old.multi || ''))) return;
         seen[key] = now; S.set(own('seen'), seen);
         document.querySelectorAll('.card.po[data-fav="' + kind + ':' + id + '"]').forEach(drawVodTags);
     }
@@ -1532,9 +1545,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.7';
+    const APP_VERSION = '1.8.8';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.8', date: '26 Dec 2026', notes: [
+            'The Audio button shows a list of sound tracks, and your choice is remembered.',
+            'A yellow MULTI AUDIO tag marks channels once played or previewed. Smaller buttons while watching.'] },
         { v: '1.8.7', date: '26 Dec 2026', notes: [
             'More channels get a logo, also with names like UK FHD CNBC.',
             'Live TV: moving through and choosing categories keeps you on the categories.',
@@ -1604,7 +1620,7 @@
             opts.smart = !opts.smart;  S.set('opts', opts);
             const bi = P.bi, bf = P.bf; toast('Smart buffer ' + (opts.smart ? 'on' : 'off'));
             playLive(P.list, P.idx); P.bi = bi; P.bf = bf; showBar(true); } };
-        const tracks = audioTracks(), extra = tracks.length > 1 ? [{ t: 'Audio: ' + (tracks.find((x) => x.on) || tracks[0]).name + ' (' + tracks.length + ')', go() { nextAudio(); } }] : [];
+        const tracks = audioTracks(), extra = tracks.length > 1 ? [{ t: 'Audio: ' + (tracks.find((x) => x.on) || tracks[0]).name, go() { openAudio(); } }] : [];
         if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB, sbB].concat(extra);
         return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
             { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB].concat(extra);
@@ -1628,7 +1644,7 @@
         if (P.bi >= P.btns.length) P.bi = 0;
         P.btns.forEach((b, i) => {
             const e = h('div', 'pb' + (P.bf && i === P.bi ? ' focus' : ''), b.t);
-            e.addEventListener('click', (ev) => { ev.stopPropagation(); P.bi = i; b.go(); showBar(true); });
+            e.addEventListener('click', (ev) => { ev.stopPropagation(); P.bi = i; b.go(); if (!audioBox) showBar(true); });
             row.appendChild(e);
         });
         pbar.appendChild(row);
@@ -1754,31 +1770,72 @@
        so every format the TV can play works. Without it, or if it fails, the buffer in this page is used, then the direct stream. */
     let relayId = null, relayTimer = null, relayStats = null, relayDead = localStorage.getItem('ht.relayoff') === '1' ? 'relay off' : '';
     const noRelay = {};
-    /* channels and films with more than one sound track: the one chosen, kept while the app is open */
-    const audioPicked = {};
+    /* channels and films with more than one sound track: the one chosen is remembered (a series keeps it for all episodes) */
+    const liveKey = (id) => 'live:' + id;
+    const playKey = () => (!P ? '' : P.type === 'live' ? liveKey(P.id) : P.mk ? (P.mk.kind === 'episode' ? 'series:' + P.mk.seriesId : 'movie:' + P.mk.id) : '');
+    const audioKept = (key) => S.get(own('audio'), {})[key];
+    const audioIndex = (key) => { const k = audioKept(key); return k ? k.i : undefined; };
+    function keepAudio(key, i, lang) { const m = S.get(own('audio'), {}); m[key] = { i: i, lang: lang || '' }; S.set(own('audio'), m); }
     const LANGUAGES = { eng: 'English', dut: 'Dutch', nld: 'Dutch', hin: 'Hindi', ger: 'German', deu: 'German', fre: 'French', fra: 'French', spa: 'Spanish', ita: 'Italian', por: 'Portuguese', pol: 'Polish', tur: 'Turkish', ara: 'Arabic', pan: 'Punjabi', urd: 'Urdu', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', ben: 'Bengali', rus: 'Russian', swe: 'Swedish', nor: 'Norwegian', dan: 'Danish' };
     function audioTracks() {
         let list = [];
         try {
             if (window.HTAndroid) list = window.HTNative.audioTracks ? JSON.parse(window.HTNative.audioTracks()) : [];
             else if (P && P.type === 'live' && (P.relay || live)) {
-                const t = (P.relay ? relayStats && relayStats.audio : live.stats().audio) || [], on = audioPicked[P.id] || 0;
+                const t = (P.relay ? relayStats && relayStats.audio : live.stats().audio) || [], kept = audioIndex(playKey()), on = kept < t.length ? kept : 0;
                 list = t.map((x, i) => ({ lang: x.lang, kind: x.kind, on: i === on }));
             } else if (vid.audioTracks) list = Array.from(vid.audioTracks).map((x) => ({ lang: x.language, kind: x.label, on: x.enabled }));
         } catch (e) { list = []; }
         return list.map((x, i) => { const l = String(x.lang || '').toLowerCase(), name = LANGUAGES[l] || (l && l !== 'und' ? l.toUpperCase() : 'Track ' + (i + 1));
-            return { name: name, label: name + (x.kind ? ' \u00b7 ' + x.kind : ''), on: !!x.on }; });
+            return { name: name, lang: l, label: name + (x.kind ? ' \u00b7 ' + x.kind : ''), on: !!x.on }; });
     }
-    function nextAudio() {
+    /* the track chosen last time, for the players that list the tracks themselves (the buffers are opened with it already) */
+    function applyAudio() {
+        if (!P || (!window.HTAndroid && P.type === 'live' && (P.relay || live))) return;
+        const k = audioKept(playKey()); if (!k) return;
         const t = audioTracks(); if (t.length < 2) return;
-        const i = (t.findIndex((x) => x.on) + 1) % t.length;
-        toast('Sound: ' + t[i].label);
+        let i = k.lang ? t.findIndex((x) => x.lang === k.lang) : -1; if (i < 0) i = k.i;
+        if (i >= t.length || t[i].on) return;
+        if (window.HTAndroid) window.HTNative.audioPick(i); else Array.from(vid.audioTracks).forEach((x, n) => { x.enabled = n === i; });
+    }
+    function chooseAudio(i) {
+        const t = audioTracks(); if (!t[i]) return;
+        keepAudio(playKey(), i, t[i].lang); toast('Sound: ' + t[i].label);
         if (window.HTAndroid) { window.HTNative.audioPick(i); setTimeout(drawBar, 500); return; }
         if (P.type === 'live' && (P.relay || live)) {                       // the stream is opened again with that track
-            audioPicked[P.id] = i; const bi = P.bi, bf = P.bf;
-            startVideo(urlLive(P.id, 'ts')); P.bi = bi; P.bf = bf;
+            if (!t[i].on) { const bi = P.bi, bf = P.bf; startVideo(urlLive(P.id, 'ts')); P.bi = bi; P.bf = bf; }
         } else Array.from(vid.audioTracks).forEach((x, n) => { x.enabled = n === i; });
-        showBar(true);
+    }
+    /* the list of sound tracks, over the picture: up and down to move, OK to choose, Back to leave */
+    let audioBox = null;
+    function closeAudio() { if (audioBox) { audioBox.remove(); audioBox = null; } }
+    function openAudio() {
+        const t = audioTracks(); if (t.length < 2) return;
+        closeAudio(); const box = h('div', 'alist'); box.appendChild(h('h3', '', 'Sound')); audioBox = box;
+        let at = Math.max(0, t.findIndex((x) => x.on));
+        const rows = t.map((x, i) => {
+            const e = h('div', 'ar', (x.on ? '\u2713  ' : '') + x.label);
+            e.addEventListener('click', (ev) => { ev.stopPropagation(); box._pick(i); });
+            box.appendChild(e); return e;
+        });
+        const paint = () => rows.forEach((e, i) => e.classList.toggle('focus', i === at));
+        box._pick = (i) => { closeAudio(); chooseAudio(i); showBar(true); };
+        box._key = (k) => {
+            if (k === K.UP || k === K.DOWN) { at = Math.max(0, Math.min(rows.length - 1, at + (k === K.UP ? -1 : 1))); paint(); rows[at].scrollIntoView({ block: 'nearest' }); }
+            else if (k === K.OK) box._pick(at);
+            else if (k === K.BACK || k === K.ESC || k === K.BS || k === K.STOP || k === K.LEFT) { closeAudio(); showBar(true); }
+        };
+        paint(); $('player').appendChild(box); clearTimeout(barTimer);
+    }
+    /* a channel found to carry several sound tracks gets a tag on its tile and in the lists */
+    function markMulti(id, n) {
+        if (!(n > 0)) return;
+        const t = seen[id] || { res: '', sound: '', hdr: '' }, m = n > 1 ? 'MULTI AUDIO' : '';
+        if ((t.multi || '') === m) return;
+        t.multi = m; seen[id] = t; S.set(own('seen'), seen);
+        document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((c) => drawTags(c, id));
+        const side = pvId === id && main.querySelector('.favside .pvtags');          // the panel beside the preview
+        if (side && m) side.appendChild(h('span', '', m));
     }
     /* channels whose stream the TV's player refused from the relay are remembered, so that try is not made again */
     const appOnly = (id) => !!(noRelay[id] || S.get(own('appbuf'), {})[id]);
@@ -1798,7 +1855,7 @@
         const pid = P.id, nth = P.nth = (P.nth || 0) + 1, mine = () => P && P.id === pid && P.nth === nth;
         P.src = ts; P.smooth = true; P.relay = true; relayStats = null;
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
-        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: opts.smart ? TARGET : 0, audio: audioPicked[pid] }, (r) => {
+        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: opts.smart ? TARGET : 0, audio: audioIndex(liveKey(pid)) }, (r) => {
             if (!mine()) { if (r && r.id && !(P && P.relay)) relayCall('close', { id: r.id }); return; }
             if (!r || !r.returnValue || !r.url) { relayDead = 'relay did not start' + (r && r.errorText ? ': ' + r.errorText : ''); startVideo(ts); return; }
             relayId = r.id;
@@ -1873,7 +1930,7 @@
             try {
                 const ts = src.replace(/\.m3u8(\?.*)?$/, '.ts'), pid = P.id, nth = P.nth = (P.nth || 0) + 1;
                 P.src = ts; P.smooth = true;
-                live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6, audio: audioPicked[pid] }); live.start();
+                live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6, audio: audioIndex(liveKey(pid)) }); live.start();
                 const t0 = Date.now();
                 pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
                 fillTimer = setInterval(() => {
@@ -1891,7 +1948,7 @@
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
     }
     function openPlayer(p) {
-        stopPreview(); stopPlayer(true); clearTimeout(resTimer); $('pres').classList.add('hidden'); P = p; P.bf = false; P.bi = 0; $('player').classList.remove('hidden'); showBar();
+        closeAudio(); stopPreview(); stopPlayer(true); clearTimeout(resTimer); $('pres').classList.add('hidden'); P = p; P.bf = false; P.bi = 0; $('player').classList.remove('hidden'); showBar();
         if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo();
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
     }
@@ -1918,7 +1975,7 @@
         setTimeout(() => { el.classList.remove('growing'); if (P === p) grown(p); }, GROW + 30);
         return true;
     }
-    function grown() { clearTimeout(resTimer); $('pres').classList.add('hidden'); showBar(); if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo(); }
+    function grown() { setTimeout(applyAudio, 500); clearTimeout(resTimer); $('pres').classList.add('hidden'); showBar(); if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo(); }
     /* Back from a live channel to the list it is in: the picture glides into the preview box and keeps playing */
     function shrinksToPreview() {
         const g = main.querySelector('.favrows'), box = main.querySelector('.favwrap .pv'), el = $('player');
@@ -1987,6 +2044,7 @@
     vid.addEventListener('timeupdate', showRes);
     vid.addEventListener('timeupdate', () => { if (P && Date.now() - (P.seenAt || 0) > 3000) { P.seenAt = Date.now(); noteSeen(); } });
     function stopPlayer(silent) {
+        closeAudio();
         if (!silent && shrinksToPreview()) return;
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
@@ -2006,7 +2064,7 @@
     /* a preview whose box has left the screen (another tab or page) stops at once */
     new MutationObserver(() => { if (pvBox && !pvBox.isConnected && (pvVideo || pvNative)) stopPreview(); }).observe(main, { childList: true, subtree: true });
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
-    vid.addEventListener('playing', () => pmsg.classList.add('hidden'));
+    vid.addEventListener('playing', () => { pmsg.classList.add('hidden'); setTimeout(applyAudio, 800); });
     vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });
     vid.addEventListener('timeupdate', () => { if (P && P.type === 'file' && !pbar.classList.contains('hidden')) drawBar(); });
     vid.addEventListener('ended', () => {
@@ -2055,6 +2113,7 @@
         const k = e.keyCode;
         if (P) {                                                        // watching
             e.preventDefault();
+            if (audioBox) { audioBox._key(k); return; }
             if (k === K.BACK || k === K.ESC || k === K.BS || k === K.STOP) { stopPlayer(); return; }
             if (k === K.INFO) { toggleInfo(); return; }
             if (k === K.RED) { favNow(); showBar(); return; }
@@ -2063,7 +2122,7 @@
             if (menu) {
                 if (k === K.LEFT) { P.bi = (P.bi + P.btns.length - 1) % P.btns.length; showBar(true); return; }
                 if (k === K.RIGHT) { P.bi = (P.bi + 1) % P.btns.length; showBar(true); return; }
-                if (k === K.OK) { const x = P.btns[P.bi]; if (x) x.go(); if (P) showBar(true); return; }
+                if (k === K.OK) { const x = P.btns[P.bi]; if (x) x.go(); if (P && !audioBox) showBar(true); return; }
                 if (k === K.DOWN) { showBar(true); return; }
             }
             if (k === K.UP) { P.bf = false; clearTimeout(barTimer); pbar.classList.add('hidden'); return; }      // close the menu

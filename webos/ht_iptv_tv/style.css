@@ -364,3 +364,14 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #main .cust:empty { display: none; }
 #main .btn.helpfoot { left: 14px; margin: 0; }
 #main .cust:empty + .btn, #main .cust:empty + .btn + .btn { margin-top: 40px; }
+
+/* smaller buttons while watching, the list of sound tracks, the tag in channel rows */
+.pbtns { margin-top: 18px; }
+.pb { font-size: 22px; line-height: 28px; padding: 8px 22px; margin-right: 12px; white-space: nowrap; flex: none; }
+#pbar .t { font-size: 44px; }
+#pbar .k { font-size: 20px; }
+.alist { position: absolute; right: 100px; bottom: 250px; min-width: 380px; max-height: 620px; overflow: hidden; padding: 20px; border-radius: 22px; background: rgba(24,24,24,.96); z-index: 60; }
+.alist h3 { margin: 0 8px 12px; font-size: 24px; color: #aaa; }
+.alist .ar { padding: 12px 22px; margin-top: 6px; border-radius: 14px; font-size: 26px; white-space: nowrap; }
+.alist .ar.focus { background: var(--a1); color: #fff; }
+.frow .tg { flex: none; margin-left: 8px; background: #ffd12e; color: #000; font-size: 11px; font-weight: 800; border-radius: 5px; padding: 2px 4px; width: 40px; line-height: 12px; text-align: center; margin-left: 0; }
