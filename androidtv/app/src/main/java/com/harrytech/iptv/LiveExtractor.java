@@ -2,7 +2,6 @@ package com.harrytech.iptv;
 
 import android.util.SparseArray;
 
-import androidx.annotation.Nullable;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.TimestampAdjuster;
 import androidx.media3.common.util.UnstableApi;
@@ -30,7 +29,6 @@ final class LiveExtractor {
         @Override
         public SparseArray<TsPayloadReader> createInitialPayloadReaders() { return usual.createInitialPayloadReaders(); }
 
-        @Nullable
         @Override
         public TsPayloadReader createPayloadReader(int type, TsPayloadReader.EsInfo info) {
             return type == AAC_ADTS ? new PesReader(new AacReader(info.language, info.getRoleFlags(), MimeTypes.VIDEO_MP2T)) : usual.createPayloadReader(type, info);

@@ -1,6 +1,5 @@
 package com.harrytech.iptv;
 
-import androidx.annotation.Nullable;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
@@ -23,7 +22,7 @@ import java.util.Collections;
  */
 @UnstableApi
 final class AacReader implements ElementaryStreamReader {
-    private final @Nullable String language;
+    private final String language;
     private final int role;
     private final String container;
     private TrackOutput output;
@@ -35,7 +34,7 @@ final class AacReader implements ElementaryStreamReader {
     private int config = -1;                              // the format told to the player: rate and channels of the last frame
     private long lasts;
 
-    AacReader(@Nullable String language, int role, String container) {
+    AacReader(String language, int role, String container) {
         this.language = language;
         this.role = role;
         this.container = container;
