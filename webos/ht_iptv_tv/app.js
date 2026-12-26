@@ -1728,9 +1728,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.10.1';
+    const APP_VERSION = '1.10.2';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.10.2', date: '26 Dec 2026', notes: [
+            'Google TV: channels whose sound and picture carry different times (such as FOX CRIC 501) now play with Live buffer on.'] },
         { v: '1.10.1', date: '26 Dec 2026', notes: [
             'A channel that does not answer gets its red dot after about 8 seconds, in the preview and in full screen.',
             'Google TV: a sound format the device cannot play is shown as not supported, and no longer stops the channel.'] },
