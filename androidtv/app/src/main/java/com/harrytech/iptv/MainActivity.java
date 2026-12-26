@@ -511,6 +511,8 @@ public class MainActivity extends Activity {
             o.put("ahead", player.getTotalBufferedDuration() / 1000.0);
             o.put("width", player.getVideoSize().width);
             o.put("height", player.getVideoSize().height);
+            Tracks all = player.getCurrentTracks();
+            o.put("soundOnly", all.containsType(C.TRACK_TYPE_AUDIO) && !all.containsType(C.TRACK_TYPE_VIDEO));
             DecoderCounters c = player.getVideoDecoderCounters();
             o.put("frames", c == null ? 0 : c.renderedOutputBufferCount);
             o.put("dropped", c == null ? 0 : c.droppedBufferCount);

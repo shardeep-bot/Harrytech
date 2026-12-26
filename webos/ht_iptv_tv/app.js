@@ -372,7 +372,7 @@
     const DEAD_AFTER = 8000;
     let pvDead = null, pvSeen = false;
     const arriving = () => !!(live && fillTimer && live.queued() > 0);
-    window.HTPreviewState = (name, s) => { if (pvNative && pvId !== null && s && s.ready === 4) previewSize(pvId, s.width, s.height); if (name === 'playing' && pvNative && pvId !== null) { pvSeen = true; if (pvBox) pvMsg.textContent = ''; setDead(pvId, false); } };
+    window.HTPreviewState = (name, s) => { if (pvNative && pvId !== null && s && s.ready === 4) { previewSize(pvId, s.width, s.height); if (pvMsg && s.time > 0) audioOnly('v' + pvId, pvMsg, !!s.soundOnly); } if (name === 'playing' && pvNative && pvId !== null) { pvSeen = true; if (pvBox) pvMsg.textContent = ''; setDead(pvId, false); } };
     let pvMsg = null;
     function deadWatch(box, msg, id) {
         clearTimeout(pvDead); pvSeen = false; pvMsg = msg;
@@ -1739,9 +1739,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.11.0';
+    const APP_VERSION = '1.11.1';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.11.1', date: '26 Dec 2026', notes: [
+            'A channel that sends sound without a picture now says "Audio only", in the preview and in full screen.'] },
         { v: '1.11.0', date: '26 Dec 2026', notes: [
             'Google TV: MP2 and Dolby sound now play on any screen, with a free decoder built in. No more silent channels because of these.',
             'The resolution shows again when a preview grows to full screen, and the preview shows its quality tag without watching first.'] },
@@ -2251,6 +2253,21 @@
         clearTimeout(resTimer); resTimer = setTimeout(() => el.classList.add('hidden'), 5000);
     }
     vid.addEventListener('timeupdate', showRes);
+    /* a channel that sends sound and no picture says so, instead of a black screen (after 4 s of playing: the picture's size comes a moment late) */
+    const AUDIO_ONLY = 'Audio only: this channel sends no picture right now';
+    let aoFor = null, aoSince = 0;
+    function audioOnly(key, el, none) {
+        if (!none) { if (el.textContent === AUDIO_ONLY) { el.textContent = ''; if (el === pmsg) el.classList.add('hidden'); } aoFor = null; return; }
+        if (aoFor !== key) { aoFor = key; aoSince = Date.now(); }
+        if (Date.now() - aoSince < 4000 || el.textContent === AUDIO_ONLY && !el.classList.contains('hidden')) return;
+        el.textContent = AUDIO_ONLY; el.classList.remove('hidden');
+    }
+    vid.addEventListener('timeupdate', () => {
+        if (!(vid.currentTime > 0) || vid.paused || vid.readyState < 3) return;
+        const none = window.HTAndroid ? vid.soundOnly : !vid.videoWidth;
+        if (P) { if (P.type === 'live') audioOnly('p' + P.id, pmsg, none); }
+        else if (pvVideo === vid && pvId !== null && pvMsg) audioOnly('v' + pvId, pvMsg, none);
+    });
     vid.addEventListener('timeupdate', () => { if (!P && pvVideo === vid && pvId !== null && vid.currentTime > 0) previewSize(pvId, vid.videoWidth, vid.videoHeight); });
     vid.addEventListener('timeupdate', () => { if (P && Date.now() - (P.seenAt || 0) > 3000) { P.seenAt = Date.now(); noteSeen(); } });
     function stopPlayer(silent) {

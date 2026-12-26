@@ -32,6 +32,7 @@
     def('paused', function () { return s.paused; });
     def('readyState', function () { return s.ready; });
     def('videoWidth', function () { return s.width; });
+    def('soundOnly', function () { return !!s.soundOnly; });                 // the stream itself carries no picture
     def('videoHeight', function () { return s.height; });
     def('buffered', function () {
         var has = s.ready > 0 || s.ahead > 0;
