@@ -36,6 +36,15 @@ table = dict(by_country)
 ORDER = ['uk', 'us', 'nl', 'in', 'de', 'fr', 'be', 'it', 'es']
 rank = lambda cid: (ORDER.index(channels[cid]['country'].lower()) if channels[cid]['country'].lower() in ORDER else len(ORDER), cid)
 table.update({k: v[min(v, key=rank)] for k, v in by_name.items()})
+# "Stingray Festival 4K" is also found as "Stingray Festival": the app drops quality words from a playlist's names
+QUALITY = re.compile(r'\b(U?HD|FHD|SD|4K|8K|HDR)\b|(?<=\d)4K\b', re.I)
+for cid, (_, url) in sorted(best.items(), key=lambda x: rank(x[0])):
+    c = channels[cid]
+    for n in [c['name']] + c['alt_names']:
+        short = key(QUALITY.sub(' ', n))
+        if len(short) >= 2 and short != key(n):
+            table.setdefault(short, url)
+            table.setdefault(c['country'].lower() + ':' + short, url)
 with open(OUT, 'w') as f:
     f.write('/* made by tools/make_logos.py from the public-domain iptv-org database */\nwindow.HT_LOGOS = ')
     json.dump(table, f, separators=(',', ':'), sort_keys=True)

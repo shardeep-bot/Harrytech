@@ -24,8 +24,8 @@
     let seen = {};
     let opts = S.get('opts', {});
     // a TV that already had a playlist before these two settings existed keeps what it did; a new install starts neutral
-    if (acc) { if (opts.hindi === undefined) opts.hindi = true; if (opts.showLogin === undefined) opts.showLogin = true; }
-    opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: false, hide4k: false, hide3d: false, statsOn: false, showLogin: false, smart: false, quality: '', sound: '', langs: {} }, opts);
+    if (acc) { if (opts.hindi === undefined) opts.hindi = true; }
+    opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: false, hide4k: false, hide3d: false, statsOn: false, smart: false, quality: '', sound: '', langs: {} }, opts);
     S.set('opts', opts);
     function loadProfile() {
         favs = S.get(own('favs'), { ch: [], movie: [], series: [] });
@@ -908,17 +908,24 @@
         const key = (x) => x.toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9+]/g, '');
         let s = String(name || '').normalize('NFKD').trim(), cc = '';
         const whole = hit(key(s)); if (whole) return whole;
-        s = s.replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\b(U?HD|FHD|SD|HQ|LQ|4K|8K|HEVC|H\.?26[45]|RAW|HDR|[2356]0 ?FPS|1080[PI]?|720P?|2160P?|BACKUP|VIP)\b/gi, ' ').replace(/^[^A-Za-z0-9]+/, '').trim();
-        const m = s.match(/^([A-Za-z]{2,3})(\s*[\]:|)\-]+\s*|\s+)(?=\S)/);
-        if (m && (m[1] === m[1].toUpperCase() || s === s.toLowerCase()) && (LOGO_CC.test(m[1].toUpperCase()) || m[2].trim())) { cc = m[1].toLowerCase(); s = s.slice(m[0].length).replace(/^[^A-Za-z0-9]+/, ''); }
-        cc = { gb: 'uk', usa: 'us', ned: 'nl', ger: 'de' }[cc] || cc;
+        const code = (x) => { const c = x.toLowerCase(); return { gb: 'uk', usa: 'us', ned: 'nl', ger: 'de' }[c] || c; };
+        // what stands before a bar or colon is the playlist's own marking ("CH|", "PL-M|", "C+FR|", "[FR]", "CRIC ||")
+        s = s.replace(/^[^A-Za-z0-9]+/, '');
+        for (let p; (p = s.match(/^([^\s|:┃│‖▎\[\]]{1,7})\s*[\]|:┃│‖▎]+\s*(?=\S)/)); s = s.slice(p[0].length).replace(/^[^A-Za-z0-9]+/, '')) {
+            const c = p[1].split(/[^A-Za-z]+/).filter((w) => LOGO_CC.test(w.toUpperCase())).pop();
+            if (c) cc = code(c);
+        }
+        s = s.replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\b(U?HD|FHD|SD|HQ|LQ|4K|8K|HEVC|H\.?26[45]|RAW|HDR|[2356]0 ?FPS|1080[PI]?|720P?|2160P?|BACKUP|VIP)\b/gi, ' ').replace(/([a-z])(4K|UHD)\b/gi, '$1').replace(/^[^A-Za-z0-9]+/, '').trim();
+        const m = s.match(/^([A-Za-z]{2,3})(\s*[\-)]+\s*|\s+)(?=\S)/);
+        if (m && (m[1] === m[1].toUpperCase() || s === s.toLowerCase()) && (LOGO_CC.test(m[1].toUpperCase()) || m[2].trim())) { cc = code(m[1]); s = s.slice(m[0].length).replace(/^[^A-Za-z0-9]+/, ''); }
         const find = (k) => (k.length > 1 && ((cc && hit(cc + ':' + k)) || hit(k))) || '';
+        const look = (w) => { const k = key(w.join(' ')); return find(k) || (/tv$/.test(k) ? find(k.slice(0, -2)) : k && find(k + 'tv')); };
         const words = s.split(/\s+/).filter(Boolean);
         for (;;) {
-            const k = key(words.join(' '));
-            const u = find(k) || (/tv$/.test(k) ? find(k.slice(0, -2)) : k && find(k + 'tv'));
+            const u = look(words) || look(words.filter((w) => !/^live$/i.test(w)));
             if (u) return u;
-            if (words.length < 2 || !/^(europe|asia|international|intl|london|east|west|uk|usa|us|tv|channel|live|\+1)$/i.test(words[words.length - 1])) return '';
+            // then the family's picture: "Sky Sports F1" takes "Sky Sports", never fewer than two words
+            if (words.length < 2 || (words.length === 2 && !/^(europe|asia|international|intl|london|east|west|uk|usa|us|tv|channel|live|\+1)$/i.test(words[1]))) return '';
             words.pop();
         }
     }
@@ -1467,7 +1474,6 @@
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
             row('Hide 3D categories', () => (opts.hide3d ? 'yes' : 'no'), () => { opts.hide3d = !opts.hide3d; });
             row('Stream stats always on', () => (opts.statsOn ? 'on' : 'off'), () => { opts.statsOn = !opts.statsOn; });
-            row('Show login in stream statistics', () => (opts.showLogin ? 'yes' : 'no'), () => { opts.showLogin = !opts.showLogin; });
             main.appendChild(onClick(h('div', 'btn alt', 'Privacy and terms'), () => open('legal', null, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Countries and languages'), () => open('langs', null, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Customise Live TV'), () => open('custom', { kind: 'live' }, true)));
@@ -1539,9 +1545,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.9';
+    const APP_VERSION = '1.8.10';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.10', date: '26 Dec 2026', notes: [
+            'Many more channel icons are found, also for names that start with marks such as CH| or PL-M|.',
+            'The stream statistics no longer show the source address.'] },
         { v: '1.8.9', date: '26 Dec 2026', notes: [
             'MULTI AUDIO shows beside the resolution tag only, no longer in the channel list.'] },
         { v: '1.8.8', date: '26 Dec 2026', notes: [
@@ -1728,15 +1737,6 @@
         }
         return out.join(', ') || 'measuring...';
     }
-    // the address of what is playing; the login in it is hidden unless switched on in Settings
-    function sourceText() {
-        if (!P || !P.src) return '';
-        if (opts.showLogin) return P.src;
-        const u = String(P.src).replace(/\/\/[^/@]*@/, '//•••@').replace(/([?&](?:user|username|pass|password|token|key)=)[^&]*/gi, '$1•••');
-        const x = /^(https?:\/\/[^/]+(?:\/[^?#]*?)??)\/(live|movie|series)\/[^/]+\/[^/]+\/([^/]+)$/i.exec(u);
-        if (x) return x[1] + '/' + x[2] + '/•••/•••/' + x[3];
-        return u.replace(/^(https?:\/\/[^/]+)\/[^/]+\/[^/]+\/(\d+(\.\w+)?)$/, '$1/•••/•••/$2');
-    }
     function encodingText() {
         if (!P) return '-';
         if (window.HTAndroid) return window.HTAndroid.encoding();
@@ -1749,7 +1749,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Sound tracks', (() => { const t = audioTracks(); return t.length > 1 ? t.map((x) => (x.on ? '[' + x.label + ']' : x.label)).join(', ') : 'one'; })()], ['Buffer', window.HTAndroid ? (opts.smart && P && P.type === 'live' ? 'smart buffer, ' + Math.round(buf) + ' s ahead' : 'holds up to 30 s ahead') : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Sound tracks', (() => { const t = audioTracks(); return t.length > 1 ? t.map((x) => (x.on ? '[' + x.label + ']' : x.label)).join(', ') : 'one'; })()], ['Buffer', window.HTAndroid ? (opts.smart && P && P.type === 'live' ? 'smart buffer, ' + Math.round(buf) + ' s ahead' : 'holds up to 30 s ahead') : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
