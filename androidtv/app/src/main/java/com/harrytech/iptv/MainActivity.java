@@ -411,7 +411,7 @@ public class MainActivity extends Activity {
             String type = f.sampleMimeType == null ? "" : f.sampleMimeType;
             String kind = type.contains("eac3") ? "E-AC-3" : type.contains("ac3") ? "AC-3" : type.contains("mp4a") ? "AAC" : type.contains("mpeg") ? "MP2" : "";
             try {
-                all.put(new JSONObject().put("lang", f.language == null ? "" : f.language).put("kind", kind).put("on", g.isSelected()));
+                all.put(new JSONObject().put("lang", f.language == null ? "" : f.language).put("kind", kind).put("on", g.isSelected()).put("ok", g.isTrackSupported(0, true)));
             } catch (JSONException e) { return; }
         }
         audioList = all.toString();
@@ -423,6 +423,7 @@ public class MainActivity extends Activity {
         for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
             if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
             if (i++ == n) {
+                if (!g.isTrackSupported(0, true)) return;       // no decoder for it: choosing it would stop the channel
                 player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                         .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0)).build());
                 return;

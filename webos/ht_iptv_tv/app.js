@@ -366,7 +366,22 @@
         if (pvVideo) { if (pvOff) pvOff(); pvOff = null; try { pvVideo.pause(); pvVideo.removeAttribute('src'); pvVideo.load(); } catch (e) { /* ignore */ } pvVideo = null; miniPlayer(false); }
         if (pvNative) { pvNative = false; window.HTNative.close(); }
     }
-    function stopPreview() { clearTimeout(pvTimer); pvId = null; dropPreview(); }
+    function stopPreview() { clearTimeout(pvTimer); clearTimeout(pvDead); pvId = null; dropPreview(); }
+    /* a dead channel often just never answers: no picture and nothing arriving after this long gets the red dot
+       (it is still tried, and the dot goes if it plays after all) */
+    const DEAD_AFTER = 8000;
+    let pvDead = null, pvSeen = false;
+    const arriving = () => !!(live && fillTimer && live.queued() > 0);
+    window.HTPreviewState = (name) => { if (name === 'playing' && pvNative && pvId !== null) { pvSeen = true; if (pvBox) pvMsg.textContent = ''; setDead(pvId, false); } };
+    let pvMsg = null;
+    function deadWatch(box, msg, id) {
+        clearTimeout(pvDead); pvSeen = false; pvMsg = msg;
+        pvDead = setTimeout(() => {
+            if (pvId !== id || P || !box.isConnected || document.hidden) return;
+            if (window.HTAndroid ? pvSeen : (pvVideo && pvVideo.currentTime > 0) || arriving()) return;
+            msg.textContent = 'No preview for this channel'; setDead(id, true);
+        }, DEAD_AFTER);
+    }
     /* what keeps a preview going: started afresh when it ends, fails or stands still */
     function watchPreview(box, msg, id, direct, relay, failed) {
         const v = vid; let last = -1, since = Date.now();
@@ -430,6 +445,7 @@
         const wait = Math.max(900, 3900 - performance.now());          // not under the start-up screen
         pvTimer = setTimeout(() => {
             if (P || menuEl || !box.isConnected || document.hidden) { pvId = null; return; }
+            deadWatch(box, msg, id);
             if (window.HTAndroid) {                                    // Android's own player, laid over the box
                 if (!window.HTNative.preview) return;
                 const r = box.getBoundingClientRect(); pvNative = true;
@@ -1712,9 +1728,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.10.0';
+    const APP_VERSION = '1.10.1';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.10.1', date: '26 Dec 2026', notes: [
+            'A channel that does not answer gets its red dot after about 8 seconds, in the preview and in full screen.',
+            'Google TV: a sound format the device cannot play is shown as not supported, and no longer stops the channel.'] },
         { v: '1.10.0', date: '26 Dec 2026', notes: [
             'Continue watching moved from Favourites to the first row of Movies and of Series. Customise can move or hide it.',
             'A channel that will not play gets a small red dot; it goes when the channel plays again.'] },
@@ -1959,7 +1978,7 @@
             } else if (vid.audioTracks) list = Array.from(vid.audioTracks).map((x) => ({ lang: x.language, kind: x.label, on: x.enabled }));
         } catch (e) { list = []; }
         return list.map((x, i) => { const l = String(x.lang || '').toLowerCase(), name = LANGUAGES[l] || (l && l !== 'und' ? l.toUpperCase() : 'Track ' + (i + 1));
-            return { name: name, lang: l, label: name + (x.kind ? ' \u00b7 ' + x.kind : ''), on: !!x.on }; });
+            return { name: name, lang: l, label: name + (x.kind ? ' \u00b7 ' + x.kind : ''), on: !!x.on, ok: x.ok !== false }; });
     }
     /* the track chosen last time, for the players that list the tracks themselves (the buffers are opened with it already) */
     function applyAudio() {
@@ -1967,11 +1986,12 @@
         const k = audioKept(playKey()); if (!k) return;
         const t = audioTracks(); if (t.length < 2) return;
         let i = k.lang ? t.findIndex((x) => x.lang === k.lang) : -1; if (i < 0) i = k.i;
-        if (i >= t.length || t[i].on) return;
+        if (i >= t.length || t[i].on || !t[i].ok) return;
         if (window.HTAndroid) window.HTNative.audioPick(i); else Array.from(vid.audioTracks).forEach((x, n) => { x.enabled = n === i; });
     }
     function chooseAudio(i) {
         const t = audioTracks(); if (!t[i]) return;
+        if (!t[i].ok) { toast('This sound format is not supported on this TV'); return; }       // picking it would stop the channel
         keepAudio(playKey(), i, t[i].lang); toast('Sound: ' + t[i].label);
         if (window.HTAndroid) { window.HTNative.audioPick(i); setTimeout(drawBar, 500); return; }
         if (P.type === 'live' && (P.relay || live)) {                       // the stream is opened again with that track
@@ -1986,7 +2006,8 @@
         closeAudio(); const box = h('div', 'alist'); box.appendChild(h('h3', '', 'Sound')); audioBox = box;
         let at = Math.max(0, t.findIndex((x) => x.on));
         const rows = t.map((x, i) => {
-            const e = h('div', 'ar', (x.on ? '\u2713  ' : '') + x.label);
+            const e = h('div', 'ar', (x.on ? '\u2713  ' : '') + x.label + (x.ok ? '' : ' (not supported)'));
+            if (!x.ok) e.style.opacity = '.45';
             e.addEventListener('click', (ev) => { ev.stopPropagation(); box._pick(i); });
             box.appendChild(e); return e;
         });
@@ -2264,6 +2285,10 @@
     setInterval(() => {
         if (!P || P.type !== 'live') { wdPos = -1; return; }
         const t = vid.currentTime, now = Date.now();
+        if (!P.born) P.born = now;
+        if (!P.played && !(t > 0) && now - P.born >= DEAD_AFTER && !dead[P.id] && !arriving()) {
+            setDead(P.id, true); pmsg.textContent = 'This channel does not answer. Press up or down for another one.'; pmsg.classList.remove('hidden'); showBar();
+        }
         if (vid.paused && !P.bf && vid.readyState > 2) { wdPos = t; wdAt = now; return; }
         if (mp && P.smooth && t === wdPos && now - wdAt >= 3000) { const b = vid.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) > t + 0.05) { vid.currentTime = b.start(i) + 0.05; return; } }   // step over a hole
         if (t !== wdPos) { if (t > 0 && wdPos >= 0) P.played = true; wdPos = t; wdAt = now; if (P.fixing) { P.fixing = false; pmsg.classList.add('hidden'); } return; }
