@@ -180,6 +180,12 @@
     }
     function nearest(dir) {
         const lane = laneMove(dir); if (lane) return lane;
+        const updown = dir === 'up' || dir === 'down', inMenu = cur.classList.contains('rb');
+        if (inMenu && updown) {                                          // the menu is its own lane, and goes round
+            const rbs = focusables().filter((e) => e.classList.contains('rb'));
+            return rbs[(rbs.indexOf(cur) + (dir === 'down' ? 1 : rbs.length - 1)) % rbs.length];
+        }
+        if (inMenu && dir === 'right' && lastIn && lastIn.isConnected && lastIn.offsetParent) return lastIn;      // back to where one was
         if (cur.classList.contains('pill') && (dir === 'left' || dir === 'right')) {   // along the row of categories, also past the screen's edge
             const to = dir === 'left' ? cur.previousElementSibling : cur.nextElementSibling;
             if (to) return to;
@@ -189,19 +195,26 @@
         if (dir === 'left' && cur.classList.contains('htop')) return document.querySelector('#rail .rb.on') || cur;       // Help: back to its place in the menu
         const list = focusables(), a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
         const area = (dir === 'up' || dir === 'down') && cur.closest('.shelves,.gridwrap,.cust,.eps');       // rows scrolled out of sight come before anything outside the list
+        const list_ = cur.closest('.shelves,.gridwrap,.cust,.eps');
         let best = null, bs = 1e12, inside = false;
         list.forEach((e) => {
             if (e === cur) return;
             const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            const menu = e.classList.contains('rb');
+            const level = updown ? r.right > a.left + 2 && r.left < a.right - 2 : r.bottom > a.top + 2 && r.top < a.bottom - 2;
+            // stay in the lane: up and down never go into the menu, and inside one list left and right never change row
+            if (menu && (updown || (dir !== 'left' && !inMenu))) return;
+            if (!updown && !level && list_ && list_.contains(e)) return;
             let main, side;
             if (dir === 'right') { if (r.left < a.right - a.width * 0.4 && x <= ax) return; main = x - ax; side = Math.abs(y - ay); if (main <= 4) return; }
             else if (dir === 'left') { main = ax - x; side = Math.abs(y - ay); if (main <= 4) return; }
             else if (dir === 'down') { main = y - ay; side = Math.abs(x - ax); if (main <= 4) return; }
             else { main = ay - y; side = Math.abs(x - ax); if (main <= 4) return; }
-            const sc = main + side * 2.5, here_ = !!area && area.contains(e);
+            const sc = main + side * 2.5 + (level ? 0 : 4000), here_ = !!area && area.contains(e);
             if ((here_ && !inside) || (here_ === inside && sc < bs)) { bs = sc; best = e; inside = here_; }
         });
         if (best && (dir === 'up' || dir === 'down') && best.classList.contains('pill') && best.parentNode !== cur.parentNode) best = best.parentNode.querySelector('.pill.on') || best;
+        if (best && !inMenu && best.classList.contains('rb')) best = document.querySelector('#rail .rb.on') || best;    // into the menu: at this page's place
         return best;
     }
     function firstFocus() { const l = focusables().filter((e) => !e.classList.contains('rb') && !e.classList.contains('top')); setFocus(l[0] || focusables()[0] || null); }
@@ -929,8 +942,34 @@
             words.pop();
         }
     }
+    /* imgur refuses the LG TV's browser, so there the on-TV service fetches those pictures, three at a time */
+    const fetched = new Map(), fetchQueue = [];
+    let fetching = 0;
+    function nextPicture() {
+        if (fetching >= 3 || !fetchQueue.length) return;
+        const url = fetchQueue.shift(); fetching++;
+        relayCall('img', { url }, (r) => {
+            fetching--;
+            const waiting = fetched.get(url), data = (r && r.returnValue && r.data) || '';
+            if (data) fetched.set(url, data); else fetched.delete(url);
+            waiting.forEach((f) => f(data));
+            nextPicture();
+        });
+        nextPicture();
+    }
+    function viaService(url, done) {
+        const had = fetched.get(url);
+        if (typeof had === 'string') { done(had); return; }
+        if (had) { had.push(done); return; }
+        fetched.set(url, [done]); fetchQueue.push(url); nextPicture();
+    }
     function channelLogo(lg, ini, icon, name) {
         const add = (src, failed) => {
+            if (window.PalmServiceBridge && /^https?:\/\/i\.imgur\.com\//.test(src)) {
+                viaService(src.replace(/^http:/, 'https:'), (data) => { if (data) show(data, failed); else if (failed) failed(); });
+            } else show(src, failed);
+        };
+        const show = (src, failed) => {
             const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = src;
             im.onload = () => ini.remove(); im.onerror = () => { im.remove(); if (failed) failed(); };
             lg.appendChild(im);
@@ -1545,9 +1584,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.10';
+    const APP_VERSION = '1.8.11';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.11', date: '26 Dec 2026', notes: [
+            'Channel icons now load on the LG TV for pictures its browser was refused.',
+            'The arrows keep to their column: the left menu goes round from Exit to Recommended.'] },
         { v: '1.8.10', date: '26 Dec 2026', notes: [
             'Many more channel icons are found, also for names that start with marks such as CH| or PL-M|.',
             'The stream statistics no longer show the source address.'] },

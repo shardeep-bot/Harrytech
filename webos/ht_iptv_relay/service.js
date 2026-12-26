@@ -3,6 +3,7 @@
 var Service = require('webos-service');
 var Relay = require('./relay.js');
 var Pair = require('./pair.js');
+var picture = require('./img.js');
 
 var service = new Service('com.harrytech.iptv.relay'), awake = null;
 function hold() { if (!awake) service.activityManager.create('ht-relay', function (a) { awake = a; }); }        // or the TV stops an idle service
@@ -19,6 +20,7 @@ service.register('open', function (message) {
 });
 service.register('stats', function (message) { var s = relay.stats(); s.returnValue = true; message.respond(s); });
 service.register('close', function (message) { relay.close((message.payload || {}).id); message.respond({ returnValue: true }); });
+service.register('img', function (message) { picture((message.payload || {}).url, function (data) { message.respond({ returnValue: !!data, data: data || '' }); }); });
 
 /* sign-in from a phone, while the sign-in screen is shown */
 service.register('pairStart', function (message) { hold(); pair.start(function (url) { message.respond({ returnValue: true, url: url }); }); });
