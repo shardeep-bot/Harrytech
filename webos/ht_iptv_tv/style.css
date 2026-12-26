@@ -346,17 +346,11 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .mtile.full .mbar { display: none; }
 .mtile.full .mpic { top: 0; height: 100%; }
 
-/* channel lists: bigger names; Favourites has two columns and a bigger preview */
-.frow .nm { font-size: 20px; line-height: 25px; max-height: 50px; }
+/* Favourites: two columns and a bigger preview */
 .favwrap.fav .favrows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .favwrap.fav .favside, .favwrap.fav .pv { width: 840px; }
 .favwrap.fav .pv { height: 473px; }
 .favwrap.fav .pvmsg { top: 220px; }
-.favwrap.fav .frow { gap: 10px; padding: 0 12px 0 8px; }
-.favwrap.fav .frow .num { font-size: 19px; width: 30px; }
-.favwrap.fav .frow .lg { width: 52px; height: 44px; }
-.favwrap.fav .frow .lg img { max-width: 46px; max-height: 38px; }
-.favwrap.fav .frow .nm { font-size: 24px; line-height: 28px; max-height: 56px; }
 
 /* LG: the preview is the full-screen video laid small over its box; going full screen grows it */
 #player.mini { z-index: 5; border-radius: 14px; overflow: hidden; }
@@ -364,3 +358,9 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 #player.mini #video { object-fit: contain !important; transform: none !important; }
 #player.mini > :not(#video) { display: none !important; }
 #player.growing { transition: left .45s cubic-bezier(.3,.7,.2,1), top .45s cubic-bezier(.3,.7,.2,1), width .45s cubic-bezier(.3,.7,.2,1), height .45s cubic-bezier(.3,.7,.2,1); overflow: hidden; }
+
+/* first start: Help sits at the bottom of Playlists */
+#main .btn.helpfoot { position: absolute; bottom: 60px; }
+#main .cust:empty { display: none; }
+#main .btn.helpfoot { left: 14px; margin: 0; }
+#main .cust:empty + .btn, #main .cust:empty + .btn + .btn { margin-top: 40px; }

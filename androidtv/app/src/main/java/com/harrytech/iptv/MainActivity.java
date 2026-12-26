@@ -329,21 +329,36 @@ public class MainActivity extends Activity {
         applyFit();
     }
 
-    /* the preview grows to full screen while it keeps playing */
+    /* the preview grows to full screen, or full screen goes back into the preview, while it keeps playing */
     private void expand(int ms) {
         if (player == null || !small) return;
         small = false;
-        final FrameLayout.LayoutParams from = (FrameLayout.LayoutParams) screen.getLayoutParams();
-        final View root = (View) screen.getParent();
-        final int x = from.leftMargin, y = from.topMargin, w = from.width, h = from.height;
+        View root = (View) screen.getParent();
+        glide(0, 0, root.getWidth(), root.getHeight(), ms, this::covered);
+    }
+
+    private void shrink(double px, double py, double pw, double ph, int ms) {
+        if (player == null) return;
+        View root = (View) screen.getParent();
+        small = true;
+        screen.setScaleX(1f);
+        screen.setScaleY(1f);
+        screen.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        screen.bringToFront();
+        glide((int) (px * root.getWidth()), (int) (py * root.getHeight()), (int) (pw * root.getWidth()), (int) (ph * root.getHeight()), ms, null);
+    }
+
+    private void glide(final int toX, final int toY, final int toW, final int toH, int ms, final Runnable done) {
+        if (growing != null) growing.cancel();
+        final int x = screen.getLeft(), y = screen.getTop(), w = screen.getWidth(), h = screen.getHeight();
         growing = ValueAnimator.ofFloat(0f, 1f);
         growing.setDuration(ms);
         growing.setInterpolator(new DecelerateInterpolator(1.6f));
         growing.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
-            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Math.round(w + (root.getWidth() - w) * t), Math.round(h + (root.getHeight() - h) * t));
-            at.leftMargin = Math.round(x * (1 - t));
-            at.topMargin = Math.round(y * (1 - t));
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Math.round(w + (toW - w) * t), Math.round(h + (toH - h) * t));
+            at.leftMargin = Math.round(x + (toX - x) * t);
+            at.topMargin = Math.round(y + (toY - y) * t);
             screen.setLayoutParams(at);
         });
         growing.addListener(new AnimatorListenerAdapter() {
@@ -353,7 +368,7 @@ public class MainActivity extends Activity {
             public void onAnimationCancel(Animator a) { cancelled = true; }
 
             @Override
-            public void onAnimationEnd(Animator a) { if (!cancelled) covered(); }
+            public void onAnimationEnd(Animator a) { if (!cancelled && done != null) done.run(); }
         });
         growing.start();
     }
@@ -370,7 +385,7 @@ public class MainActivity extends Activity {
             boolean running = growing.isRunning();
             growing.cancel();
             growing = null;
-            if (running) covered();
+            if (running && !small) covered();
         }
         full();
         ui.removeCallbacks(tick);
@@ -495,6 +510,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void expand(int ms) { ui.post(() -> MainActivity.this.expand(ms)); }
+
+        @JavascriptInterface
+        public void shrink(double x, double y, double w, double h, int ms) { ui.post(() -> MainActivity.this.shrink(x, y, w, h, ms)); }
 
         @JavascriptInterface
         public void play(boolean on) { ui.post(() -> { if (player != null) { player.setPlayWhenReady(on); report("timeupdate"); } }); }

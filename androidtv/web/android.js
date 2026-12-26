@@ -23,6 +23,8 @@
     };
     /* the preview's player carries on as the full-screen one */
     video.adopt = function (url) { src = String(url); reset(); s.ready = 4; opened = true; };
+    /* and the other way: the full-screen player carries on as the preview */
+    video.disown = function () { opened = false; src = ''; reset(); };
     video.play = function () { s.paused = false; N.play(true); return Promise.resolve(); };
     video.pause = function () { if (!opened) return; s.paused = true; N.play(false); };
     def('currentTime', function () { return s.time; }, function (v) { s.time = Number(v) || 0; N.seek(s.time); });

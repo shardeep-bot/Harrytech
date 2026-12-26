@@ -237,7 +237,7 @@
     const saveFavs = () => S.set(own('favs'), favs);
     const favList = () => favs.ch.map((x) => ({ id: x.id, name: favName(x), icon: x.icon }));
     const hasFavs = () => !!(favs.ch.length || favs.movie.length || favs.series.length);
-    const home = () => (hasFavs() ? 'favs' : 'live');
+    const home = () => (!acc ? 'lists' : hasFavs() ? 'favs' : 'live');
     /* A channel list: columns numbered downwards (two in Favourites, three in Live TV), the highlighted channel playing top
        right. Long lists are built a screenful or two at a time, all columns together. */
     const favRows = () => { const g = main.querySelector('.favrows'); return g ? g._els : []; };
@@ -268,7 +268,7 @@
             row.dataset.fav = 'ch:' + x.id; row._item = x;
             row.appendChild(h('div', 'num', String(i + 1)));
             const lg = h('div', 'lg'), ini = h('span', '', (o.name(x).replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
-            if (x.icon) { const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = x.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
+            channelLogo(lg, ini, x.icon, x.name);
             row.appendChild(lg);
             row.appendChild(h('div', 'nm', o.name(x)));
             if (o.hearts) { const hh = h('span', 'heart' + (heartOn('ch', x.id) ? ' on' : ''), heartOn('ch', x.id) ? '♥' : '♡'); hh.addEventListener('click', (e) => { e.stopPropagation(); o.hold(row); }); row.appendChild(hh); }   // Magic Remote pointer
@@ -316,7 +316,7 @@
     /* LG: the preview plays in the full screen's own video, laid small over its box, so going full screen only grows it */
     function miniPlayer(on, box) {
         const el = $('player'), r = on && box.getBoundingClientRect();
-        el.classList.toggle('mini', on); el.classList.toggle('hidden', !on);
+        el.classList.remove('growing'); el.classList.toggle('mini', on); el.classList.toggle('hidden', !on);
         el.style.left = on ? r.left + 'px' : ''; el.style.top = on ? r.top + 'px' : ''; el.style.width = on ? r.width + 'px' : ''; el.style.height = on ? r.height + 'px' : '';
     }
     function dropPreview() {
@@ -326,6 +326,17 @@
         if (pvNative) { pvNative = false; window.HTNative.close(); }
     }
     function stopPreview() { clearTimeout(pvTimer); pvId = null; dropPreview(); }
+    /* what keeps a preview going: started afresh when it ends, fails or stands still */
+    function watchPreview(box, msg, id, direct, relay, failed) {
+        const v = vid; let last = -1, since = Date.now();
+        const playing = () => { msg.textContent = ''; }, ended = () => { if (pvVideo === v) playPreview(box, msg, id, !relay); };
+        v.addEventListener('playing', playing); v.addEventListener('ended', ended); v.addEventListener('error', failed);
+        pvOff = () => { v.removeEventListener('playing', playing); v.removeEventListener('ended', ended); v.removeEventListener('error', failed); };
+        pvWatch = setInterval(() => {
+            if (v.currentTime !== last) { last = v.currentTime; since = Date.now(); return; }
+            if (Date.now() - since >= (relay ? 20000 : 10000)) playPreview(box, msg, id, direct);
+        }, 2000);
+    }
     /* LG: the preview goes the same way as full screen (through the relay, which keeps the stream going), else straight from
        the provider; one that stands still for 10 s is opened again */
     function playPreview(box, msg, id, direct) {
@@ -333,20 +344,15 @@
         const run = pvRun, ext = opts.live === 'hls' ? 'm3u8' : 'ts', plain = urlLive(id, ext);
         const ts = urlLive(id, 'ts').replace(/\.m3u8(\?.*)?$/, '.ts');
         const relay = !direct && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !noRelay[id] && !noBuf[id] && !(isM3u() && !/\.ts(\?|$)/i.test(ts));
-        const v = vid; let tried = false, last = -1, since = Date.now(); pvVideo = v; miniPlayer(true, box);
+        const v = vid; let tried = false; pvVideo = v; miniPlayer(true, box);
         const go = (src) => { pvSrc = relay ? ts : src; v.src = src; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ }); };
-        const playing = () => { msg.textContent = ''; }, ended = () => { if (pvVideo === v) playPreview(box, msg, id, !relay); }, failed = () => {
+        const failed = () => {
             if (pvVideo !== v) return;
             if (relay) { playPreview(box, msg, id, true); return; }
             if (!tried) { tried = true; go(urlLive(id, ext === 'ts' ? 'm3u8' : 'ts')); return; }
             dropPreview(); msg.textContent = 'No preview for this channel';
         };
-        v.addEventListener('playing', playing); v.addEventListener('ended', ended); v.addEventListener('error', failed);
-        pvOff = () => { v.removeEventListener('playing', playing); v.removeEventListener('ended', ended); v.removeEventListener('error', failed); };
-        pvWatch = setInterval(() => {
-            if (v.currentTime !== last) { last = v.currentTime; since = Date.now(); return; }
-            if (Date.now() - since >= (relay ? 20000 : 10000)) playPreview(box, msg, id, direct);
-        }, 2000);
+        watchPreview(box, msg, id, direct, relay, failed);
         if (!relay) { go(plain); return; }
         msg.textContent = 'Opening...';
         relayCall('open', { url: ts, agent: navigator.userAgent, reserve: 0 }, (r) => {
@@ -702,13 +708,15 @@
         }
         return true;
     }
+    function logoOnly() { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon-red.png" alt="HT IPTV">'; rail.appendChild(lg); }
     function open(view, arg, keepStack) {
         multiStop(); stopPreview(); closeMenu(); moving = null; if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
-        top.classList.toggle('hidden', view === 'login'); filterBtns.forEach((b) => b.classList.toggle('hidden', view === 'login')); if (view !== 'search') top.value = '';
+        const bare = view === 'login' || !lists.length;                    // nothing to search or filter before the first playlist
+        top.classList.toggle('hidden', bare); filterBtns.forEach((b) => b.classList.toggle('hidden', bare)); if (view !== 'search') top.value = '';
         if (here && keepStack) stack.push(leave());
         here = { view: view, arg: arg };
         if (RAIL.some((r) => r[0] === view)) railKey = view;
-        drawRail();
+        drawRail(); if (!lists.length) logoOnly();
         clear(main); main.className = view === 'login' ? 'loginmain' : '';
         const fn = VIEWS[view];
         // an M3U playlist is read once, before the first screen that needs it
@@ -748,7 +756,9 @@
             if (p.here.view === 'favs' || p.here.view === 'multi' || left === 'custom' || left === 'langs') { here = p.here; redraw(p.key); return true; }
             here = p.here; searchRun = p.run; if (railKey !== p.rail) { railKey = p.rail; drawRail(); }
             clear(main); main.className = p.cls; p.nodes.forEach((n) => main.appendChild(n));
-            top.classList.toggle('hidden', here.view === 'login'); filterBtns.forEach((b) => b.classList.toggle('hidden', here.view === 'login')); top.value = p.q;
+            const bare = here.view === 'login' || !lists.length;
+            top.classList.toggle('hidden', bare); filterBtns.forEach((b) => b.classList.toggle('hidden', bare)); top.value = p.q;
+            if (!lists.length) logoOnly();
             p.scroll.forEach((x) => { x[0].scrollTop = x[1]; x[0].scrollLeft = x[2]; });
             main.querySelectorAll('.focus').forEach((e) => e.classList.remove('focus'));
             main.querySelectorAll('[data-fav]').forEach((e) => { const i = e.dataset.fav.indexOf(':'); paintHearts(e.dataset.fav.slice(0, i), e.dataset.fav.slice(i + 1)); });
@@ -847,11 +857,43 @@
             sound: a.codec_name ? soundOf([a.codec_name, a.profile, a.channels ? a.channels + ' ch' : ''].join(' ')) : '',
             hdr: v.color_transfer === 'smpte2084' ? 'HDR' : v.color_transfer === 'arib-std-b67' ? 'HLG' : '' });
     }
+    /* a channel without a logo of its own gets one from the public iptv-org list (logos.js), found by its name */
+    let logoWaiting = null;
+    function withLogos(fn) {
+        if (window.HT_LOGOS) { fn(); return; }
+        if (logoWaiting) { logoWaiting.push(fn); return; }
+        logoWaiting = [fn];
+        const s = document.createElement('script');
+        s.src = 'logos.js';
+        s.onload = () => { const all = logoWaiting; logoWaiting = null; all.forEach((f) => f()); };
+        s.onerror = () => { logoWaiting = null; s.remove(); };
+        document.head.appendChild(s);
+    }
+    function findLogo(name) {
+        let s = String(name || '').normalize('NFKD'), cc = '';
+        const m = s.match(/^[^A-Za-z0-9]*([A-Za-z]{2,3})\s*[\]:|)\-]+\s*(?=\S)/);
+        if (m && m[1] === m[1].toUpperCase()) { cc = m[1].toLowerCase(); s = s.slice(m[0].length); }
+        cc = { gb: 'uk', usa: 'us', ned: 'nl', ger: 'de' }[cc] || cc;
+        s = s.replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\b(U?HD|FHD|SD|HQ|LQ|4K|8K|HEVC|H\.?26[45]|RAW|HDR|[2356]0 ?FPS|1080[PI]?|720P?|2160P?|BACKUP|VIP)\b/gi, ' ');
+        const k = s.toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9+]/g, '');
+        if (k.length < 2) return '';
+        const t = window.HT_LOGOS;
+        return (cc && t[cc + ':' + k]) || (Object.prototype.hasOwnProperty.call(t, k) ? t[k] : '');
+    }
+    function channelLogo(lg, ini, icon, name) {
+        const add = (src, failed) => {
+            const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = src;
+            im.onload = () => ini.remove(); im.onerror = () => { im.remove(); if (failed) failed(); };
+            lg.appendChild(im);
+        };
+        const look = () => withLogos(() => { const u = findLogo(name); if (u && u !== icon) add(u); });
+        if (icon) add(icon, look); else look();
+    }
     function chCard(item, list, idx) {
         const c = onClick(h('div', 'card ch'), () => playLive(list, idx));
         const lg = h('div', 'lg');
         const ini = h('span', 'ini', (item.name.replace(/^[^A-Za-z0-9]*[A-Z]{2,3}\s*[:|\-]\s*/, '').charAt(0) || '?').toUpperCase()); lg.appendChild(ini);
-        if (item.icon) { const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = item.icon; im.onload = () => ini.remove(); im.onerror = () => im.remove(); lg.appendChild(im); }
+        channelLogo(lg, ini, item.icon, item.name);
         c.appendChild(lg); c.appendChild(h('div', 'nm', item.name)); const tags = h('div', 'tags'); tags.appendChild(h('span', 'live', 'LIVE')); c.appendChild(tags); drawTags(c, item.id);
         const hh = h('div', 'heart' + (heartOn('ch', item.id) ? ' on' : ''), heartOn('ch', item.id) ? '♥' : '♡'); c.appendChild(hh); c.dataset.fav = 'ch:' + item.id;
         c._fav = () => { toggleFav('ch', { id: item.id, name: item.name, icon: item.icon }); };
@@ -1038,7 +1080,6 @@
         login(arg) {
             const edit = arg && arg.id ? lists.filter((l) => l.id === arg.id)[0] : null;
             const type = (arg && arg.type) || (edit && edit.type) || 'xc';
-            if (!lists.length) { railKey = ''; clear(rail); const lg = h('div', 'logo'); lg.innerHTML = '<img src="largeIcon-red.png" alt="HT IPTV">'; rail.appendChild(lg); }
             main.appendChild(h('h1', '', edit ? 'Edit playlist' : lists.length ? 'Add a playlist' : 'Sign in'));
             main.appendChild(h('div', 'sub', 'Use OK on a field to type with the on-screen keyboard.'));
             const pills = h('div', 'pills'); main.appendChild(pills);
@@ -1097,7 +1138,7 @@
         },
         lists() {
             main.appendChild(h('h1', '', 'Playlists'));
-            main.appendChild(h('div', 'sub', 'Each playlist keeps its own favourites, watch progress and hidden categories.'));
+            main.appendChild(h('div', 'sub', lists.length ? 'Each playlist keeps its own favourites, watch progress and hidden categories.' : 'Add your first playlist to start watching. Help shows how.'));
             const box = h('div', 'cust'); main.appendChild(box);
             let inUse = null;
             lists.forEach((l) => {
@@ -1114,6 +1155,7 @@
             });
             main.appendChild(onClick(h('div', 'btn', 'Add Xtream playlist'), () => open('login', { type: 'xc' }, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Add M3U playlist'), () => open('login', { type: 'm3u' }, true)));
+            if (!lists.length) main.appendChild(onClick(h('div', 'btn alt helpfoot', 'Help'), () => open('help', null, true)));
             setFocus(inUse || main.querySelector('.btn'));
         },
         async live(arg) {
@@ -1411,7 +1453,7 @@
         ['favs', 'resume', 'catpref', 'history', 'rec', 'multi'].forEach((k) => S.del(k + sfx));
         if (acc && l.id === acc.id) {
             if (lists.length) { use(lists[0]); open('lists'); return; }
-            acc = null; S.del('acc'); m3u = null; for (const k in cache) delete cache[k]; stack = []; here = null; open('login'); return;
+            acc = null; S.del('acc'); m3u = null; for (const k in cache) delete cache[k]; stack = []; here = null; open('lists'); return;
         }
         here = null; open('lists');
     }
@@ -1454,11 +1496,16 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.4';
+    const APP_VERSION = '1.8.5';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.5', date: '26 Dec 2026', notes: [
+            'A new install opens on Playlists, with Help at the bottom.',
+            'Channel names are back to the smaller size.',
+            'Back from a live channel shrinks the picture into the preview window, still playing.',
+            'Channels without a logo get one from a public logo collection, where the name matches.'] },
         { v: '1.8.4', date: '26 Dec 2026', notes: [
-            'Favourites: two columns with bigger names and a much bigger preview. Live TV names are a little bigger.',
+            'Favourites: two columns and a much bigger preview.',
             'OK on the channel in the preview grows it to full screen without loading it again (with Smart buffer off).',
             'Updates: the versions are listed one under another, as many as fit on the screen.'] },
         { v: '1.8.3', date: '26 Dec 2026', notes: [
@@ -1794,6 +1841,37 @@
         return true;
     }
     function grown() { clearTimeout(resTimer); $('pres').classList.add('hidden'); showBar(); if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo(); }
+    /* Back from a live channel to the list it is in: the picture glides into the preview box and keeps playing */
+    function shrinksToPreview() {
+        const g = main.querySelector('.favrows'), box = main.querySelector('.favwrap .pv'), el = $('player');
+        if (!P || P.type !== 'live' || opts.preview === false || !g || !box || !here) return false;
+        if (!(here.view === 'live' || (here.view === 'favs' && favTab === 'ch'))) return false;
+        const same = g._list === P.list || (here.view === 'favs' && g._list.length === P.list.length && g._list.every((x, i) => x.id === P.list[i].id));
+        if (!same) return false;                              // the list changed meanwhile: it is drawn again
+        const i = P.idx, id = P.id, msg = box.querySelector('.pvmsg');
+        if (window.HTAndroid) {
+            if (!window.HTNative.shrink || !window.HTNative.canExpand()) return false;
+        } else if (live || mp || vid.paused || !(vid.currentTime > 0)) return false;
+        const was = P, r = box.getBoundingClientRect();
+        clearTimeout(resTimer); clearTimeout(barTimer); clearInterval(infoTimer); [$('pres'), pinfo, pbar, pmsg].forEach((e) => e.classList.add('hidden'));
+        if (here.view === 'favs') S.set(own('lastfav'), id);
+        P = null; pvId = id; pvBox = box; msg.textContent = '';
+        if (window.HTAndroid) {
+            clearInterval(smartTimer); vid.disown(); pvNative = true;
+            window.HTNative.shrink(r.left / 1920, r.top / 1080, r.width / 1920, r.height / 1080, GROW);
+            setTimeout(() => { if (!P) el.classList.add('hidden'); }, 60);
+        } else {
+            const relay = was.relay ? relayId : null; if (relay) relayId = null;
+            killHls();
+            pvVideo = vid; pvSrc = was.src; pvRelay = relay; const run = ++pvRun;
+            watchPreview(box, msg, id, !relay, relay, () => { if (pvVideo === vid) playPreview(box, msg, id, true); });
+            el.classList.add('growing');
+            el.style.left = r.left + 'px'; el.style.top = r.top + 'px'; el.style.width = r.width + 'px'; el.style.height = r.height + 'px';
+            setTimeout(() => { if (pvVideo === vid && pvRun === run && !P) { el.classList.remove('growing'); el.classList.add('mini'); } }, GROW + 30);
+        }
+        g._need(i); if (g._els[i]) setFocus(g._els[i]);
+        return true;
+    }
     async function playLive(list, idx) {
         const it = list[idx]; if (!it) return;
         if (!previewGrows(list, idx)) {
@@ -1830,6 +1908,7 @@
     vid.addEventListener('timeupdate', showRes);
     vid.addEventListener('timeupdate', () => { if (P && Date.now() - (P.seenAt || 0) > 3000) { P.seenAt = Date.now(); noteSeen(); } });
     function stopPlayer(silent) {
+        if (!silent && shrinksToPreview()) return;
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
         $('player').classList.remove('mini', 'growing'); $('player').style.cssText = '';
@@ -1974,5 +2053,5 @@
     (() => { const s = $('spsnd'); if (!s) return; const off = () => { if (!s.parentNode) return; s.pause(); s.removeAttribute('src'); s.load(); s.parentNode.removeChild(s); };
         s.addEventListener('ended', off); $('video').addEventListener('loadstart', off); })();
     applyFit();
-    if (acc) open(home()); else open('login');
+    open(home());                     // a new install starts on Playlists
 })();
