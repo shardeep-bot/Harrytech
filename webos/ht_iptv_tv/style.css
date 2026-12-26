@@ -249,10 +249,10 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .vside h2 { font-size: 31px; line-height: 1.22; margin-top: 16px; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .vbits { font-size: 22px; color: var(--mute); margin-top: 8px; line-height: 1.35; max-height: 58px; overflow: hidden; }
 .vside p { font-size: 25px; line-height: 1.4; color: #d8d8d8; margin-top: 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 15; overflow: hidden; }
-.rels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 50px; padding-right: 60px; }
-.rels .rel { margin: 14px 0 8px; }
-.rels .rel h2 { font-size: 30px; }
-.rels .rel li { font-size: 22px; line-height: 1.38; margin: 3px 0; }
+.rels { padding-right: 60px; }
+.rels .rel { margin: 0 0 14px; max-width: 1500px; }
+.rels .rel h2 { font-size: 27px; margin: 0 0 4px; }
+.rels .rel li { font-size: 22px; line-height: 1.35; margin: 2px 0; }
 .narrow .gridwrap { height: 930px; }
 
 #rail { padding-left: 10px; padding-right: 10px; }
@@ -345,3 +345,22 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .mgrid.n3 .mtile:nth-child(3) { width: 708px; }
 .mtile.full .mbar { display: none; }
 .mtile.full .mpic { top: 0; height: 100%; }
+
+/* channel lists: bigger names; Favourites has two columns and a bigger preview */
+.frow .nm { font-size: 20px; line-height: 25px; max-height: 50px; }
+.favwrap.fav .favrows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.favwrap.fav .favside, .favwrap.fav .pv { width: 840px; }
+.favwrap.fav .pv { height: 473px; }
+.favwrap.fav .pvmsg { top: 220px; }
+.favwrap.fav .frow { gap: 10px; padding: 0 12px 0 8px; }
+.favwrap.fav .frow .num { font-size: 19px; width: 30px; }
+.favwrap.fav .frow .lg { width: 52px; height: 44px; }
+.favwrap.fav .frow .lg img { max-width: 46px; max-height: 38px; }
+.favwrap.fav .frow .nm { font-size: 24px; line-height: 28px; max-height: 56px; }
+
+/* LG: the preview is the full-screen video laid small over its box; going full screen grows it */
+#player.mini { z-index: 5; border-radius: 14px; overflow: hidden; }
+#player.mini #video, #player.growing #video { width: 100%; height: 100%; }
+#player.mini #video { object-fit: contain !important; transform: none !important; }
+#player.mini > :not(#video) { display: none !important; }
+#player.growing { transition: left .45s cubic-bezier(.3,.7,.2,1), top .45s cubic-bezier(.3,.7,.2,1), width .45s cubic-bezier(.3,.7,.2,1), height .45s cubic-bezier(.3,.7,.2,1); overflow: hidden; }

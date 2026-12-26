@@ -233,17 +233,16 @@
 
     /* ---------- the favourite channels ---------- */
     let favTab = 'ch', moving = null, menuEl = null;
-    const FAV_COLS = 3;
     const favName = (x) => x.alias || x.name;
     const saveFavs = () => S.set(own('favs'), favs);
     const favList = () => favs.ch.map((x) => ({ id: x.id, name: favName(x), icon: x.icon }));
     const hasFavs = () => !!(favs.ch.length || favs.movie.length || favs.series.length);
     const home = () => (hasFavs() ? 'favs' : 'live');
-    /* A channel list: three columns numbered downwards, the highlighted channel playing top right. Used by Favourites and
-       Live TV. Long lists are built a screenful or two at a time, all three columns together. */
+    /* A channel list: columns numbered downwards (two in Favourites, three in Live TV), the highlighted channel playing top
+       right. Long lists are built a screenful or two at a time, all columns together. */
     const favRows = () => { const g = main.querySelector('.favrows'); return g ? g._els : []; };
     function placeRows(g) {
-        g._rows = Math.max(1, Math.ceil(g._els.length / FAV_COLS));
+        g._rows = Math.max(1, Math.ceil(g._els.length / g._cols));
         g._els.forEach((el, i) => { if (!el) return; el.style.gridRow = String(i % g._rows + 1); el.style.gridColumn = String(Math.floor(i / g._rows) + 1); el.firstChild.textContent = String(i + 1); });
     }
     function channelList(o) {
@@ -261,7 +260,7 @@
             bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
             next.textContent = b ? 'Next ' + hm(b.s) + '   ' + b.t : '';
         };
-        g._list = list; g._els = new Array(list.length); g._rows = Math.max(1, Math.ceil(list.length / FAV_COLS));
+        g._list = list; g._els = new Array(list.length); g._cols = o.cls === 'fav' ? 2 : 3; g._rows = Math.max(1, Math.ceil(list.length / g._cols));
         let built = 0;
         const make = (i) => {
             const x = list[i];
@@ -282,7 +281,7 @@
         /* build far enough down that item i and a screen below it are there */
         g._need = (i) => {
             const upto = Math.min(g._rows, (i % g._rows) + 24);
-            for (; built < upto; built++) for (let c = 0; c < FAV_COLS; c++) { const j = c * g._rows + built; if (j < list.length && !g._els[j]) make(j); }
+            for (; built < upto; built++) for (let c = 0; c < g._cols; c++) { const j = c * g._rows + built; if (j < list.length && !g._els[j]) make(j); }
         };
         if (!list.length) return g;
         const at = Math.max(0, Math.min(o.at || 0, list.length - 1));
@@ -313,11 +312,17 @@
         }, 300);
     }
     /* the preview starts once the highlight rests on a channel; it is closed before anything else plays */
-    let pvTimer = null, pvVideo = null, pvNative = false, pvId = null, pvRelay = null, pvWatch = null, pvRun = 0;
+    let pvTimer = null, pvVideo = null, pvNative = false, pvId = null, pvRelay = null, pvWatch = null, pvRun = 0, pvBox = null, pvSrc = '', pvOff = null;
+    /* LG: the preview plays in the full screen's own video, laid small over its box, so going full screen only grows it */
+    function miniPlayer(on, box) {
+        const el = $('player'), r = on && box.getBoundingClientRect();
+        el.classList.toggle('mini', on); el.classList.toggle('hidden', !on);
+        el.style.left = on ? r.left + 'px' : ''; el.style.top = on ? r.top + 'px' : ''; el.style.width = on ? r.width + 'px' : ''; el.style.height = on ? r.height + 'px' : '';
+    }
     function dropPreview() {
         pvRun++; clearInterval(pvWatch); pvWatch = null;
         if (pvRelay) { relayCall('close', { id: pvRelay }); pvRelay = null; }
-        if (pvVideo) { try { pvVideo.pause(); pvVideo.removeAttribute('src'); pvVideo.load(); } catch (e) { /* ignore */ } pvVideo.remove(); pvVideo = null; }
+        if (pvVideo) { if (pvOff) pvOff(); pvOff = null; try { pvVideo.pause(); pvVideo.removeAttribute('src'); pvVideo.load(); } catch (e) { /* ignore */ } pvVideo = null; miniPlayer(false); }
         if (pvNative) { pvNative = false; window.HTNative.close(); }
     }
     function stopPreview() { clearTimeout(pvTimer); pvId = null; dropPreview(); }
@@ -328,16 +333,16 @@
         const run = pvRun, ext = opts.live === 'hls' ? 'm3u8' : 'ts', plain = urlLive(id, ext);
         const ts = urlLive(id, 'ts').replace(/\.m3u8(\?.*)?$/, '.ts');
         const relay = !direct && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !noRelay[id] && !noBuf[id] && !(isM3u() && !/\.ts(\?|$)/i.test(ts));
-        const v = h('video'); v.autoplay = true; let tried = false, last = -1, since = Date.now(); pvVideo = v; box.appendChild(v);
-        const go = (src) => { v.src = src; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ }); };
-        v.addEventListener('playing', () => { msg.textContent = ''; });
-        v.addEventListener('ended', () => { if (pvVideo === v) playPreview(box, msg, id, !relay); });
-        v.addEventListener('error', () => {
+        const v = vid; let tried = false, last = -1, since = Date.now(); pvVideo = v; miniPlayer(true, box);
+        const go = (src) => { pvSrc = relay ? ts : src; v.src = src; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ }); };
+        const playing = () => { msg.textContent = ''; }, ended = () => { if (pvVideo === v) playPreview(box, msg, id, !relay); }, failed = () => {
             if (pvVideo !== v) return;
             if (relay) { playPreview(box, msg, id, true); return; }
             if (!tried) { tried = true; go(urlLive(id, ext === 'ts' ? 'm3u8' : 'ts')); return; }
             dropPreview(); msg.textContent = 'No preview for this channel';
-        });
+        };
+        v.addEventListener('playing', playing); v.addEventListener('ended', ended); v.addEventListener('error', failed);
+        pvOff = () => { v.removeEventListener('playing', playing); v.removeEventListener('ended', ended); v.removeEventListener('error', failed); };
         pvWatch = setInterval(() => {
             if (v.currentTime !== last) { last = v.currentTime; since = Date.now(); return; }
             if (Date.now() - since >= (relay ? 20000 : 10000)) playPreview(box, msg, id, direct);
@@ -352,7 +357,7 @@
     }
     function previewSoon(box, msg, id) {
         if (opts.preview === false || pvId === id) return;
-        stopPreview(); pvId = id; msg.textContent = '';
+        stopPreview(); pvId = id; pvBox = box; msg.textContent = '';
         const wait = Math.max(900, 3900 - performance.now());          // not under the start-up screen
         pvTimer = setTimeout(() => {
             if (P || menuEl || !box.isConnected || document.hidden) { pvId = null; return; }
@@ -1356,9 +1361,11 @@
         news() {
             main.appendChild(h('h1', '', "What's new"));
             const all = h('div', 'rels'); main.appendChild(all);
-            RELEASES.forEach((r, i) => {
+            RELEASES.some((r, i) => {
                 const b = h('div', 'rel'); b.appendChild(h('h2', '', 'Version ' + r.v + (i === 0 ? '   (this one)' : '') + (r.date ? '   ' + r.date : '')));
-                const ul = h('ul'); r.notes.forEach((n) => ul.appendChild(h('li', '', n))); b.appendChild(ul); all.appendChild(b);
+                const ul = h('ul'); r.notes.forEach((x) => ul.appendChild(h('li', '', x))); b.appendChild(ul); all.appendChild(b);
+                if (i === 0 || b.getBoundingClientRect().bottom - main.getBoundingClientRect().top <= 1056) return false;
+                b.remove(); return true;                                   // the page is full: nothing to scroll to
             });
         },
         settings() {
@@ -1447,9 +1454,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.3';
-    /* the last four versions' notes (newest first); add the new one on top and drop the fifth when a version is released */
+    const APP_VERSION = '1.8.4';
+    /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.4', date: '26 Dec 2026', notes: [
+            'Favourites: two columns with bigger names and a much bigger preview. Live TV names are a little bigger.',
+            'OK on the channel in the preview grows it to full screen without loading it again (with Smart buffer off).',
+            'Updates: the versions are listed one under another, as many as fit on the screen.'] },
         { v: '1.8.3', date: '26 Dec 2026', notes: [
             'Favourites and Live TV: a 20% bigger preview window, with smaller channel names.'] },
         { v: '1.8.2', date: '25 Dec 2026', notes: [
@@ -1457,7 +1468,35 @@
         { v: '1.8.1', date: '25 Dec 2026', notes: [
             'Multiview: the channel name with its picture and sound tags now sits in a bar above each picture.'] },
         { v: '1.8.0', date: '25 Dec 2026', notes: [
-            'A Help page: how to sign in and use each part of the app, with pictures.'] }
+            'A Help page: how to sign in and use each part of the app, with pictures.'] },
+        { v: '1.7.6', date: '25 Dec 2026', notes: [
+            'A calmer opening with a new harp start-up tone: the logo appears and glides to its corner.'] },
+        { v: '1.7.5', date: '25 Dec 2026', notes: [
+            'The opening animation now follows the notes of the start-up tone.',
+            'A small 24-hour clock at the top right of Favourites.'] },
+        { v: '1.7.4', date: '25 Dec 2026', notes: [
+            'New start-up tone and a sharper opening animation.',
+            'Updates shows the last four releases again.'] },
+        { v: '1.7.3', date: '25 Dec 2026', notes: [
+            'Multiview: less crackle in the second picture\'s sound.'] },
+        { v: '1.7.2', date: '25 Dec 2026', notes: [
+            'Multiview: the second picture now has sound.'] },
+        { v: '1.7.1', date: '25 Dec 2026', notes: [
+            'New look: black, white and the logo red. What you select and your progress are marked in red.',
+            'Google TV: Multiview, using the box\'s own players. Sound comes from the selected picture.'] },
+        { v: '1.7.0', date: '25 Dec 2026', notes: [
+            'Multiview shows two pictures at once, with sound from the highlighted one.',
+            'Not fully supported on webOS: the second picture needs an HD or SD channel.'] },
+        { v: '1.6.2', date: '25 Dec 2026', notes: [
+            'A playlist that sends no posters borrows them from your other playlist.',
+            'Multiview no longer flips between its two pictures.'] },
+        { v: '1.6.1', date: '25 Dec 2026', notes: [
+            'Multiview shows one picture for each playlist. It appears when you have two or more.'] },
+        { v: '1.6.0', date: '25 Dec 2026', notes: [
+            'Multiview: up to four channels on one screen, sound from the highlighted one.'] },
+        { v: '1.5.0', date: '25 Dec 2026', notes: [
+            'Recommended: five films and five series picked from what you have watched and saved.',
+            'The highlighted poster is raised, with its description on the right, also in Favourites.'] }
     ];
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
@@ -1731,10 +1770,36 @@
         if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo();
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
     }
+    /* OK on the channel that is already playing in the preview: the same stream grows to full screen, nothing is opened
+       again. With Smart buffer on it is opened afresh, as the reserve has to be collected first. */
+    const GROW = 450;
+    function previewGrows(list, idx) {
+        const it = list[idx], el = $('player');
+        if (opts.smart || pvId !== it.id) return false;
+        const p = { type: 'live', list: list, idx: idx, title: it.name, id: it.id, tried: 0, bf: false, bi: 0, nth: 1, resShown: false };
+        if (window.HTAndroid) {
+            const url = urlLive(it.id, opts.live === 'hls' ? 'm3u8' : 'ts');
+            if (!pvNative || !window.HTNative.canExpand || !window.HTNative.canExpand()) return false;
+            pvNative = false; pvId = null; clearTimeout(pvTimer); P = p; P.src = url; P.smooth = false;
+            vid.adopt(url); window.HTNative.expand(GROW);
+            setTimeout(() => { if (P !== p) return; el.classList.remove('hidden'); grown(p); }, GROW + 30);
+            return true;
+        }
+        if (!pvVideo || pvVideo.paused || !(pvVideo.currentTime > 0)) return false;
+        clearTimeout(pvTimer); clearInterval(pvWatch); pvWatch = null; pvRun++; if (pvOff) pvOff(); pvOff = null;
+        P = p; P.src = pvSrc; P.relay = P.smooth = !!pvRelay; if (!pvRelay) P.why = 'carried on from the preview';
+        relayId = pvRelay; relayStats = null; pvRelay = null; pvVideo = null; pvId = null;
+        el.classList.add('growing'); el.classList.remove('mini'); el.style.left = el.style.top = el.style.width = el.style.height = '';
+        setTimeout(() => { el.classList.remove('growing'); if (P === p) grown(p); }, GROW + 30);
+        return true;
+    }
+    function grown() { clearTimeout(resTimer); $('pres').classList.add('hidden'); showBar(); if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo(); }
     async function playLive(list, idx) {
         const it = list[idx]; if (!it) return;
-        openPlayer({ type: 'live', list: list, idx: idx, title: it.name, id: it.id, tried: 0 });
-        startVideo(urlLive(it.id, opts.live === 'hls' ? 'm3u8' : 'ts'));
+        if (!previewGrows(list, idx)) {
+            openPlayer({ type: 'live', list: list, idx: idx, title: it.name, id: it.id, tried: 0 });
+            startVideo(urlLive(it.id, opts.live === 'hls' ? 'm3u8' : 'ts'));
+        }
         try {
             const j = await api({ action: 'get_short_epg', stream_id: String(it.id), limit: '2' });
             const l = arr(j && j.epg_listings).map((x) => ({ s: Number(x.start_timestamp) || 0, e: Number(x.stop_timestamp) || 0, t: clean(b64(x.title)) })).filter((x) => x.e * 1000 > Date.now()).sort((a, b) => a.s - b.s);
@@ -1767,6 +1832,7 @@
     function stopPlayer(silent) {
         clearTimeout(resTimer); $('pres').classList.add('hidden'); saveResume(); clearTimeout(barTimer); clearInterval(infoTimer); pinfo.classList.add('hidden');
         killHls(); try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) { /* ignore */ }
+        $('player').classList.remove('mini', 'growing'); $('player').style.cssText = '';
         if (!silent && P && P.type === 'live' && here && here.view === 'favs') S.set(own('lastfav'), P.id);
         const was = P;
         P = null; $('player').classList.add('hidden'); pbar.classList.add('hidden'); pmsg.classList.add('hidden');
@@ -1779,6 +1845,8 @@
         }
         if (!silent && here && (here.view === 'favs')) redraw(favTab === 'ch' ? null : spot(cur));
     }
+    /* a preview whose box has left the screen (another tab or page) stops at once */
+    new MutationObserver(() => { if (pvBox && !pvBox.isConnected && (pvVideo || pvNative)) stopPreview(); }).observe(main, { childList: true, subtree: true });
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
     vid.addEventListener('playing', () => pmsg.classList.add('hidden'));
     vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });

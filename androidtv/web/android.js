@@ -21,6 +21,8 @@
         opened = true;
         N.open(src, /\/live\/|\.ts(\?|$)/i.test(src) && setting('buf', 30) > 0);
     };
+    /* the preview's player carries on as the full-screen one */
+    video.adopt = function (url) { src = String(url); reset(); s.ready = 4; opened = true; };
     video.play = function () { s.paused = false; N.play(true); return Promise.resolve(); };
     video.pause = function () { if (!opened) return; s.paused = true; N.play(false); };
     def('currentTime', function () { return s.time; }, function (v) { s.time = Number(v) || 0; N.seek(s.time); });

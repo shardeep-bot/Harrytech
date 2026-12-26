@@ -1,5 +1,8 @@
 package com.harrytech.iptv;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
@@ -12,6 +15,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -60,6 +64,8 @@ public class MainActivity extends Activity {
     private String fitMode = "contain";
     private boolean small;                              // the player is showing the preview box in Favourites
     private int generation;
+    private volatile boolean ready;                     // the player has a picture: the preview may grow to full screen
+    private ValueAnimator growing;
     private PairServer pair;
     private volatile boolean pairing;
 
@@ -323,7 +329,49 @@ public class MainActivity extends Activity {
         applyFit();
     }
 
+    /* the preview grows to full screen while it keeps playing */
+    private void expand(int ms) {
+        if (player == null || !small) return;
+        small = false;
+        final FrameLayout.LayoutParams from = (FrameLayout.LayoutParams) screen.getLayoutParams();
+        final View root = (View) screen.getParent();
+        final int x = from.leftMargin, y = from.topMargin, w = from.width, h = from.height;
+        growing = ValueAnimator.ofFloat(0f, 1f);
+        growing.setDuration(ms);
+        growing.setInterpolator(new DecelerateInterpolator(1.6f));
+        growing.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Math.round(w + (root.getWidth() - w) * t), Math.round(h + (root.getHeight() - h) * t));
+            at.leftMargin = Math.round(x * (1 - t));
+            at.topMargin = Math.round(y * (1 - t));
+            screen.setLayoutParams(at);
+        });
+        growing.addListener(new AnimatorListenerAdapter() {
+            private boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(Animator a) { cancelled = true; }
+
+            @Override
+            public void onAnimationEnd(Animator a) { if (!cancelled) covered(); }
+        });
+        growing.start();
+    }
+
+    private void covered() {
+        screen.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        web.bringToFront();
+        applyFit();
+    }
+
     private void release() {
+        ready = false;
+        if (growing != null) {
+            boolean running = growing.isRunning();
+            growing.cancel();
+            growing = null;
+            if (running) covered();
+        }
         full();
         ui.removeCallbacks(tick);
         generation++;
@@ -359,7 +407,9 @@ public class MainActivity extends Activity {
             public void onPlaybackStateChanged(int state) {
                 if (mine != generation) return;
                 if (state == Player.STATE_BUFFERING && started) report("waiting");
+                if (state == Player.STATE_ENDED || state == Player.STATE_IDLE) ready = false;
                 if (state == Player.STATE_READY) {
+                    ready = true;
                     started = true;
                     if (!described) { described = true; report("loadedmetadata"); }
                     report("playing");
@@ -369,7 +419,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
-                if (mine == generation) report("error");
+                if (mine == generation) { ready = false; report("error"); }
             }
         });
         MediaItem item = MediaItem.fromUri(Uri.parse(url));
@@ -439,6 +489,12 @@ public class MainActivity extends Activity {
                 box(x, y, w, h);
             });
         }
+
+        @JavascriptInterface
+        public boolean canExpand() { return ready; }
+
+        @JavascriptInterface
+        public void expand(int ms) { ui.post(() -> MainActivity.this.expand(ms)); }
 
         @JavascriptInterface
         public void play(boolean on) { ui.post(() -> { if (player != null) { player.setPlayWhenReady(on); report("timeupdate"); } }); }
