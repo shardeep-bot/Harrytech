@@ -312,7 +312,7 @@
         }, 300);
     }
     /* the preview starts once the highlight rests on a channel; it is closed before anything else plays */
-    let pvTimer = null, pvVideo = null, pvNative = false, pvId = null, pvRelay = null, pvWatch = null, pvRun = 0, pvBox = null, pvSrc = '', pvOff = null;
+    let pvTimer = null, pvVideo = null, pvNative = false, pvId = null, pvRelay = null, pvWatch = null, pvRun = 0, pvBox = null, pvSrc = '', pvOff = null, pvApp = false;
     /* LG: the preview plays in the full screen's own video, laid small over its box, so going full screen only grows it */
     function miniPlayer(on, box) {
         const el = $('player'), r = on && box.getBoundingClientRect();
@@ -322,6 +322,7 @@
     function dropPreview() {
         pvRun++; clearInterval(pvWatch); pvWatch = null;
         if (pvRelay) { relayCall('close', { id: pvRelay }); pvRelay = null; }
+        if (pvApp) { pvApp = false; killHls(); }
         if (pvVideo) { if (pvOff) pvOff(); pvOff = null; try { pvVideo.pause(); pvVideo.removeAttribute('src'); pvVideo.load(); } catch (e) { /* ignore */ } pvVideo = null; miniPlayer(false); }
         if (pvNative) { pvNative = false; window.HTNative.close(); }
     }
@@ -343,12 +344,14 @@
         dropPreview();
         const run = pvRun, ext = opts.live === 'hls' ? 'm3u8' : 'ts', plain = urlLive(id, ext);
         const ts = urlLive(id, 'ts').replace(/\.m3u8(\?.*)?$/, '.ts');
-        const relay = !direct && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !noRelay[id] && !noBuf[id] && !(isM3u() && !/\.ts(\?|$)/i.test(ts));
+        const tsOk = !(isM3u() && !/\.ts(\?|$)/i.test(ts));
+        if (!direct && opts.buf > 0 && appOnly(id) && canBuffer() && !noBuf[id] && tsOk) { previewBuffered(box, msg, id, ts); return; }
+        const relay = !direct && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !appOnly(id) && !noBuf[id] && tsOk;
         const v = vid; let tried = false; pvVideo = v; miniPlayer(true, box);
         const go = (src) => { pvSrc = relay ? ts : src; v.src = src; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ }); };
         const failed = () => {
             if (pvVideo !== v) return;
-            if (relay) { playPreview(box, msg, id, true); return; }
+            if (relay) { const refused = v.error && v.error.code === 4; if (refused) markAppOnly(id); playPreview(box, msg, id, !refused); return; }
             if (!tried) { tried = true; go(urlLive(id, ext === 'ts' ? 'm3u8' : 'ts')); return; }
             dropPreview(); msg.textContent = 'No preview for this channel';
         };
@@ -360,6 +363,22 @@
             if (!r || !r.returnValue || !r.url) { playPreview(box, msg, id, true); return; }
             pvRelay = r.id; go(r.url);
         });
+    }
+    /* a channel the TV's player will not take through the relay: the preview uses the app's own buffer, like full screen,
+       so it plays evenly and carries on to full screen and back */
+    function previewBuffered(box, msg, id, ts) {
+        const v = vid, run = pvRun, since = Date.now(); pvVideo = v; pvApp = true; pvSrc = ts; miniPlayer(true, box);
+        const plain = () => { if (pvRun === run && pvApp) playPreview(box, msg, id, true); };
+        try { live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6 }); live.start(); } catch (e) { plain(); return; }
+        msg.textContent = 'Opening...';
+        fillTimer = setInterval(() => {
+            if (pvRun !== run || !live) return;
+            const sec = live.queued(), age = Date.now() - since;
+            if (sec >= 6 || (sec >= 2 && age > 8000)) {
+                clearInterval(fillTimer); fillTimer = null; msg.textContent = '';
+                try { makePlayer((why) => { if (P) plainLive(why); else plain(); }); watchPreview(box, msg, id, false, true, plain); } catch (e) { plain(); }
+            } else if (age > 20000) plain();
+        }, 200);
     }
     function previewSoon(box, msg, id) {
         if (opts.preview === false || pvId === id) return;
@@ -1496,9 +1515,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.5';
+    const APP_VERSION = '1.8.6';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.6', date: '26 Dec 2026', notes: [
+            'Some 4K channels: the preview no longer stutters, and the picture carries on to full screen and back.'] },
         { v: '1.8.5', date: '26 Dec 2026', notes: [
             'A new install opens on Playlists, with Help at the bottom.',
             'Channel names are back to the smaller size.',
@@ -1709,6 +1730,10 @@
        so every format the TV can play works. Without it, or if it fails, the buffer in this page is used, then the direct stream. */
     let relayId = null, relayTimer = null, relayStats = null, relayDead = localStorage.getItem('ht.relayoff') === '1' ? 'relay off' : '';
     const noRelay = {};
+    /* channels whose stream the TV's player refused from the relay are remembered, so that try is not made again */
+    const appOnly = (id) => !!(noRelay[id] || S.get(own('appbuf'), {})[id]);
+    function markAppOnly(id) { const m = S.get(own('appbuf'), {}); m[id] = 1; S.set(own('appbuf'), m); }
+    const canBuffer = () => !!(window.mpegts && window.HTLive && window.fetch && window.mpegts.isSupported());
     function relayCall(method, params, done) {
         let bridge = null, timer = null, over = false;
         const end = (r) => { if (over) return; over = true; clearTimeout(timer); if (done) done(r); bridge = null; };
@@ -1771,26 +1796,29 @@
     function startBuffered() {
         if (!P || !P.smooth || !live || mp) return;
         clearInterval(fillTimer); fillTimer = null; pmsg.classList.add('hidden');
-        const M = window.mpegts;
         try {
+            makePlayer((why) => plainLive(why));
+            const from = frames(), nth = P.nth;
+            frameTimer = setTimeout(() => { if (P && P.smooth && P.nth === nth && !vid.paused && frames() <= from) plainLive('no picture with the buffer'); }, 15000);
+        } catch (e) { plainLive('start: ' + e); }
+    }
+    function makePlayer(failed) {
+            const M = window.mpegts;
             vid.removeAttribute('src'); vid.load();
             mp = M.createPlayer({ type: 'mpegts', isLive: true, url: 'http://local.invalid/live.ts' }, { customLoader: window.HTLive.loaderFor(M, live, vid, 12),
                 enableWorker: false, enableStashBuffer: false, lazyLoad: false, liveBufferLatencyChasing: false,
                 autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 20, autoCleanupMinBackwardDuration: 10 });
             const made = mp;      // leave the library's own call first, then close the player
-            mp.on(M.Events.ERROR, (type, detail) => { try { console.log('mpegts ' + type + ' ' + detail); } catch (e) { /* no console */ } setTimeout(() => { if (P && mp === made) plainLive('player: ' + detail); }, 0); });
+            mp.on(M.Events.ERROR, (type, detail) => { try { console.log('mpegts ' + type + ' ' + detail); } catch (e) { /* no console */ } setTimeout(() => { if (mp === made) failed('player: ' + detail); }, 0); });
             mp.attachMediaElement(vid); mp.load();
             const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
-            const from = frames(), nth = P.nth;
-            frameTimer = setTimeout(() => { if (P && P.smooth && P.nth === nth && !vid.paused && frames() <= from) plainLive('no picture with the buffer'); }, 15000);
-        } catch (e) { plainLive('start: ' + e); }
     }
     function startVideo(src, plain) {
         P.src = src; pmsg.classList.add('hidden'); killHls();
         const M = window.mpegts, can = !!(M && window.HTLive && window.fetch && M.isSupported());
         const notTs = isM3u() && !/\.ts(\?|$)/i.test(src);
         P.relay = false;
-        if (P.type === 'live' && !plain && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !noRelay[P.id] && !noBuf[P.id] && !notTs) { startRelay(src.replace(/\.m3u8(\?.*)?$/, '.ts')); return; }
+        if (P.type === 'live' && !plain && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !appOnly(P.id) && !noBuf[P.id] && !notTs) { startRelay(src.replace(/\.m3u8(\?.*)?$/, '.ts')); return; }
         if (P.type === 'live' && !plain && opts.buf > 0 && can && !noBuf[P.id] && !notTs) {
             try {
                 const ts = src.replace(/\.m3u8(\?.*)?$/, '.ts'), pid = P.id, nth = P.nth = (P.nth || 0) + 1;
@@ -1834,7 +1862,7 @@
         }
         if (!pvVideo || pvVideo.paused || !(pvVideo.currentTime > 0)) return false;
         clearTimeout(pvTimer); clearInterval(pvWatch); pvWatch = null; pvRun++; if (pvOff) pvOff(); pvOff = null;
-        P = p; P.src = pvSrc; P.relay = P.smooth = !!pvRelay; if (!pvRelay) P.why = 'carried on from the preview';
+        P = p; P.src = pvSrc; P.relay = !!pvRelay; P.smooth = !!pvRelay || pvApp; if (!P.smooth) P.why = 'carried on from the preview'; pvApp = false;
         relayId = pvRelay; relayStats = null; pvRelay = null; pvVideo = null; pvId = null;
         el.classList.add('growing'); el.classList.remove('mini'); el.style.left = el.style.top = el.style.width = el.style.height = '';
         setTimeout(() => { el.classList.remove('growing'); if (P === p) grown(p); }, GROW + 30);
@@ -1851,7 +1879,7 @@
         const i = P.idx, id = P.id, msg = box.querySelector('.pvmsg');
         if (window.HTAndroid) {
             if (!window.HTNative.shrink || !window.HTNative.canExpand()) return false;
-        } else if (live || mp || vid.paused || !(vid.currentTime > 0)) return false;
+        } else if ((live && !mp) || vid.paused || !(vid.currentTime > 0)) return false;
         const was = P, r = box.getBoundingClientRect();
         clearTimeout(resTimer); clearTimeout(barTimer); clearInterval(infoTimer); [$('pres'), pinfo, pbar, pmsg].forEach((e) => e.classList.add('hidden'));
         if (here.view === 'favs') S.set(own('lastfav'), id);
@@ -1862,9 +1890,10 @@
             setTimeout(() => { if (!P) el.classList.add('hidden'); }, 60);
         } else {
             const relay = was.relay ? relayId : null; if (relay) relayId = null;
-            killHls();
-            pvVideo = vid; pvSrc = was.src; pvRelay = relay; const run = ++pvRun;
-            watchPreview(box, msg, id, !relay, relay, () => { if (pvVideo === vid) playPreview(box, msg, id, true); });
+            const own2 = !relay && !!mp;               // the app's own buffer goes on as it is
+            if (own2) { clearTimeout(frameTimer); frameTimer = null; clearTimeout(relayTimer); relayTimer = null; clearInterval(smartTimer); smartTimer = null; } else killHls();
+            pvApp = own2; pvVideo = vid; pvSrc = was.src; pvRelay = relay; const run = ++pvRun;
+            watchPreview(box, msg, id, !relay && !own2, relay || own2, () => { if (pvVideo === vid) playPreview(box, msg, id, true); });
             el.classList.add('growing');
             el.style.left = r.left + 'px'; el.style.top = r.top + 'px'; el.style.width = r.width + 'px'; el.style.height = r.height + 'px';
             setTimeout(() => { if (pvVideo === vid && pvRun === run && !P) { el.classList.remove('growing'); el.classList.add('mini'); } }, GROW + 30);
@@ -1939,7 +1968,7 @@
     });
     vid.addEventListener('error', () => {
         if (!P) return;
-        if (P.type === 'live' && P.relay) { relayFail('the TV player refused the relay stream'); return; }
+        if (P.type === 'live' && P.relay) { if (vid.error && vid.error.code === 4) markAppOnly(P.id); relayFail('the TV player refused the relay stream'); return; }
         if (P.type === 'live' && P.smooth) { plainLive('player: video error'); return; }
         if (P.type === 'live' && P.tried === 0) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
         pmsg.textContent = P.type === 'live' ? 'This channel will not play. Press up or down for another one.' : 'This title will not play on the TV (' + P.mk.ext + ').'; pmsg.classList.remove('hidden'); showBar();
