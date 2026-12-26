@@ -18,8 +18,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig;
 import androidx.test.core.app.ApplicationProvider;
 
-import com.sun.net.httpserver.HttpServer;
-
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -29,11 +27,13 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -58,16 +58,28 @@ public class PlayerTest {
     private static Run play(String what, double seconds, byte[]... connections) throws Exception {
         final Run r = new Run();
         final AtomicInteger n = new AtomicInteger();
-        HttpServer web = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        web.setExecutor(Executors.newCachedThreadPool());
-        web.createContext("/", x -> {
-            int i = n.getAndIncrement();
-            byte[] b = connections[Math.min(i, connections.length - 1)];
-            if (b == null) { x.sendResponseHeaders(503, -1); x.close(); return; }
-            x.sendResponseHeaders(200, 0);
-            try (OutputStream o = x.getResponseBody()) { o.write(b); } catch (IOException e) { /* the player left */ }
+        final ServerSocket web = new ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"));
+        Thread accept = new Thread(() -> {
+            while (!web.isClosed()) {
+                final Socket k;
+                try { k = web.accept(); } catch (IOException e) { return; }
+                final byte[] b = connections[Math.min(n.getAndIncrement(), connections.length - 1)];
+                Thread t = new Thread(() -> {
+                    try (Socket q = k) {
+                        InputStream in = q.getInputStream();
+                        for (int end = 0, x; end < 4 && (x = in.read()) >= 0; ) end = x == (end % 2 == 0 ? 13 : 10) ? end + 1 : x == 13 ? 1 : 0;
+                        OutputStream o = q.getOutputStream();
+                        o.write((b == null ? "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" : "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
+                        if (b != null) o.write(b);
+                        o.flush();
+                    } catch (IOException e) { /* the player left */ }
+                });
+                t.setDaemon(true);
+                t.start();
+            }
         });
-        web.start();
+        accept.setDaemon(true);
+        accept.start();
         Context c = ApplicationProvider.getApplicationContext();
         ExoPlayer p = new ExoPlayer.Builder(c, new DefaultRenderersFactory(c)).build();
         SurfaceTexture t = new SurfaceTexture(1);
@@ -77,7 +89,7 @@ public class PlayerTest {
             @Override public void onAudioInputFormatChanged(EventTime e, Format f, DecoderReuseEvaluation d) { r.rates.add(f.sampleRate); }
             @Override public void onAudioSinkError(EventTime e, Exception x) { r.sound.add(x.getMessage()); }
         });
-        p.setMediaSource(LiveJoinSource.media("http://127.0.0.1:" + web.getAddress().getPort() + "/live/1.ts", "test", new LiveJoinSource.Stats()));
+        p.setMediaSource(LiveJoinSource.media("http://127.0.0.1:" + web.getLocalPort() + "/live/1.ts", "test", new LiveJoinSource.Stats()));
         p.prepare();
         p.setPlayWhenReady(true);
         long end = System.currentTimeMillis() + (long) (seconds * 1000) + 30000;
@@ -88,7 +100,7 @@ public class PlayerTest {
         r.pictures = p.getVideoDecoderCounters() == null ? 0 : p.getVideoDecoderCounters().renderedOutputBufferCount;
         r.connections = n.get();
         p.release();
-        web.stop(0);
+        web.close();
         System.out.println(what + ": at " + r.position + " s, state " + r.state + ", ahead " + r.ahead + ", pictures " + r.pictures + ", sound formats " + r.rates + ", sound breaks " + r.sound.size() + ", connections " + r.connections + (r.error == null ? "" : ", ERROR " + r.error.getErrorCodeName()));
         for (int i = 0; i < Math.min(4, r.sound.size()); i++) System.out.println("     " + r.sound.get(i));
         return r;
