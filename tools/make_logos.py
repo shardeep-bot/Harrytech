@@ -30,9 +30,12 @@ for cid, (_, url) in sorted(best.items()):
             continue
         by_country.setdefault(c['country'].lower() + ':' + k, url)
         by_name.setdefault(k, {})[cid] = url
-# without a country in the channel name, only names that belong to one channel
+# and by name alone, for playlists that give no country or one the collection does not have
 table = dict(by_country)
-table.update({k: next(iter(v.values())) for k, v in by_name.items() if len(v) == 1})
+# a name that several countries use: the one from the country earliest in this list
+ORDER = ['uk', 'us', 'nl', 'in', 'de', 'fr', 'be', 'it', 'es']
+rank = lambda cid: (ORDER.index(channels[cid]['country'].lower()) if channels[cid]['country'].lower() in ORDER else len(ORDER), cid)
+table.update({k: v[min(v, key=rank)] for k, v in by_name.items()})
 with open(OUT, 'w') as f:
     f.write('/* made by tools/make_logos.py from the public-domain iptv-org database */\nwindow.HT_LOGOS = ')
     json.dump(table, f, separators=(',', ':'), sort_keys=True)

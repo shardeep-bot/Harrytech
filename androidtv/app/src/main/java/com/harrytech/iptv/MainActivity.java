@@ -28,6 +28,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
@@ -42,6 +43,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -398,8 +400,39 @@ public class MainActivity extends Activity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    /* the sound tracks of what is playing, as the page lists them */
+    private volatile String audioList = "[]";
+
+    private void listAudio(Tracks tracks) {
+        JSONArray all = new JSONArray();
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            Format f = g.getTrackFormat(0);
+            String type = f.sampleMimeType == null ? "" : f.sampleMimeType;
+            String kind = type.contains("eac3") ? "E-AC-3" : type.contains("ac3") ? "AC-3" : type.contains("mp4a") ? "AAC" : type.contains("mpeg") ? "MP2" : "";
+            try {
+                all.put(new JSONObject().put("lang", f.language == null ? "" : f.language).put("kind", kind).put("on", g.isSelected()));
+            } catch (JSONException e) { return; }
+        }
+        audioList = all.toString();
+    }
+
+    private void pickAudio(int n) {
+        if (player == null) return;
+        int i = 0;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            if (i++ == n) {
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0)).build());
+                return;
+            }
+        }
+    }
+
     private void open(String url, boolean join) {
         release();
+        audioList = "[]";
         final int mine = generation;
         boolean hls = url.split("\\?")[0].toLowerCase().endsWith(".m3u8");
         boolean live = join && !hls;
@@ -430,6 +463,11 @@ public class MainActivity extends Activity {
                     report("playing");
                 }
                 if (state == Player.STATE_ENDED) report("ended");
+            }
+
+            @Override
+            public void onTracksChanged(Tracks tracks) {
+                if (mine == generation) listAudio(tracks);
             }
 
             @Override
@@ -504,6 +542,12 @@ public class MainActivity extends Activity {
                 box(x, y, w, h);
             });
         }
+
+        @JavascriptInterface
+        public String audioTracks() { return audioList; }
+
+        @JavascriptInterface
+        public void audioPick(int n) { ui.post(() -> pickAudio(n)); }
 
         @JavascriptInterface
         public boolean canExpand() { return ready; }

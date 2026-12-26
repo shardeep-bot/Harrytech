@@ -14,7 +14,12 @@
     function stamp(p, o) { return (p[o] & 0x0e) * 536870912 + p[o + 1] * 4194304 + (p[o + 2] & 0xfe) * 16384 + p[o + 3] * 128 + (p[o + 4] >> 1); }
     function diff(a, b) { var d = (a - b) % WRAP; if (d > WRAP / 2) d -= WRAP; if (d < -WRAP / 2) d += WRAP; return d / HZ; }
 
-    function Splicer(out) {
+    /* MPEG-2 check sum of a table */
+    function crc32(p, from, to) { var c = 0xffffffff, i, j; for (i = from; i < to; i++) { c ^= p[i] << 24; for (j = 0; j < 8; j++) c = c & 0x80000000 ? (c << 1) ^ 0x04c11db7 : c << 1; } return c >>> 0; }
+
+    /* want: which of several sound tracks to leave in the stream's list (0, 1, ...); without it the list is passed on as it is */
+    function Splicer(out, want) {
+        var tracks = [];
         var carry = new Uint8Array(0), pmtPid = -1, pids = {}, cc = {}, vPid = -1, media = 0, vLast = null, dropped = 0, types = [], idr = false, pictures = 0, surround = '', hdr = '', hdrTries = 0;
         var VIDEO = { 0x01: 'MPEG-1', 0x02: 'MPEG-2', 0x1b: 'H.264', 0x24: 'H.265 (HEVC)' }, AUDIO = { 0x03: 'MP2', 0x04: 'MP2', 0x0f: 'AAC', 0x11: 'AAC', 0x81: 'AC-3 (Dolby Digital)', 0x87: 'E-AC-3 (Dolby Digital Plus)' };
 
@@ -172,6 +177,20 @@
             // can a player start at this picture? the stream's own mark (random access), or a full start picture
             send(list, isVideo, isVideo && ((!!(p[3] & 0x20) && p[4] > 0 && !!(p[5] & 0x40)) || (s.type === 0x1b && firstSlice(list) === 5)));
         }
+        /* the same table with one sound track: the others are left out of the list, so the player never sees them */
+        function only(p, s, first, entries) {
+            var q = new Uint8Array(TS).fill(0xff), k = first, i, len, c;
+            q.set(p.subarray(0, first), 0);
+            for (i = 0; i < entries.length; i++) {
+                if (entries[i].sound >= 0 && entries[i].sound !== want) continue;
+                q.set(p.subarray(entries[i].at, entries[i].at + entries[i].size), k); k += entries[i].size;
+            }
+            len = k + 4 - (s + 3);
+            q[s + 1] = (p[s + 1] & 0xf0) | (len >> 8); q[s + 2] = len & 255;
+            c = crc32(q, s, k);
+            q[k] = c >>> 24; q[k + 1] = (c >>> 16) & 255; q[k + 2] = (c >>> 8) & 255; q[k + 3] = c & 255;
+            return q;
+        }
         function packet(p) {
             var pid = ((p[1] & 0x1f) << 8) | p[2], pusi = p[1] & 0x40, o = payload(p), s, e, end, k;
             if (pid === 0) {
@@ -184,9 +203,19 @@
                     if (p[s] === 2) {
                         end = s + 3 + (((p[s + 1] & 15) << 8) | p[s + 2]) - 4;
                         k = s + 12 + (((p[s + 10] & 15) << 8) | p[s + 11]);
+                        var found = [], entries = [], first = k;
+                        while (k + 5 <= end && k + 5 <= TS) {
+                            var type = dolby(p, k), size = 5 + (((p[k + 3] & 15) << 8) | p[k + 4]), sound = !!AUDIO[type], lang = '', i;
+                            for (i = k + 5; i + 5 <= k + size && i + 5 <= TS; i += 2 + p[i + 1]) if (p[i] === 0x0a) { lang = String.fromCharCode(p[i + 2], p[i + 3], p[i + 4]); break; }
+                            if (sound) found.push({ lang: lang.toLowerCase(), kind: AUDIO[type] });
+                            entries.push({ at: k, size: size, sound: sound ? found.length - 1 : -1 }); k += size;
+                        }
+                        if (found.length) tracks = found;
+                        k = first;
                         while (k + 5 <= end && k + 5 <= TS) { e = ((p[k + 1] & 31) << 8) | p[k + 2]; if (!pids[e]) { pids[e] = { pes: null, last: null, rejoin: false, type: dolby(p, k) }; types.push(pids[e].type); } k += 5 + (((p[k + 3] & 15) << 8) | p[k + 4]); }
                     }
                 }
+                if (want >= 0 && pusi && o >= 0 && p[s] === 2 && found.length > 1 && want < found.length && end + 4 <= TS) p = only(p, s, first, entries);
                 send([p], false, false, 'pmt'); return;
             }
             s = pids[pid];
@@ -216,6 +245,7 @@
             return v || a.length ? (v || 'video type not listed') + ' / ' + (a.join(', ') || 'audio type not listed') + (surround ? ' ' + surround : '') : '';
         };
         this.hdr = function () { return hdr; };
+        this.audio = function () { return tracks; };
         this.dropped = function () { return dropped; };
     }
 
@@ -227,7 +257,7 @@
         var splicer = new Splicer(function (d, media) {
             q.push({ d: d, at: media }); qBytes += d.length;
             while (qBytes > maxBytes && q.length > 1) qBytes -= q.shift().d.length;
-        });
+        }, o.audio);
         async function run() {
             var backoff = 200, r, rd, x, got;
             while (!stopped) {
@@ -271,7 +301,7 @@
         this.stats = function () {
             var now = Date.now(), b = 0, i, a = seen[0], z = seen[seen.length - 1];
             for (i = 0; i < rate.length; i++) if (now - rate[i][0] < 5000) b += rate[i][1];
-            return { encoding: splicer.encoding(), hdr: splicer.hdr(), mbps: b * 8 / 5 / 1e6, reconnects: Math.max(0, connects - 1), dropped: splicer.dropped(), bytes: total,
+            return { encoding: splicer.encoding(), hdr: splicer.hdr(), audio: splicer.audio(), mbps: b * 8 / 5 / 1e6, reconnects: Math.max(0, connects - 1), dropped: splicer.dropped(), bytes: total,
                 bitrate: a && z && z[1] > a[1] + 3 ? (z[2] - a[2]) * 8 / (z[1] - a[1]) / 1e6 : 0 };
         };
         this.bitrate = function () { return self.stats().bitrate; };

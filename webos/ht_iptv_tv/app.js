@@ -180,6 +180,11 @@
     }
     function nearest(dir) {
         const lane = laneMove(dir); if (lane) return lane;
+        if (cur.classList.contains('pill') && (dir === 'left' || dir === 'right')) {   // along the row of categories, also past the screen's edge
+            const to = dir === 'left' ? cur.previousElementSibling : cur.nextElementSibling;
+            if (to) return to;
+            if (dir === 'right') return cur;
+        }
         if (dir === 'down' && cur.classList.contains('htop') && !cur.nextElementSibling) return cur;
         if (dir === 'left' && cur.classList.contains('htop')) return document.querySelector('#rail .rb.on') || cur;       // Help: back to its place in the menu
         const list = focusables(), a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
@@ -358,7 +363,7 @@
         watchPreview(box, msg, id, direct, relay, failed);
         if (!relay) { go(plain); return; }
         msg.textContent = 'Opening...';
-        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: 0 }, (r) => {
+        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: 0, audio: audioPicked[id] }, (r) => {
             if (run !== pvRun) { if (r && r.id) relayCall('close', { id: r.id }); return; }
             if (!r || !r.returnValue || !r.url) { playPreview(box, msg, id, true); return; }
             pvRelay = r.id; go(r.url);
@@ -369,7 +374,7 @@
     function previewBuffered(box, msg, id, ts) {
         const v = vid, run = pvRun, since = Date.now(); pvVideo = v; pvApp = true; pvSrc = ts; miniPlayer(true, box);
         const plain = () => { if (pvRun === run && pvApp) playPreview(box, msg, id, true); };
-        try { live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6 }); live.start(); } catch (e) { plain(); return; }
+        try { live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6, audio: audioPicked[id] }); live.start(); } catch (e) { plain(); return; }
         msg.textContent = 'Opening...';
         fillTimer = setInterval(() => {
             if (pvRun !== run || !live) return;
@@ -888,16 +893,27 @@
         s.onerror = () => { logoWaiting = null; s.remove(); };
         document.head.appendChild(s);
     }
+    /* The playlist's names carry a country and quality words around the channel's own ("UK FHD CNBC"). The whole name is
+       tried first, then without those, then without a trailing region word */
+    const LOGO_CC = /^(UK|GB|US|USA|NL|IN|DE|GER|FR|BE|IT|ES|PT|PL|TR|AR|CA|AU|IE|CH|AT|SE|NO|DK|FI|PK|NED)$/;
     function findLogo(name) {
-        let s = String(name || '').normalize('NFKD'), cc = '';
-        const m = s.match(/^[^A-Za-z0-9]*([A-Za-z]{2,3})\s*[\]:|)\-]+\s*(?=\S)/);
-        if (m && m[1] === m[1].toUpperCase()) { cc = m[1].toLowerCase(); s = s.slice(m[0].length); }
+        const t = window.HT_LOGOS, hit = (k) => (k.length > 1 && Object.prototype.hasOwnProperty.call(t, k) ? t[k] : '');
+        const key = (x) => x.toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9+]/g, '');
+        let s = String(name || '').normalize('NFKD').trim(), cc = '';
+        const whole = hit(key(s)); if (whole) return whole;
+        s = s.replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\b(U?HD|FHD|SD|HQ|LQ|4K|8K|HEVC|H\.?26[45]|RAW|HDR|[2356]0 ?FPS|1080[PI]?|720P?|2160P?|BACKUP|VIP)\b/gi, ' ').replace(/^[^A-Za-z0-9]+/, '').trim();
+        const m = s.match(/^([A-Za-z]{2,3})(\s*[\]:|)\-]+\s*|\s+)(?=\S)/);
+        if (m && (m[1] === m[1].toUpperCase() || s === s.toLowerCase()) && (LOGO_CC.test(m[1].toUpperCase()) || m[2].trim())) { cc = m[1].toLowerCase(); s = s.slice(m[0].length).replace(/^[^A-Za-z0-9]+/, ''); }
         cc = { gb: 'uk', usa: 'us', ned: 'nl', ger: 'de' }[cc] || cc;
-        s = s.replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\b(U?HD|FHD|SD|HQ|LQ|4K|8K|HEVC|H\.?26[45]|RAW|HDR|[2356]0 ?FPS|1080[PI]?|720P?|2160P?|BACKUP|VIP)\b/gi, ' ');
-        const k = s.toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9+]/g, '');
-        if (k.length < 2) return '';
-        const t = window.HT_LOGOS;
-        return (cc && t[cc + ':' + k]) || (Object.prototype.hasOwnProperty.call(t, k) ? t[k] : '');
+        const find = (k) => (k.length > 1 && ((cc && hit(cc + ':' + k)) || hit(k))) || '';
+        const words = s.split(/\s+/).filter(Boolean);
+        for (;;) {
+            const k = key(words.join(' '));
+            const u = find(k) || (/tv$/.test(k) ? find(k.slice(0, -2)) : k && find(k + 'tv'));
+            if (u) return u;
+            if (words.length < 2 || !/^(europe|asia|international|intl|london|east|west|uk|usa|us|tv|channel|live|\+1)$/i.test(words[words.length - 1])) return '';
+            words.pop();
+        }
     }
     function channelLogo(lg, ini, icon, name) {
         const add = (src, failed) => {
@@ -1202,14 +1218,15 @@
             lastCat[own('live')] = sel;
             const pills = h('div', 'pills'); main.appendChild(pills);
             let selEl = null;
-            cats.forEach((c) => { const p = onClick(h('div', 'pill' + (c.id === sel ? ' on' : ''), c.name), () => open('live', { cat: c.id })); pills.appendChild(p); if (c.id === sel) selEl = p; });
+            cats.forEach((c) => { const p = onClick(h('div', 'pill' + (c.id === sel ? ' on' : ''), c.name), () => open('live', { cat: c.id, pill: true })); pills.appendChild(p); if (c.id === sel) selEl = p; });
             showPill(pills, selEl);
             const host = h('div'); main.appendChild(host); host.appendChild(h('div', 'msg', 'Loading channels...'));
             const list = await liveIn(sel);
             if (here !== at) return;
             clear(host);
             channels(host, favFirst(list), 0);
-            if (!list.length) { host.appendChild(h('div', 'msg', 'No channels in this category.')); if (selEl) setFocus(selEl); }
+            if (!list.length) host.appendChild(h('div', 'msg', 'No channels in this category.'));
+            if (selEl && (!list.length || (arg && arg.pill))) setFocus(selEl);       // a category just chosen: stay on the categories
         },
         async rec() {
             pageHead('For you', 'rec');
@@ -1515,9 +1532,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.6';
+    const APP_VERSION = '1.8.7';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.7', date: '26 Dec 2026', notes: [
+            'More channels get a logo, also with names like UK FHD CNBC.',
+            'Live TV: moving through and choosing categories keeps you on the categories.',
+            'Streams with more than one sound track: choose it with the Audio button (Down while watching).'] },
         { v: '1.8.6', date: '26 Dec 2026', notes: [
             'Some 4K channels: the preview no longer stutters, and the picture carries on to full screen and back.'] },
         { v: '1.8.5', date: '26 Dec 2026', notes: [
@@ -1569,7 +1590,9 @@
     (() => { const setV = (t) => { verText = t; const e = rail.querySelector('.rver'); if (e) e.textContent = t; }; try { const x = new XMLHttpRequest(); x.open('GET', 'appinfo.json'); x.onload = () => { try { const j = JSON.parse(x.responseText); if (j.version) setV('v' + j.version); } catch (e) { /* keep */ } }; x.send(); } catch (e) { /* keep */ } })();
     const vid = $('video'), pbar = $('pbar'), pinfo = $('pinfo'), pmsg = $('pmsg');
     let P = null, barTimer = null, saveTimer = null, infoTimer = null;
-    function showBar(keep) { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => { pbar.classList.add('hidden'); if (P) P.bf = false; }, keep ? 9000 : 5000); drawBar(); }
+    function showBar(keep) { pbar.classList.remove('hidden'); clearTimeout(barTimer); barTimer = setTimeout(() => { pbar.classList.add('hidden'); if (P) P.bf = false; }, keep ? 9000 : 5000);
+        if (P && P.relay && !window.HTAndroid) { const id = P.id; relayCall('stats', {}, (r) => { if (r && r.returnValue && P && P.id === id && !pbar.classList.contains('hidden')) { relayStats = r; drawBar(); } }); }   // for its sound tracks
+        drawBar(); }
     function pbuttons() {
         if (!P) return [];
         const fk = P.type === 'live' ? ['ch', P.list[P.idx].id] : P.mk.kind === 'episode' ? ['series', P.mk.seriesId] : ['movie', P.mk.id];
@@ -1581,9 +1604,10 @@
             opts.smart = !opts.smart;  S.set('opts', opts);
             const bi = P.bi, bf = P.bf; toast('Smart buffer ' + (opts.smart ? 'on' : 'off'));
             playLive(P.list, P.idx); P.bi = bi; P.bf = bf; showBar(true); } };
-        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB, sbB];
+        const tracks = audioTracks(), extra = tracks.length > 1 ? [{ t: 'Audio: ' + (tracks.find((x) => x.on) || tracks[0]).name + ' (' + tracks.length + ')', go() { nextAudio(); } }] : [];
+        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB, sbB].concat(extra);
         return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
-            { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB];
+            { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB].concat(extra);
     }
     function favNow() {
         if (!P) return;
@@ -1713,7 +1737,7 @@
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
-        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Buffer', window.HTAndroid ? (opts.smart && P && P.type === 'live' ? 'smart buffer, ' + Math.round(buf) + ' s ahead' : 'holds up to 30 s ahead') : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
+        const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Sound tracks', (() => { const t = audioTracks(); return t.length > 1 ? t.map((x) => (x.on ? '[' + x.label + ']' : x.label)).join(', ') : 'one'; })()], ['Buffer', window.HTAndroid ? (opts.smart && P && P.type === 'live' ? 'smart buffer, ' + Math.round(buf) + ' s ahead' : 'holds up to 30 s ahead') : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Source', sourceText()], ['Buffer ahead', buf.toFixed(1) + ' s'],
             ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
@@ -1730,6 +1754,32 @@
        so every format the TV can play works. Without it, or if it fails, the buffer in this page is used, then the direct stream. */
     let relayId = null, relayTimer = null, relayStats = null, relayDead = localStorage.getItem('ht.relayoff') === '1' ? 'relay off' : '';
     const noRelay = {};
+    /* channels and films with more than one sound track: the one chosen, kept while the app is open */
+    const audioPicked = {};
+    const LANGUAGES = { eng: 'English', dut: 'Dutch', nld: 'Dutch', hin: 'Hindi', ger: 'German', deu: 'German', fre: 'French', fra: 'French', spa: 'Spanish', ita: 'Italian', por: 'Portuguese', pol: 'Polish', tur: 'Turkish', ara: 'Arabic', pan: 'Punjabi', urd: 'Urdu', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', ben: 'Bengali', rus: 'Russian', swe: 'Swedish', nor: 'Norwegian', dan: 'Danish' };
+    function audioTracks() {
+        let list = [];
+        try {
+            if (window.HTAndroid) list = window.HTNative.audioTracks ? JSON.parse(window.HTNative.audioTracks()) : [];
+            else if (P && P.type === 'live' && (P.relay || live)) {
+                const t = (P.relay ? relayStats && relayStats.audio : live.stats().audio) || [], on = audioPicked[P.id] || 0;
+                list = t.map((x, i) => ({ lang: x.lang, kind: x.kind, on: i === on }));
+            } else if (vid.audioTracks) list = Array.from(vid.audioTracks).map((x) => ({ lang: x.language, kind: x.label, on: x.enabled }));
+        } catch (e) { list = []; }
+        return list.map((x, i) => { const l = String(x.lang || '').toLowerCase(), name = LANGUAGES[l] || (l && l !== 'und' ? l.toUpperCase() : 'Track ' + (i + 1));
+            return { name: name, label: name + (x.kind ? ' \u00b7 ' + x.kind : ''), on: !!x.on }; });
+    }
+    function nextAudio() {
+        const t = audioTracks(); if (t.length < 2) return;
+        const i = (t.findIndex((x) => x.on) + 1) % t.length;
+        toast('Sound: ' + t[i].label);
+        if (window.HTAndroid) { window.HTNative.audioPick(i); setTimeout(drawBar, 500); return; }
+        if (P.type === 'live' && (P.relay || live)) {                       // the stream is opened again with that track
+            audioPicked[P.id] = i; const bi = P.bi, bf = P.bf;
+            startVideo(urlLive(P.id, 'ts')); P.bi = bi; P.bf = bf;
+        } else Array.from(vid.audioTracks).forEach((x, n) => { x.enabled = n === i; });
+        showBar(true);
+    }
     /* channels whose stream the TV's player refused from the relay are remembered, so that try is not made again */
     const appOnly = (id) => !!(noRelay[id] || S.get(own('appbuf'), {})[id]);
     function markAppOnly(id) { const m = S.get(own('appbuf'), {}); m[id] = 1; S.set(own('appbuf'), m); }
@@ -1748,7 +1798,7 @@
         const pid = P.id, nth = P.nth = (P.nth || 0) + 1, mine = () => P && P.id === pid && P.nth === nth;
         P.src = ts; P.smooth = true; P.relay = true; relayStats = null;
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
-        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: opts.smart ? TARGET : 0 }, (r) => {
+        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: opts.smart ? TARGET : 0, audio: audioPicked[pid] }, (r) => {
             if (!mine()) { if (r && r.id && !(P && P.relay)) relayCall('close', { id: r.id }); return; }
             if (!r || !r.returnValue || !r.url) { relayDead = 'relay did not start' + (r && r.errorText ? ': ' + r.errorText : ''); startVideo(ts); return; }
             relayId = r.id;
@@ -1823,7 +1873,7 @@
             try {
                 const ts = src.replace(/\.m3u8(\?.*)?$/, '.ts'), pid = P.id, nth = P.nth = (P.nth || 0) + 1;
                 P.src = ts; P.smooth = true;
-                live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6 }); live.start();
+                live = new window.HTLive.LiveBuf(ts, { maxBytes: 100e6, audio: audioPicked[pid] }); live.start();
                 const t0 = Date.now();
                 pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
                 fillTimer = setInterval(() => {

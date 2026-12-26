@@ -119,12 +119,12 @@ function Relay(o) {
         server = http.createServer(serve);
         server.listen(0, '127.0.0.1', function () { port = server.address().port; done(port); });
     }
-    this.open = function (url, agent, done, reserve, deep) {
+    this.open = function (url, agent, done, reserve, deep, audio) {
         if (!/^https?:\/\//i.test(url || '')) return done(null);
         stop(); asks = [];
         var s = cur = { id: crypto.randomBytes(12).toString('hex'), url: url, headers: agent ? { 'User-Agent': agent } : {}, pieces: [], part: [], partBytes: 0, held: 0, next: 0, from: 0,
             waiting: [], reserve: Math.max(0, Math.min(30, Number(reserve) || 0)), deep: !!deep || Number(reserve) > 0, asked_end: 0, opened: Date.now(), t0: 0, base: 0, started: false, connects: 0, rate: [], status: 0, asked: Date.now(), lastData: Date.now() };
-        s.splicer = new Splicer(function (d, media, isVideo, key, table) { take(s, d, media, isVideo, key, table); });
+        s.splicer = new Splicer(function (d, media, isVideo, key, table) { take(s, d, media, isVideo, key, table); }, audio);
         listen(function (p) {
             if (cur !== s) return done(null);
             s.tick = setInterval(function () {
@@ -143,7 +143,7 @@ function Relay(o) {
         var newest = s.pieces.length ? s.pieces[s.pieces.length - 1].end : 0;
         if (s.reserve && !s.t0) s.asked = now;                              // the app is waiting for the reserve
         for (i = 0; i < s.rate.length; i++) if (now - s.rate[i][0] < 5000) b += s.rate[i][1];
-        return { on: true, behind: s.asked_end ? Math.max(0, newest - s.asked_end) : 0, reserve: s.reserve, ready: !s.reserve || !!s.t0, collected: s.pieces.length ? newest - (s.pieces[0].end - s.pieces[0].len) : 0, ahead: s.reserve && s.t0 ? Math.max(0, newest - position(s)) : 0, asks: asks, id: s.id, encoding: s.splicer.encoding(), hdr: s.splicer.hdr(), heldMB: s.held / 1e6, pieces: s.pieces.length, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: now - s.asked < 8000 };
+        return { on: true, behind: s.asked_end ? Math.max(0, newest - s.asked_end) : 0, reserve: s.reserve, ready: !s.reserve || !!s.t0, collected: s.pieces.length ? newest - (s.pieces[0].end - s.pieces[0].len) : 0, ahead: s.reserve && s.t0 ? Math.max(0, newest - position(s)) : 0, asks: asks, id: s.id, encoding: s.splicer.encoding(), hdr: s.splicer.hdr(), audio: s.splicer.audio(), heldMB: s.held / 1e6, pieces: s.pieces.length, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: now - s.asked < 8000 };
     };
     this.shutdown = function () { stop(); if (server) server.close(); server = null; };
 }

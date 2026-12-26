@@ -15,7 +15,7 @@ service.register('open', function (message) {
     hold();
     relay.open(p.url, p.agent, function (r) {
         message.respond(r ? { returnValue: true, id: r.id, url: r.url, node: process.version } : { returnValue: false, errorText: 'no stream address' });
-    }, p.reserve, p.smart);
+    }, p.reserve, p.smart, p.audio);
 });
 service.register('stats', function (message) { var s = relay.stats(); s.returnValue = true; message.respond(s); });
 service.register('close', function (message) { relay.close((message.payload || {}).id); message.respond({ returnValue: true }); });
