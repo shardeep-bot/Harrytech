@@ -46,9 +46,9 @@ public class ReaderTest {
             @Override public void endTracks() { }
             @Override public void seekMap(SeekMap m) { }
         });
-        FakeExtractorInput in = new FakeExtractorInput.Builder().setData(data).build();
+        FakeExtractorInput in = new FakeExtractorInput.Builder().setData(data).setSimulateUnknownLength(true).build();
         PositionHolder h = new PositionHolder();
-        while (e.read(in, h) != Extractor.RESULT_END_OF_INPUT) { /* on */ }
+        for (int r; (r = e.read(in, h)) != Extractor.RESULT_END_OF_INPUT; ) if (r == Extractor.RESULT_SEEK) throw new IllegalStateException("a live stream cannot seek");
         return s;
     }
 
