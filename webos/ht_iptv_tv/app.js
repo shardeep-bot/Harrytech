@@ -129,6 +129,17 @@
     const allSeries = () => cached('SA', async () => arr(await api({ action: 'get_series' }, 180000)).filter((v) => v && v.series_id).sort(newest)
         .map((v) => ({ id: v.series_id, name: clean(v.name), poster: /^https?:/i.test(v.cover || '') ? v.cover : '', year: yearOf(v.releaseDate || v.release_date || v.name), rating: Number(v.rating) || 0, cat: String(v.category_id || ''), kind: 'series' })).sort(byYear));
     const urlLive = (id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/live/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
+    /* the live formats this provider allows, asked once per start; unknown means both are tried as before */
+    let formats = null;
+    function learnFormats() {
+        const a = acc; formats = null;
+        if (!a || isM3u()) return;
+        apiAt(a.server, a.user, a.password, null, 15000).then((j) => {
+            const f = j && j.user_info && j.user_info.allowed_output_formats;
+            if (acc === a && Array.isArray(f) && f.length) formats = f.map(String);
+        }).catch(() => { /* asked again next start */ });
+    }
+    const noHls = () => !!formats && !isM3u() && formats.indexOf('m3u8') < 0;
     const urlFile = (kind, id, ext) => isM3u() ? ((m3u && m3u.urls[id]) || '') : acc.server + '/' + kind + '/' + encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.password) + '/' + id + '.' + ext;
     async function signIn(text, user, password) {
         let s = String(text || '').trim().replace(/\/+$/, '').replace(/\/(player_api|get|xmltv)\.php.*$/i, '');
@@ -374,7 +385,7 @@
         const failed = () => {
             if (pvVideo !== v) return;
             if (relay) { const refused = v.error && v.error.code === 4; if (refused) markAppOnly(id); playPreview(box, msg, id, !refused); return; }
-            if (!tried) { tried = true; go(urlLive(id, ext === 'ts' ? 'm3u8' : 'ts')); return; }
+            if (!tried && !(ext === 'ts' && noHls())) { tried = true; go(urlLive(id, ext === 'ts' ? 'm3u8' : 'ts')); return; }
             dropPreview(); msg.textContent = 'No preview for this channel';
         };
         watchPreview(box, msg, id, direct, relay, failed);
@@ -942,37 +953,116 @@
             words.pop();
         }
     }
-    /* imgur refuses the LG TV's browser, so there the on-TV service fetches those pictures, three at a time */
+    /* Channel pictures are downloaded once, made small and kept on the TV, so a later start shows them without the internet.
+       LG: the on-TV service downloads them (imgur refuses the TV's browser). Google TV: the page may download them itself.
+       Whatever goes wrong, the picture is shown straight from its address as before. */
+    const PIC_W = 320, PIC_H = 208, PIC_DAYS = 30, PIC_MAX = 4000;
     const fetched = new Map(), fetchQueue = [];
-    let fetching = 0;
+    let fetching = 0, picDb = null;
+    const canKeep = () => !!(window.PalmServiceBridge || window.HTAndroid);
+    /* a smaller copy of the same picture where the site offers one */
+    function smallUrl(u) {
+        let m = u.match(/^https?:\/\/i\.imgur\.com\/([A-Za-z0-9]{7})\.(png|jpe?g)$/);
+        if (m) return 'https://i.imgur.com/' + m[1] + 'm.' + m[2];
+        m = u.match(/^(https?:\/\/upload\.wikimedia\.org\/wikipedia\/[a-z-]+\/thumb\/.+\/)(\d+)px-([^\/]+)$/);
+        if (m) return Number(m[2]) > 250 ? m[1] + '250px-' + m[3] : u;
+        m = u.match(/^(https?:\/\/upload\.wikimedia\.org\/wikipedia\/[a-z-]+)\/([0-9a-f]\/[0-9a-f]{2})\/([^\/?]+\.(png|jpe?g|svg))$/i);
+        if (m) return m[1] + '/thumb/' + m[2] + '/' + m[3] + '/250px-' + m[3] + (/svg/i.test(m[4]) ? '.png' : '');
+        return u;
+    }
+    function picStore() {
+        if (picDb) return picDb;
+        picDb = new Promise((done) => {
+            setTimeout(() => done(null), 1500);
+            try {
+                const q = indexedDB.open('ht-pictures', 1);
+                q.onupgradeneeded = () => q.result.createObjectStore('p');
+                q.onerror = () => done(null);
+                q.onsuccess = () => {
+                    const db = q.result, n = db.transaction('p').objectStore('p').count();
+                    n.onsuccess = () => { if (n.result > PIC_MAX) db.transaction('p', 'readwrite').objectStore('p').clear(); done(db); };
+                    n.onerror = () => done(db);
+                };
+            } catch (e) { done(null); }
+        });
+        return picDb;
+    }
+    const kept = (url) => picStore().then((db) => new Promise((done) => {
+        if (!db) { done(null); return; }
+        try { const q = db.transaction('p').objectStore('p').get(url); q.onsuccess = () => done(q.result || null); q.onerror = () => done(null); } catch (e) { done(null); }
+    }));
+    const keep = (url, d) => picStore().then((db) => { if (db) try { db.transaction('p', 'readwrite').objectStore('p').put({ d: d, t: Date.now() }, url); } catch (e) { /* full: it is downloaded again */ } });
+    function forgetPictures() { fetched.clear(); picStore().then((db) => { if (db) try { db.transaction('p', 'readwrite').objectStore('p').clear(); } catch (e) { /* gone */ } }); }
+    function download(url) {
+        if (window.PalmServiceBridge) return new Promise((done) => relayCall('img', { url }, (r) => done((r && r.returnValue && r.data) || '')));
+        const c = ctl(6000);
+        return fetch(url, { signal: c.signal }).then((r) => (r.ok ? r.blob() : null)).then((b) => (b && /^image\//.test(b.type) && b.size <= 600000 ? new Promise((done) => {
+            const f = new FileReader(); f.onload = () => done(String(f.result)); f.onerror = () => done(''); f.readAsDataURL(b);
+        }) : '')).catch(() => '').then((d) => { c.done(); return d; });
+    }
+    /* no bigger than it is ever shown */
+    function shrink(data) {
+        return new Promise((done) => {
+            const im = new Image();
+            im.onerror = () => done('');
+            im.onload = () => {
+                const f = Math.min(PIC_W / (im.naturalWidth || 1), PIC_H / (im.naturalHeight || 1));
+                if (!im.naturalWidth || f >= 1) { done(data); return; }
+                try {
+                    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * f)); c.height = Math.max(1, Math.round(im.naturalHeight * f));
+                    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+                    done(c.toDataURL('image/webp', 0.9));
+                } catch (e) { done(data); }
+            };
+            im.src = data;
+        });
+    }
     function nextPicture() {
         if (fetching >= 3 || !fetchQueue.length) return;
-        const url = fetchQueue.shift(); fetching++;
-        relayCall('img', { url }, (r) => {
-            fetching--;
-            const waiting = fetched.get(url), data = (r && r.returnValue && r.data) || '';
-            if (data) fetched.set(url, data); else fetched.delete(url);
-            waiting.forEach((f) => f(data));
-            nextPicture();
+        const job = fetchQueue.shift(); fetching++;
+        const small = smallUrl(job.url);
+        download(small).then((d) => (!d && small !== job.url ? download(job.url) : d)).then((d) => (d ? shrink(d) : '')).then((d) => {
+            fetching--; job.done(d); nextPicture();
         });
         nextPicture();
     }
-    function viaService(url, done) {
+    /* the picture as a data address, or '' */
+    function picture(url) {
         const had = fetched.get(url);
-        if (typeof had === 'string') { done(had); return; }
-        if (had) { had.push(done); return; }
-        fetched.set(url, [done]); fetchQueue.push(url); nextPicture();
+        if (had !== undefined) return Promise.resolve(had);
+        const p = kept(url).then((old) => {
+            if (old && Date.now() - old.t < PIC_DAYS * 864e5) return old.d;
+            return new Promise((done) => { fetchQueue.push({ url: url, done: done }); nextPicture(); }).then((d) => { if (d) keep(url, d); return d || (old && old.d) || ''; });
+        }).then((d) => { if (d) fetched.set(url, d); else fetched.delete(url); return d; });
+        fetched.set(url, p);
+        return p;
+    }
+    /* only pictures on or near the screen are asked for */
+    const waitingPics = new Map();
+    const picWatch = window.IntersectionObserver ? new IntersectionObserver((seenNow) => seenNow.forEach((e) => {
+        const go = e.isIntersecting && waitingPics.get(e.target);
+        if (go) { picWatch.unobserve(e.target); waitingPics.delete(e.target); go.forEach((f) => f()); }
+    }), { rootMargin: '300px' }) : null;
+    function whenNear(el, f) {
+        if (!picWatch) { f(); return; }
+        if (waitingPics.size > 300) waitingPics.forEach((v, k) => { if (!k.isConnected) { picWatch.unobserve(k); waitingPics.delete(k); } });
+        const had = waitingPics.get(el);
+        if (had) { had.push(f); return; }
+        waitingPics.set(el, [f]); picWatch.observe(el);
     }
     function channelLogo(lg, ini, icon, name) {
-        const add = (src, failed) => {
-            if (window.PalmServiceBridge && /^https?:\/\/i\.imgur\.com\//.test(src)) {
-                viaService(src.replace(/^http:/, 'https:'), (data) => { if (data) show(data, failed); else if (failed) failed(); });
-            } else show(src, failed);
-        };
         const show = (src, failed) => {
             const im = h('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = src;
             im.onload = () => ini.remove(); im.onerror = () => { im.remove(); if (failed) failed(); };
             lg.appendChild(im);
+        };
+        const add = (src, failed) => {
+            if (!canKeep() || !/^https?:\/\//i.test(src)) { show(src, failed); return; }
+            const go = () => picture(src).then((data) => {
+                if (data) show(data, failed);
+                else if (window.PalmServiceBridge && /^https?:\/\/i\.imgur\.com\//.test(src)) { if (failed) failed(); } else show(src, failed);
+            });
+            if (fetched.has(src)) go(); else whenNear(lg, go);
         };
         const look = () => withLogos(() => { const u = findLogo(name); if (u && u !== icon) add(u); });
         if (icon) add(icon, look); else look();
@@ -1533,10 +1623,10 @@
         stopPlayer(true);
         acc = l; S.set('acc', l); loadProfile();
         for (const k in cache) delete cache[k];
-        m3u = data || null; stack = []; here = null; railKey = 'live'; open('live');
+        m3u = data || null; stack = []; here = null; learnFormats(); railKey = 'live'; open('live');
     }
     function remove(l) {
-        lists.splice(lists.indexOf(l), 1); S.set('lists', lists);
+        lists.splice(lists.indexOf(l), 1); S.set('lists', lists); forgetPictures();
         const sfx = l.id === 'p0' ? '' : '.' + l.id;
         ['favs', 'resume', 'catpref', 'history', 'rec', 'multi'].forEach((k) => S.del(k + sfx));
         if (acc && l.id === acc.id) {
@@ -1584,9 +1674,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.11';
+    const APP_VERSION = '1.9.0';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.9.0', date: '26 Dec 2026', notes: [
+            'Channel icons are kept on the TV in a smaller size, so later starts show them without downloading again.',
+            'A format your provider does not allow is no longer tried, so a dead channel gives up sooner.'] },
         { v: '1.8.11', date: '26 Dec 2026', notes: [
             'Channel icons now load on the LG TV for pictures its browser was refused.',
             'The arrows keep to their column: the left menu goes round from Exit to Recommended.'] },
@@ -2116,7 +2209,7 @@
         if (!P) return;
         if (P.type === 'live' && P.relay) { if (vid.error && vid.error.code === 4) markAppOnly(P.id); relayFail('the TV player refused the relay stream'); return; }
         if (P.type === 'live' && P.smooth) { plainLive('player: video error'); return; }
-        if (P.type === 'live' && P.tried === 0) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
+        if (P.type === 'live' && P.tried === 0 && !(opts.live !== 'hls' && noHls())) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
         pmsg.textContent = P.type === 'live' ? 'This channel will not play. Press up or down for another one.' : 'This title will not play on the TV (' + P.mk.ext + ').'; pmsg.classList.remove('hidden'); showBar();
     });
     $('player').addEventListener('mousemove', () => { if (P) showBar(P.bf); });
@@ -2137,7 +2230,7 @@
         if (P.relay && P.fixes % 2 === 0) { P.tried = 1; relayFail('kept stopping through the relay'); return; }
         if (P.smooth && P.fixes % 3 === 0) { P.tried = 1; plainLive('kept stopping with the buffer'); return; }
         if (P.smooth) { startVideo(urlLive(P.id, 'ts')); return; }
-        const other = /\.m3u8/.test(P.src) ? 'ts' : 'm3u8', ext = P.fixes % 3 === 0 ? other : (/\.m3u8/.test(P.src) ? 'm3u8' : 'ts');
+        const other = /\.m3u8/.test(P.src) || noHls() ? 'ts' : 'm3u8', ext = P.fixes % 3 === 0 ? other : (/\.m3u8/.test(P.src) ? 'm3u8' : 'ts');
         startVideo(urlLive(P.id, ext), true); P.tried = 1;
     }, 2000);
     function zap(d) {
@@ -2229,5 +2322,6 @@
     (() => { const s = $('spsnd'); if (!s) return; const off = () => { if (!s.parentNode) return; s.pause(); s.removeAttribute('src'); s.load(); s.parentNode.removeChild(s); };
         s.addEventListener('ended', off); $('video').addEventListener('loadstart', off); })();
     applyFit();
+    learnFormats();
     open(home());                     // a new install starts on Playlists
 })();
