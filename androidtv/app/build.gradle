@@ -43,6 +43,7 @@ def web = tasks.register('webAssets') {
             from(ui) { include 'index.html', 'style.css', 'app.js', 'm3u.js', 'qrcodegen.js', 'pair.js', 'logos.js', 'appinfo.json', 'largeIcon-red.png', 'startup.mp3', 'help/*.jpg' }
             from(rootProject.file('web'))
             from(rootProject.file('pair'))
+            from(rootProject.file('../native/ht-iptv')) { include 'LICENSE'; rename 'LICENSE', 'gpl-3.0.txt' }      // the decoder's licence, in the app
             into out
         }
         def page = new File(out, 'index.html')
@@ -61,4 +62,6 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.8.0'
     implementation 'androidx.media3:media3-exoplayer-hls:1.8.0'
     implementation 'androidx.media3:media3-ui:1.8.0'
+    // sound formats a device has no decoder for (MP2); GPL-3.0, see androidtv/README.md; keep it at media3's version
+    implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1'
 }

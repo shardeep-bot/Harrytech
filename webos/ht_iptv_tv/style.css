@@ -249,6 +249,7 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .vside h2 { font-size: 31px; line-height: 1.22; margin-top: 16px; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .vbits { font-size: 22px; color: var(--mute); margin-top: 8px; line-height: 1.35; max-height: 58px; overflow: hidden; }
 .vside p { font-size: 25px; line-height: 1.4; color: #d8d8d8; margin-top: 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 15; overflow: hidden; }
+.thanks { font-size: 20px; line-height: 1.4; color: #9a9a9a; margin: -6px 0 16px; max-width: 1500px; }
 .rels { padding-right: 60px; }
 .rels .rel { margin: 0 0 14px; max-width: 1500px; }
 .rels .rel h2 { font-size: 27px; margin: 0 0 4px; }

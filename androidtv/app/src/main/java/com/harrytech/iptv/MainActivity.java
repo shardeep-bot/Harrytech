@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
                 .setTargetBufferBytes(24 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
-        final ExoPlayer p = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        final ExoPlayer p = new ExoPlayer.Builder(this, renderers())
                 .setLoadControl(load)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
                 .build();
@@ -431,6 +431,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* the device's own decoders first; FFmpeg's for sound the device cannot decode (MP2 on the Chromecast) */
+    private DefaultRenderersFactory renderers() {
+        return new DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+    }
+
     private void open(String url, boolean join) {
         release();
         audioList = "[]";
@@ -444,7 +450,7 @@ public class MainActivity extends Activity {
                 .setTargetBufferBytes(96 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
-        player = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        player = new ExoPlayer.Builder(this, renderers())
                 .setLoadControl(load)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
                 .build();

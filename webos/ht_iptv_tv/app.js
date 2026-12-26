@@ -372,7 +372,7 @@
     const DEAD_AFTER = 8000;
     let pvDead = null, pvSeen = false;
     const arriving = () => !!(live && fillTimer && live.queued() > 0);
-    window.HTPreviewState = (name) => { if (name === 'playing' && pvNative && pvId !== null) { pvSeen = true; if (pvBox) pvMsg.textContent = ''; setDead(pvId, false); } };
+    window.HTPreviewState = (name, s) => { if (pvNative && pvId !== null && s && s.ready === 4) previewSize(pvId, s.width, s.height); if (name === 'playing' && pvNative && pvId !== null) { pvSeen = true; if (pvBox) pvMsg.textContent = ''; setDead(pvId, false); } };
     let pvMsg = null;
     function deadWatch(box, msg, id) {
         clearTimeout(pvDead); pvSeen = false; pvMsg = msg;
@@ -879,6 +879,15 @@
         const box = card.querySelector('.tags'); if (!box) return;
         box.querySelectorAll('.tg').forEach((n) => n.remove());
         if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) box.appendChild(h('span', 'tg', x)); });
+    }
+    /* the preview knows the picture's size too: the tag is there without having watched full screen */
+    function previewSize(id, w, ht) {
+        const res = resOfSize(w, ht), old = seen[id];
+        if (!res || (old && old.res === res)) return;
+        seen[id] = Object.assign({ sound: '', hdr: '' }, old, { res: res }); S.set(own('seen'), seen);
+        document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((c) => drawTags(c, id));
+        const side = main.querySelector('.favside .pvtags');
+        if (side) { clear(side); const t = seen[id]; [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) side.appendChild(h('span', '', x)); }); }
     }
     /* notes what is playing: size from the player, sound and HDR from the stream (stereo and SDR get no tag) */
     function noteSeen() {
@@ -1613,11 +1622,13 @@
                 ['Connections', 'The app connects to the servers in your playlists and to the logo, poster and stream addresses they list. Those providers see your IP address and what you request.'],
                 ['Delete', 'Remove a playlist on the Playlists screen, or delete the app to remove everything.'],
                 ['No guarantee', 'Playback depends on your provider, network and TV. The app is provided as it is. Your legal rights as a consumer are not affected.'],
-                ['Credits', window.HTAndroid ? 'Includes AndroidX Media3 (Apache License 2.0).' : 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
+                ['Credits', window.HTAndroid ? 'Includes AndroidX Media3 (Apache License 2.0), Jellyfin\u2019s Media3 FFmpeg decoder (GNU General Public License 3.0, github.com/jellyfin/jellyfin-androidx-media) and FFmpeg (LGPL 2.1, ffmpeg.org). Source code of this app: github.com/shardeep-bot/Harrytech.' : 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
             const ok = onClick(h('div', 'btn alt', 'Back'), () => back()); main.appendChild(ok); setFocus(ok);
         },
         news() {
             main.appendChild(h('h1', '', "What's new"));
+            if (window.HTAndroid) main.appendChild(h('p', 'thanks', 'With thanks to the free software in this app: Jellyfin\u2019s Media3 FFmpeg decoder (GPL 3.0), FFmpeg (ffmpeg.org, LGPL 2.1) and AndroidX Media3 (Apache 2.0). '
+                + 'This app\u2019s source code: github.com/shardeep-bot/Harrytech'));
             const all = h('div', 'rels'); main.appendChild(all);
             RELEASES.some((r, i) => {
                 const b = h('div', 'rel'); b.appendChild(h('h2', '', 'Version ' + r.v + (i === 0 ? '   (this one)' : '') + (r.date ? '   ' + r.date : '')));
@@ -1728,9 +1739,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.10.2';
+    const APP_VERSION = '1.11.0';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.11.0', date: '26 Dec 2026', notes: [
+            'Google TV: MP2 and Dolby sound now play on any screen, with a free decoder built in. No more silent channels because of these.',
+            'The resolution shows again when a preview grows to full screen, and the preview shows its quality tag without watching first.'] },
         { v: '1.10.2', date: '26 Dec 2026', notes: [
             'Google TV: channels whose sound and picture carry different times (such as FOX CRIC 501) now play with Live buffer on.'] },
         { v: '1.10.1', date: '26 Dec 2026', notes: [
@@ -2170,7 +2184,7 @@
         setTimeout(() => { el.classList.remove('growing'); if (P === p) grown(p); }, GROW + 30);
         return true;
     }
-    function grown() { setTimeout(applyAudio, 500); clearTimeout(resTimer); $('pres').classList.add('hidden'); showBar(); if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo(); }
+    function grown() { setTimeout(applyAudio, 500); clearTimeout(resTimer); $('pres').classList.add('hidden'); if (P) P.resShown = false; showRes(); showBar(); if (opts.statsOn && pinfo.classList.contains('hidden')) toggleInfo(); }
     /* Back from a live channel to the list it is in: the picture glides into the preview box and keeps playing */
     function shrinksToPreview() {
         const g = main.querySelector('.favrows'), box = main.querySelector('.favwrap .pv'), el = $('player');
@@ -2237,6 +2251,7 @@
         clearTimeout(resTimer); resTimer = setTimeout(() => el.classList.add('hidden'), 5000);
     }
     vid.addEventListener('timeupdate', showRes);
+    vid.addEventListener('timeupdate', () => { if (!P && pvVideo === vid && pvId !== null && vid.currentTime > 0) previewSize(pvId, vid.videoWidth, vid.videoHeight); });
     vid.addEventListener('timeupdate', () => { if (P && Date.now() - (P.seenAt || 0) > 3000) { P.seenAt = Date.now(); noteSeen(); } });
     function stopPlayer(silent) {
         closeAudio();

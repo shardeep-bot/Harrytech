@@ -51,7 +51,7 @@
         tileFormat: function (i, w, h, type, channels, transfer) { if (window.HTTiles) window.HTTiles.format(i, w, h, type, channels, transfer); },
         exit: function () { if (opened) { N.close(); opened = false; } N.exit(); },
         on: function (name, state) {
-            if (!opened) { if (window.HTPreviewState) window.HTPreviewState(name); return; }   // the preview's player, or a late word from a closed stream
+            if (!opened) { if (window.HTPreviewState) window.HTPreviewState(name, state); return; }   // the preview's player, or a late word from a closed stream
             for (var k in state) s[k] = state[k];
             if (s.bytes !== undefined) {
                 var now = Date.now();
