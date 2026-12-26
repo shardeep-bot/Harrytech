@@ -1,5 +1,6 @@
 package com.harrytech.iptv;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -14,6 +15,10 @@ import java.util.Map;
  * Only here, for Android's player: some channels number their sound seconds or minutes away from the picture it arrives
  * with. That player starts only once both are some seconds ahead, so on such a channel it waited for ever. Sound more than
  * FAR seconds from its picture is numbered to match; all other sound is passed on as it came.
+ *
+ * And some channels go through spells in which the numbers jump ahead several times a second, in picture and sound alike,
+ * though nothing is missing between them (the sound runs on over the jump). Played by the numbers that is a burst and a
+ * pause, over and over; such jumps are taken out. Jumps in the picture alone are left as they are.
  */
 final class Splicer {
     interface Out { void write(byte[] data); }
@@ -30,10 +35,17 @@ final class Splicer {
         long shift;                                                                   // added to this sound's time stamps (1/90000 s)
         final List<List<byte[]>> held = new ArrayList<>();                            // sound waiting for a verdict
         final List<Double> leads = new ArrayList<>();
+        long rawEnd = -1, end = -1;                                                   // where the last piece of this sound ended: as numbered by the provider, and as passed on
     }
 
     private static final double FAR = 5, USUAL = 0.2;                                // seconds; the usual lead of the picture in a sound stream
     private static final int SURE = 8, HOLD = 50;                                     // this many in a row settle it; never hold more
+    private static final double JUMP = 0.1, LONGEST = 1, LATELY = 3;                   // seconds: what counts as a jump, and how long one is remembered
+    private static final int OFTEN = 3;                                               // jumps in that time, in both, before any is taken out
+    private final ArrayDeque<Long> pictureJumps = new ArrayDeque<>(), soundJumps = new ArrayDeque<>();
+    private final ArrayDeque<long[]> cuts = new ArrayDeque<>();                       // { the picture's time after a jump, all that was taken out up to there }
+    private long removed, before, lastPicture = -1;                                   // 1/90000 s; 'before': taken out before the oldest cut kept
+    private double step;                                                              // one picture's time
     private long picture = -1;                                                        // the newest picture's time on this connection
     private boolean hasVideo;
 
@@ -97,12 +109,75 @@ final class Splicer {
         p[o + 4] = (byte) (((t << 1) & 0xfe) | 1);
     }
 
+    private static void move(byte[] p, long by) {
+        int o = payload(p);
+        restamp(p, o + 9, by);
+        if ((p[o + 7] & 0x40) != 0 && o + 19 <= TS) restamp(p, o + 14, by);
+    }
+
+    private static final int[] RATES = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350 };
+
+    /* how long the AAC sound in these packets lasts (1/90000 s), 0 when it is something else or cannot be read */
+    private static long lasts(List<byte[]> list) {
+        int size = 0, at = 0;
+        for (byte[] p : list) { int o = payload(p); if (o >= 0) size += TS - o; }
+        byte[] b = new byte[size];
+        for (byte[] p : list) { int o = payload(p); if (o >= 0) { System.arraycopy(p, o, b, at, TS - o); at += TS - o; } }
+        if (size < 16) return 0;
+        long t = 0;
+        for (int k = 9 + u(b[8]); k + 7 <= size && u(b[k]) == 0xff && (b[k + 1] & 0xf6) == 0xf0; ) {
+            int rate = (b[k + 2] >> 2) & 15, len = ((b[k + 3] & 3) << 11) | (u(b[k + 4]) << 3) | (u(b[k + 5]) >> 5);
+            if (rate >= RATES.length || len < 7 || k + len > size) return 0;
+            t += 1024L * 90000 / RATES[rate];
+            k += len;
+        }
+        return t;
+    }
+
+    private static void note(ArrayDeque<Long> jumps, long t) { jumps.addLast(t); }
+
+    private static boolean often(ArrayDeque<Long> jumps, long now) {
+        while (!jumps.isEmpty() && Math.abs(diff(now, jumps.peekFirst())) > LATELY) jumps.removeFirst();
+        return jumps.size() >= OFTEN;
+    }
+
+    private void sendPicture(List<byte[]> list, long t) {
+        if (t >= 0) {
+            if (lastPicture >= 0) {
+                double d = diff(t, lastPicture);
+                if (d > 0.005 && d <= JUMP) step = d;
+                else if (d > JUMP && d <= LONGEST && step > 0 && d > 4 * step) {
+                    note(pictureJumps, t);
+                    if (often(pictureJumps, t) & often(soundJumps, t)) {
+                        removed += Math.round((d - step) * 90000);
+                        cuts.addLast(new long[] { t, removed });
+                        if (cuts.size() > 200) before = cuts.removeFirst()[1];
+                    }
+                }
+            }
+            lastPicture = t;
+            if (removed != 0) move(list.get(0), -removed);
+        }
+        send(list);
+    }
+
     private void sendSound(Pid s, List<byte[]> list) {
         byte[] p = list.get(0);
-        if (s.shift != 0 && timeOf(p) >= 0) {
-            int o = payload(p);
-            restamp(p, o + 9, s.shift);
-            if ((p[o + 7] & 0x40) != 0 && o + 19 <= TS) restamp(p, o + 14, s.shift);
+        long t = timeOf(p);
+        if (t >= 0) {
+            t += s.shift;
+            long len = lasts(list), to = t;
+            double d = s.rawEnd < 0 || len == 0 ? 0 : diff(t, s.rawEnd);
+            if (d > JUMP && d <= LONGEST) note(soundJumps, t);
+            if (removed != 0) {
+                long out = before;
+                for (long[] c : cuts) { if (diff(t, c[0]) < 0) break; out = c[1]; }
+                to = t - out;
+                if (s.end >= 0 && len > 0 && Math.abs(diff(to, s.end)) < 0.25) to = s.end;      // the sound runs on: no small steps in it
+            }
+            if (to != timeOf(p)) move(p, to - timeOf(p));
+            s.rawEnd = len == 0 ? -1 : t + len;
+            s.end = len == 0 ? -1 : to + len;
         }
         send(list);
     }
@@ -145,7 +220,7 @@ final class Splicer {
         if (s.rejoin && t < 0 && s.last >= 0) return;
         s.rejoin = false;
         if (t >= 0) s.last = t;
-        if (s.sound) sound(s, list); else send(list);
+        if (s.sound) sound(s, list); else if (s.video) sendPicture(list, t); else send(list);
     }
 
     /* a stream's kind in the table; DVB lists Dolby sound as private data (6) with a descriptor that names it */

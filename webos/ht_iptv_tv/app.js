@@ -293,7 +293,7 @@
         [title, tagsAt, now, bar, next, h('div', 'pvk', o.keys)].forEach((e) => side.appendChild(e));
         const show = (it) => {
             title.textContent = o.name(it);
-            clear(tagsAt); const t = seen[it.id]; if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) tagsAt.appendChild(h('span', '', x)); });
+            sideTags(tagsAt, it.id);
             const l = guideOf(it.id), a = l[0], b = l[1];
             now.textContent = a ? hm(a.s) + ' – ' + hm(a.e) + '   ' + a.t : '';
             bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
@@ -880,14 +880,22 @@
         box.querySelectorAll('.tg').forEach((n) => n.remove());
         if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) box.appendChild(h('span', 'tg', x)); });
     }
+    /* the line under the preview: the channel's tags, and the size of the picture that is playing there */
+    let pvSize = null;
+    function sideTags(el, id) {
+        clear(el); const t = seen[id];
+        if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) el.appendChild(h('span', '', x)); });
+        if (pvSize && pvSize.id === id && pvId === id) el.appendChild(h('b', '', pvSize.w + ' \u00d7 ' + pvSize.h));
+    }
     /* the preview knows the picture's size too: the tag is there without having watched full screen */
     function previewSize(id, w, ht) {
-        const res = resOfSize(w, ht), old = seen[id];
-        if (!res || (old && old.res === res)) return;
+        const res = resOfSize(w, ht), old = seen[id], side = main.querySelector('.favside .pvtags');
+        if (!res) return;
+        if (!pvSize || pvSize.id !== id || pvSize.w !== w || pvSize.h !== ht) { pvSize = { id: id, w: w, h: ht }; if (side) sideTags(side, id); }
+        if (old && old.res === res) return;
         seen[id] = Object.assign({ sound: '', hdr: '' }, old, { res: res }); S.set(own('seen'), seen);
         document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((c) => drawTags(c, id));
-        const side = main.querySelector('.favside .pvtags');
-        if (side) { clear(side); const t = seen[id]; [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) side.appendChild(h('span', '', x)); }); }
+        if (side) sideTags(side, id);
     }
     /* notes what is playing: size from the player, sound and HDR from the stream (stereo and SDR get no tag) */
     function noteSeen() {
@@ -1739,9 +1747,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.11.1';
+    const APP_VERSION = '1.11.2';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.11.2', date: '26 Dec 2026', notes: [
+            'Google TV: channels whose time stamps jump several times a second (USA: Fox News at times) now play smoothly.',
+            'The preview shows the size of the picture, such as 1280 \u00d7 720, for every channel you move to.'] },
         { v: '1.11.1', date: '26 Dec 2026', notes: [
             'A channel that sends sound without a picture now says "Audio only", in the preview and in full screen.'] },
         { v: '1.11.0', date: '26 Dec 2026', notes: [
@@ -2046,7 +2057,7 @@
         t.multi = m; seen[id] = t; S.set(own('seen'), seen);
         document.querySelectorAll('[data-fav="ch:' + id + '"]').forEach((c) => drawTags(c, id));
         const side = pvId === id && main.querySelector('.favside .pvtags');          // the panel beside the preview
-        if (side && m) side.appendChild(h('span', '', m));
+        if (side && m) sideTags(side, id);
     }
     /* channels whose stream the TV's player refused from the relay are remembered, so that try is not made again */
     const appOnly = (id) => !!(noRelay[id] || S.get(own('appbuf'), {})[id]);

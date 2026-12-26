@@ -220,8 +220,9 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .pv { width: 672px; height: 378px; background: #101012; border-radius: 14px; overflow: hidden; position: relative; }
 .pv video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; object-fit: contain; }
 .pvmsg { position: absolute; left: 0; right: 0; top: 174px; text-align: center; color: #777; font-size: 24px; }
-.pvtags { display: flex; gap: 6px; margin-top: 8px; min-height: 22px; }
-.pvtags span { font-size: 15px; font-weight: 800; border-radius: 6px; padding: 2px 8px; background: #ffd12e; color: #000; }
+.pvtags { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 32px; }
+.pvtags b { font-size: 24px; font-weight: 700; color: #fff; margin-left: 6px; }
+.pvtags span { font-size: 20px; font-weight: 800; border-radius: 6px; padding: 2px 8px; background: #ffd12e; color: #000; }
 .pvt { font-size: 38px; font-weight: 800; margin-top: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvn { font-size: 26px; color: #d8d8d8; margin: 10px 0 14px; min-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvbar { height: 6px; background: #333; border-radius: 3px; } .pvbar i { display: block; height: 6px; background: #e0142c; border-radius: 3px; }
