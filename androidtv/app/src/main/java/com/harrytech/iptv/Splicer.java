@@ -42,12 +42,17 @@ final class Splicer {
         int age;                                                                      // which stretch of numbers this stream is in
         long raw = -1, seen = -1;                                                     // the last number it passed on, and the last it received
         long with = -1;                                                               // the picture's number when its packet began
+        long heard = -1;                                                              // the last number it came with
+        int first;                                                                    // it was the first to start new numbers, while there were this many ages
+        boolean exact;                                                                // 'end' is known
+        boolean late, mended;                                                         // 'mended': its numbers were changed at some point, so it is kept in line
         long oldShift;                                                                // the shift that went with 'age'
         long rawEnd = -1, end = -1;                                                   // where the last piece of this sound ended: as numbered by the provider, and as passed on
     }
 
     private static final double FAR = 5, USUAL = 0.2;                                // seconds; the usual lead of the picture in a sound stream
-    private static final int SURE = 8, HOLD = 50;                                     // this many in a row settle it; never hold more
+    private static final int SURE = 8, HOLD = 500;                                    // this many in a row, over SETTLE seconds, settle it; never hold more
+    private static final double SETTLE = 1.2, LONG = 8;                               // seconds of sound
     private static final double JUMP = 0.1, LONGEST = 1, LATELY = 3;                   // seconds: what counts as a jump, and how long one is remembered
     private static final int OFTEN = 3;                                               // jumps in that time, in both, before any is taken out
     private final ArrayDeque<Long> pictureJumps = new ArrayDeque<>(), soundJumps = new ArrayDeque<>();
@@ -169,7 +174,7 @@ final class Splicer {
 
     private void sendPicture(Pid s, List<byte[]> list, long t) {
         if (t >= 0) {
-            if (s.raw >= 0 && newAge(diff(t, s.raw))) {
+            if (s.raw >= 0 && (diff(t, s.raw) <= 0 || diff(t, s.raw) > (step > 0 ? LONGEST : AHEAD))) {      // decode times only go up; a hole of over a second is closed
                 int now = bases.size() - 1;
                 bases.set(now, bases.get(now) - removed);                             // for what is still to come of the old age
                 bases.add(0L);
@@ -222,13 +227,20 @@ final class Splicer {
             else { s.age = now; s.oldShift = s.shift; s.rawEnd = -1; }
         }
         if (!sure && s.end >= 0 && Math.abs(diff(to, s.end)) > 1) { dropped++; return; }        // a stray from between two ages
+        if (hasVideo && s.end >= 0 && pictureOut >= 0 && Math.abs(diff(pictureOut, to)) > FAR + LONGEST) { dropped++; return; }      // nowhere near the picture
+        // never a step back: what would sound on top of what was passed on already is left out until the sound has caught up with its picture
+        s.mended |= removed != 0 || now > 0 || s.shift != 0;
+        double over = s.end < 0 ? 0 : diff(s.end, to);
+        if (over > (s.late ? 0.03 : 0.25)) { s.late = s.mended = true; s.rawEnd = -1; dropped++; return; }
+        s.late = false;
         long len = lasts(list);
         double d = s.rawEnd < 0 || len == 0 ? 0 : diff(t, s.rawEnd);
         if (d > JUMP && d <= LONGEST) note(soundJumps, t);
-        if ((removed != 0 || now > 0) && s.end >= 0 && len > 0 && Math.abs(diff(to, s.end)) < 0.25) to = s.end;      // the sound runs on: no small steps in it
+        if (s.mended && s.exact && len > 0 && Math.abs(diff(to, s.end)) < 0.25) to = s.end;      // the sound runs on: no small steps in it
         if (to != own) move(p, to - own);
         s.rawEnd = len == 0 ? -1 : t + len;
-        s.end = len == 0 ? -1 : to + len;
+        s.exact = len > 0;                                                            // else its length is not known: the end is where it began
+        s.end = to + len;
         send(list);
     }
 
@@ -238,23 +250,43 @@ final class Splicer {
         s.leads.clear();
     }
 
+    /* how much sound is kept back, by its own numbers; a start of new numbers in between counts from there */
+    private static double heldFor(Pid s) {
+        double sum = 0;
+        long last = -1;
+        for (List<byte[]> l : s.held) {
+            long t = timeOf(l.get(0));
+            if (t < 0) continue;
+            double d = last < 0 ? 0 : diff(t, last);
+            if (d > 0 && d < LONGEST) sum += d;
+            last = t;
+        }
+        return sum;
+    }
+
     /* sound that fits its picture goes straight on; sound that does not is kept back until SURE pieces in a row say so */
     private void sound(Pid s, List<byte[]> list) {
         double off = s.lead - s.shift / 90000.0;
         // the picture it came with has not been passed on yet, or its numbers have started again since: wait for the next piece
         if (hasVideo && s.with >= 0 && shown >= 0 && diff(s.with, shown) < -3 && !pictureIsNew()) { dropped++; return; }      // it came with a repeated picture
-        boolean waits = hasVideo && s.with >= 0 && shown >= 0 && Math.abs(diff(s.with, shown)) > 3;
+        boolean waits = hasVideo && s.with >= 0 && shown >= 0 && (diff(s.with, shown) > 0.5 || diff(s.with, shown) < -3);
+        // its own numbers jumped first: the picture's will follow in a moment
+        long t = timeOf(list.get(0));
+        if (hasVideo && t >= 0 && s.heard >= 0 && Math.abs(diff(t, s.heard)) > 0.5 && s.age == bases.size() - 1) s.first = bases.size();
+        if (t >= 0) s.heard = t;
+        if (s.first == bases.size() && heldFor(s) < SETTLE) waits = true; else s.first = 0;
         if (!waits && (!hasVideo || (!Double.isNaN(off) && Math.abs(off) <= FAR))) { release(s); sendSound(s, list, true); return; }
         s.held.add(list);
-        if (waits) { if (s.held.size() >= HOLD) release(s); return; }
+        double held = heldFor(s);
+        if (waits) { if (s.held.size() >= HOLD || held > LONG) release(s); return; }
         if (!Double.isNaN(off)) s.leads.add(s.lead);
-        if (s.leads.size() >= SURE) {
+        if (s.leads.size() >= SURE && held >= SETTLE) {
             List<Double> l = new ArrayList<>(s.leads);
             Collections.sort(l);
             double lead = l.get(l.size() / 2);
             s.shift = Math.abs(lead) <= FAR ? 0 : Math.round((lead - USUAL) * 90000);
             release(s);
-        } else if (s.held.size() >= HOLD) release(s);
+        } else if (s.held.size() >= HOLD || held > LONG) release(s);
     }
 
     /* the picture of this connection is past what was shown: sound that comes with it is new too, whatever its number */

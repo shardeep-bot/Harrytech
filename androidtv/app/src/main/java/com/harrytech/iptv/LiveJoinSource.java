@@ -3,9 +3,13 @@ package com.harrytech.iptv;
 import android.net.Uri;
 
 import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.BaseDataSource;
 import androidx.media3.datasource.DataSpec;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -38,6 +42,12 @@ final class LiveJoinSource extends BaseDataSource {
         super(true);
         this.agent = agent;
         this.stats = stats;
+    }
+
+    /** what the player plays: the joined stream, read by our own reader */
+    static MediaSource media(String url, String agent, Stats stats) {
+        return new ProgressiveMediaSource.Factory(() -> new LiveJoinSource(agent, stats), LiveExtractor.FACTORY)
+                .createMediaSource(new MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(MimeTypes.VIDEO_MP2T).build());
     }
 
     private static HttpURLConnection connect(String address, String agent) throws IOException {

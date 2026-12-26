@@ -1,0 +1,125 @@
+package com.harrytech.iptv;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.graphics.SurfaceTexture;
+import android.view.Surface;
+
+import androidx.media3.common.Format;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.DecoderReuseEvaluation;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig;
+import androidx.test.core.app.ApplicationProvider;
+
+import com.sun.net.httpserver.HttpServer;
+
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLooper;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Broken channels through the real player, from a web server that behaves like a provider. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33, manifest = Config.NONE)
+public class PlayerTest {
+    @Rule public ShadowMediaCodecConfig codecs = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs();
+    private byte[] a24, a48;
+
+    @Before public void load() throws Exception { a24 = Streams.load("sound24000.ts"); a48 = Streams.load("sound48000.ts"); }
+
+    private static final class Run {
+        PlaybackException error;
+        final List<Integer> rates = new ArrayList<>();
+        final List<String> sound = new ArrayList<>();
+        double position, ahead;
+        int state, pictures, connections;
+    }
+
+    /** null in the list: the server says 503 */
+    private static Run play(String what, double seconds, byte[]... connections) throws Exception {
+        final Run r = new Run();
+        final AtomicInteger n = new AtomicInteger();
+        HttpServer web = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        web.setExecutor(Executors.newCachedThreadPool());
+        web.createContext("/", x -> {
+            int i = n.getAndIncrement();
+            byte[] b = connections[Math.min(i, connections.length - 1)];
+            if (b == null) { x.sendResponseHeaders(503, -1); x.close(); return; }
+            x.sendResponseHeaders(200, 0);
+            try (OutputStream o = x.getResponseBody()) { o.write(b); } catch (IOException e) { /* the player left */ }
+        });
+        web.start();
+        Context c = ApplicationProvider.getApplicationContext();
+        ExoPlayer p = new ExoPlayer.Builder(c, new DefaultRenderersFactory(c)).build();
+        SurfaceTexture t = new SurfaceTexture(1);
+        p.setVideoSurface(new Surface(t));
+        p.addListener(new Player.Listener() { @Override public void onPlayerError(PlaybackException e) { r.error = e; } });
+        p.addAnalyticsListener(new AnalyticsListener() {
+            @Override public void onAudioInputFormatChanged(EventTime e, Format f, DecoderReuseEvaluation d) { r.rates.add(f.sampleRate); }
+            @Override public void onAudioSinkError(EventTime e, Exception x) { r.sound.add(x.getMessage()); }
+        });
+        p.setMediaSource(LiveJoinSource.media("http://127.0.0.1:" + web.getAddress().getPort() + "/live/1.ts", "test", new LiveJoinSource.Stats()));
+        p.prepare();
+        p.setPlayWhenReady(true);
+        long end = System.currentTimeMillis() + (long) (seconds * 1000) + 30000;
+        while (System.currentTimeMillis() < end && r.error == null && p.getCurrentPosition() < seconds * 1000) { Thread.sleep(5); ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); }
+        r.position = p.getCurrentPosition() / 1000.0;
+        r.ahead = p.getTotalBufferedDuration() / 1000.0;
+        r.state = p.getPlaybackState();
+        r.pictures = p.getVideoDecoderCounters() == null ? 0 : p.getVideoDecoderCounters().renderedOutputBufferCount;
+        r.connections = n.get();
+        p.release();
+        web.stop(0);
+        System.out.println(what + ": at " + r.position + " s, state " + r.state + ", ahead " + r.ahead + ", pictures " + r.pictures + ", sound formats " + r.rates + ", sound breaks " + r.sound.size() + ", connections " + r.connections + (r.error == null ? "" : ", ERROR " + r.error.getErrorCodeName()));
+        for (int i = 0; i < Math.min(4, r.sound.size()); i++) System.out.println("     " + r.sound.get(i));
+        return r;
+    }
+
+    private static void plays(Run r, double to, int breaks) {
+        assertNull("the player gave up", r.error);
+        assertTrue("stuck at " + r.position, r.position >= to);
+        assertTrue("sound breaks: " + r.sound.size(), r.sound.size() <= breaks);
+    }
+
+    @Test public void healthy() throws Exception { plays(play("healthy", 18, a48), 18, 0); }
+
+    @Test public void soundFarAway() throws Exception { plays(play("sound 77 s off", 18, Streams.stamp(a48, (t, s) -> s ? -77 : 0)), 18, 1); }
+
+    @Test public void falseJumps() throws Exception { plays(play("false jumps", 16, Streams.stamp(a48, Streams.jumps(3, 20, 0))), 16, 3); }
+
+    @Test public void restart() throws Exception { plays(play("restart", 40, Streams.join(Streams.stamp(a48, (t, s) -> 4900), Streams.stamp(a48, (t, s) -> -100))), 40, 1); }
+
+    @Test public void formatSwitch() throws Exception {
+        Run r = play("format switch", 60, Streams.join(a24, Streams.stamp(a48, (t, s) -> 24), Streams.stamp(a24, (t, s) -> 48)));
+        plays(r, 60, 3);
+        assertEquals(java.util.Arrays.asList(24000, 48000, 24000), r.rates);
+    }
+
+    @Test public void likeFoxNews() throws Exception {
+        byte[] spell = Streams.stamp(a48, Streams.jumps(0, 24, 24));                     // the spell: another format and false jumps
+        Run r = play("like Fox News", 60, Streams.join(a24, spell, Streams.stamp(a24, (t, s) -> -100)));
+        plays(r, 60, 6);
+        assertEquals(java.util.Arrays.asList(24000, 48000, 24000), r.rates);
+    }
+
+    @Test public void serverRefusesForAWhile() throws Exception { plays(play("503 in between", 20, Streams.part(a48, 0, .5), null, null, a48), 20, 1); }
+}

@@ -25,7 +25,6 @@ import android.widget.FrameLayout;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
-import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
@@ -38,7 +37,6 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
@@ -149,8 +147,7 @@ public class MainActivity extends Activity {
         MediaItem item = MediaItem.fromUri(Uri.parse(url));
         if (url.split("\\?")[0].toLowerCase().endsWith(".ts")) {
             final LiveJoinSource.Stats stats = new LiveJoinSource.Stats();
-            p.setMediaSource(new ProgressiveMediaSource.Factory(() -> new LiveJoinSource(agent, stats))
-                    .createMediaSource(item.buildUpon().setMimeType(MimeTypes.VIDEO_MP2T).build()));
+            p.setMediaSource(LiveJoinSource.media(url, agent, stats));
         } else {
             p.setMediaItem(item);
         }
@@ -485,9 +482,10 @@ public class MainActivity extends Activity {
         MediaItem item = MediaItem.fromUri(Uri.parse(url));
         if (live) {
             final LiveJoinSource.Stats stats = joinStats = new LiveJoinSource.Stats();
-            MediaSource source = new ProgressiveMediaSource.Factory(() -> new LiveJoinSource(agent, stats))
-                    .createMediaSource(item.buildUpon().setMimeType(MimeTypes.VIDEO_MP2T).build());
-            player.setMediaSource(source);
+            player.setMediaSource(LiveJoinSource.media(url, agent, stats));
+        } else if (!hls && url.contains("/live/")) {                                   // Live buffer off: straight from the provider, with the same sound reader
+            joinStats = null;
+            player.setMediaSource(new ProgressiveMediaSource.Factory(new DefaultDataSource.Factory(this, http), LiveExtractor.FACTORY).createMediaSource(item));
         } else {
             joinStats = null;
             player.setMediaItem(item);

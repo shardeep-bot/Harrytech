@@ -26,6 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+      - name: Test (broken streams through the real player)
+        run: gradle -p androidtv --no-daemon testDebugUnitTest
       - name: Build
         run: |
           # no signing key is kept on GitHub: the .apk is signed again with the owner's own key before it is installed

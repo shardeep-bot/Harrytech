@@ -439,11 +439,12 @@
             } else if (age > 20000) plain();
         }, 200);
     }
+    const starting = () => { const s = $('splash'); return !!s && getComputedStyle(s).visibility !== 'hidden'; };
     function previewSoon(box, msg, id) {
         if (opts.preview === false || pvId === id) return;
         stopPreview(); pvId = id; pvBox = box; msg.textContent = '';
-        const wait = Math.max(900, 3900 - performance.now());          // not under the start-up screen
-        pvTimer = setTimeout(() => {
+        const start = () => {
+            if (starting() && performance.now() < 20000) { pvTimer = setTimeout(start, 300); return; }      // not over the start-up screen, however long that takes
             if (P || menuEl || !box.isConnected || document.hidden) { pvId = null; return; }
             deadWatch(box, msg, id);
             if (window.HTAndroid) {                                    // Android's own player, laid over the box
@@ -453,7 +454,8 @@
                 return;
             }
             playPreview(box, msg, id, false);
-        }, wait);
+        };
+        pvTimer = setTimeout(start, 900);
     }
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { stopPreview(); if (multi) stopTiles(); }
@@ -1747,9 +1749,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.11.3';
+    const APP_VERSION = '1.12.0';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.12.0', date: '27 Dec 2026', notes: [
+            'Google TV: sound keeps playing when a channel changes its sound format while you watch (USA: Fox News does).',
+            'Google TV: every new version is tested against broken channels before it is published.',
+            'No more black box over the start-up animation: the preview waits until it has finished.'] },
         { v: '1.11.3', date: '27 Dec 2026', notes: [
             'Google TV: when the provider restarts a channel while you watch, it plays on instead of losing its sound or stopping.'] },
         { v: '1.11.2', date: '26 Dec 2026', notes: [
