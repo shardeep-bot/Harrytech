@@ -279,7 +279,6 @@
             if (o.hearts) { const hh = h('span', 'heart' + (heartOn('ch', x.id) ? ' on' : ''), heartOn('ch', x.id) ? '♥' : '♡'); hh.addEventListener('click', (e) => { e.stopPropagation(); o.hold(row); }); row.appendChild(hh); }   // Magic Remote pointer
             row._onfocus = () => { g._need(g._els.indexOf(row)); show(x); guideFor(x.id, () => { if (cur === row) show(x); }); if (!moving) previewSoon(box, msg, x.id); };
             row._fav = () => { if (!moving) o.hold(row); };
-            drawTags(row, x.id);
             row._hold = true;
             row.style.gridRow = String(i % g._rows + 1); row.style.gridColumn = String(Math.floor(i / g._rows) + 1);
             g._els[i] = row; g.appendChild(row);
@@ -826,11 +825,6 @@
     /* a channel tile's yellow tags: what the stream turned out to be when it was last watched */
     function drawTags(card, id) {
         const t = seen[id];
-        if (card.classList.contains('frow')) {
-            const old = card.querySelector('.tg'); if (old) old.remove();
-            if (t && t.multi) card.insertBefore(h('span', 'tg', t.multi), card.querySelector('.heart'));
-            return;
-        }
         const box = card.querySelector('.tags'); if (!box) return;
         box.querySelectorAll('.tg').forEach((n) => n.remove());
         if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) box.appendChild(h('span', 'tg', x)); });
@@ -1545,9 +1539,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.8.8';
+    const APP_VERSION = '1.8.9';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.8.9', date: '26 Dec 2026', notes: [
+            'MULTI AUDIO shows beside the resolution tag only, no longer in the channel list.'] },
         { v: '1.8.8', date: '26 Dec 2026', notes: [
             'The Audio button shows a list of sound tracks, and your choice is remembered.',
             'A yellow MULTI AUDIO tag marks channels once played or previewed. Smaller buttons while watching.'] },
