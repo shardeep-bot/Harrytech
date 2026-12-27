@@ -223,6 +223,7 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .pvtags { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 32px; }
 .pvtags b { font-size: 24px; font-weight: 700; color: #fff; margin-left: 6px; }
 .pvtags span { font-size: 20px; font-weight: 800; border-radius: 6px; padding: 2px 8px; background: #ffd12e; color: #000; }
+.pvtags .warn { background: #c62828; color: #fff; }
 .pvt { font-size: 38px; font-weight: 800; margin-top: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvn { font-size: 26px; color: #d8d8d8; margin: 10px 0 14px; min-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvbar { height: 6px; background: #333; border-radius: 3px; } .pvbar i { display: block; height: 6px; background: #e0142c; border-radius: 3px; }
@@ -250,7 +251,6 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .vside h2 { font-size: 31px; line-height: 1.22; margin-top: 16px; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .vbits { font-size: 22px; color: var(--mute); margin-top: 8px; line-height: 1.35; max-height: 58px; overflow: hidden; }
 .vside p { font-size: 25px; line-height: 1.4; color: #d8d8d8; margin-top: 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 15; overflow: hidden; }
-.thanks { font-size: 20px; line-height: 1.4; color: #9a9a9a; margin: -6px 0 16px; max-width: 1500px; }
 .rels { padding-right: 60px; }
 .rels .rel { margin: 0 0 14px; max-width: 1500px; }
 .rels .rel h2 { font-size: 27px; margin: 0 0 4px; }

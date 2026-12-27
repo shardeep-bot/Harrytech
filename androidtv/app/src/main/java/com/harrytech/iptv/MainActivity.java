@@ -25,6 +25,7 @@ import android.widget.FrameLayout;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
@@ -32,10 +33,16 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.audio.AudioRendererEventListener;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -48,6 +55,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Map;
 
 /** The screens are a web page (the same as on the LG TV); the picture is Android's own player, underneath it. */
@@ -84,6 +92,7 @@ public class MainActivity extends Activity {
                 if (tiles[i] == null) continue;
                 any = true;
                 js("tileTime(" + i + "," + (tiles[i].getCurrentPosition() / 1000.0) + ")");
+                js("tileLost(" + i + ",'" + lostSound(tiles[i].getCurrentTracks()) + "','" + lostPicture(tiles[i].getCurrentTracks()) + "')");
                 Format v = tiles[i].getVideoFormat(), a = null;     // from the stream's tracks: a silent picture plays no audio
                 for (Tracks.Group g : tiles[i].getCurrentTracks().getGroups())
                     if (a == null && g.getType() == C.TRACK_TYPE_AUDIO) a = g.getTrackFormat(0);
@@ -399,6 +408,7 @@ public class MainActivity extends Activity {
 
     /* the sound tracks of what is playing, as the page lists them */
     private volatile String audioList = "[]";
+    private String why = "";
 
     private void listAudio(Tracks tracks) {
         JSONArray all = new JSONArray();
@@ -406,7 +416,7 @@ public class MainActivity extends Activity {
             if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
             Format f = g.getTrackFormat(0);
             String type = f.sampleMimeType == null ? "" : f.sampleMimeType;
-            String kind = type.contains("eac3") ? "E-AC-3" : type.contains("ac3") ? "AC-3" : type.contains("mp4a") ? "AAC" : type.contains("mpeg") ? "MP2" : "";
+            String kind = Device.sound(f);
             try {
                 all.put(new JSONObject().put("lang", f.language == null ? "" : f.language).put("kind", kind).put("on", g.isSelected()).put("ok", g.isTrackSupported(0, true)));
             } catch (JSONException e) { return; }
@@ -422,16 +432,60 @@ public class MainActivity extends Activity {
             if (i++ == n) {
                 if (!g.isTrackSupported(0, true)) return;       // no decoder for it: choosing it would stop the channel
                 player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                        .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0)).build());
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0)).build());
                 return;
             }
         }
     }
 
-    /* the device's own decoders first; FFmpeg's for sound the device cannot decode (MP2 on the Chromecast) */
+    /* the device's own decoders first, Dolby untouched over HDMI when the TV takes it, and our own decoder for MP2 */
     private DefaultRenderersFactory renderers() {
-        return new DefaultRenderersFactory(this).setEnableDecoderFallback(true)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        return new DefaultRenderersFactory(this) {
+            @Override
+            protected void buildAudioRenderers(Context context, int mode, MediaCodecSelector selector, boolean fallback, AudioSink sink,
+                                               Handler handler, AudioRendererEventListener listener, ArrayList<Renderer> out) {
+                super.buildAudioRenderers(context, mode, selector, fallback, sink, handler, listener, out);
+                out.add(new Mp2Renderer(handler, listener, sink));
+            }
+        }.setEnableDecoderFallback(true);
+    }
+
+    /* why the player stopped: the server's answer ("403"), "network", "format", "video:H.264", "sound:AAC" */
+    private static String why(PlaybackException error) {
+        for (Throwable t = error; t != null; t = t.getCause())
+            if (t instanceof HttpDataSource.InvalidResponseCodeException) return String.valueOf(((HttpDataSource.InvalidResponseCodeException) t).responseCode);
+        int code = error.errorCode;
+        if (code >= 2000 && code < 3000) return "network";
+        if (code >= 3000 && code < 4000) return "format";
+        if (code >= 5000 && code < 6000) return "sound:";
+        if (code >= 4000 && code < 5000) {
+            Format f = error instanceof ExoPlaybackException ? ((ExoPlaybackException) error).rendererFormat : null;
+            if (f == null) return "video:";
+            return MimeTypes.isAudio(f.sampleMimeType) ? "sound:" + Device.sound(f) : "video:" + Device.picture(f);
+        }
+        return "";
+    }
+
+    /* the picture formats in the stream when the device can show none of them ("" when it can) */
+    private static String lostPicture(Tracks tracks) {
+        String first = "";
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < g.length; i++) if (g.isTrackSupported(i, true)) return "";
+            if (first.isEmpty()) first = Device.picture(g.getTrackFormat(0));
+        }
+        return first;
+    }
+
+    /* the same for sound, in a Multiview picture */
+    private static String lostSound(Tracks tracks) {
+        String first = "";
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            if (g.isTrackSupported(0, true)) return "";
+            if (first.isEmpty()) first = Device.sound(g.getTrackFormat(0));
+        }
+        return first;
     }
 
     private void open(String url, boolean join) {
@@ -452,8 +506,9 @@ public class MainActivity extends Activity {
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
                 .build();
         screen.setPlayer(player);
+        why = "";
         player.addListener(new Player.Listener() {
-            private boolean described, started;
+            private boolean described, started, muted;
 
             @Override
             public void onPlaybackStateChanged(int state) {
@@ -476,7 +531,16 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
-                if (mine == generation) { ready = false; report("error"); }
+                if (mine != generation) return;
+                why = why(error);
+                if (why.startsWith("sound:") && !muted) {                    // only the sound failed: go on with the picture, and say so
+                    muted = true;
+                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
+                    player.prepare();
+                    return;
+                }
+                ready = false;
+                report("error");
             }
         });
         MediaItem item = MediaItem.fromUri(Uri.parse(url));
@@ -511,6 +575,8 @@ public class MainActivity extends Activity {
             o.put("height", player.getVideoSize().height);
             Tracks all = player.getCurrentTracks();
             o.put("soundOnly", all.containsType(C.TRACK_TYPE_AUDIO) && !all.containsType(C.TRACK_TYPE_VIDEO));
+            o.put("lostPicture", lostPicture(all));
+            o.put("why", !why.isEmpty() ? why : joinStats != null ? joinStats.fault : "");
             DecoderCounters c = player.getVideoDecoderCounters();
             o.put("frames", c == null ? 0 : c.renderedOutputBufferCount);
             o.put("dropped", c == null ? 0 : c.droppedBufferCount);
@@ -552,6 +618,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String audioTracks() { return audioList; }
+
+        /** What this device can play, read from the device itself. */
+        @JavascriptInterface
+        public String device() { return Device.describe(MainActivity.this); }
 
         @JavascriptInterface
         public void audioPick(int n) { ui.post(() -> pickAudio(n)); }

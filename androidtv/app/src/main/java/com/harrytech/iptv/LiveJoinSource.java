@@ -29,6 +29,8 @@ final class LiveJoinSource extends BaseDataSource {
     static final class Stats {
         volatile long bytes;
         volatile int joins;
+        /** why nothing comes in: the server's answer ("403"), "network" or "empty"; "" when it does */
+        volatile String fault = "";
     }
 
     private final String agent;
@@ -50,7 +52,7 @@ final class LiveJoinSource extends BaseDataSource {
                 .createMediaSource(new MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(MimeTypes.VIDEO_MP2T).build());
     }
 
-    private static HttpURLConnection connect(String address, String agent) throws IOException {
+    private static HttpURLConnection connect(String address, String agent, Stats stats) throws IOException {
         URL url = new URL(address);
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection c = (HttpURLConnection) url.openConnection();
@@ -58,10 +60,11 @@ final class LiveJoinSource extends BaseDataSource {
             c.setReadTimeout(8000);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", agent);
-            int code = c.getResponseCode();
+            int code;
+            try { code = c.getResponseCode(); } catch (IOException e) { stats.fault = "network"; throw e; }
             String to = c.getHeaderField("Location");
             if (code >= 300 && code < 400 && to != null) { url = new URL(url, to); c.disconnect(); continue; }
-            if (code != 200) { c.disconnect(); throw new IOException("http " + code); }
+            if (code != 200) { stats.fault = String.valueOf(code); c.disconnect(); throw new IOException("http " + code); }
             return c;
         }
         throw new IOException("too many redirects");
@@ -91,16 +94,20 @@ final class LiveJoinSource extends BaseDataSource {
             while (!stopped) {
                 long got = 0;
                 try {
-                    if (connection == null) { connection = connect(address, agent); stats.joins++; }
+                    if (connection == null) { connection = connect(address, agent, stats); stats.joins++; }
                     try (InputStream in = connection.getInputStream()) {
                         int n;
                         while (!stopped && (n = in.read(buffer)) != -1) {
                             got += n;
                             stats.bytes += n;
+                            stats.fault = "";
                             splicer.feed(buffer, n);
                         }
+                        if (got == 0) stats.fault = "empty";
                     }
-                } catch (IOException | RuntimeException e) { /* closed or failed: open again */ }
+                } catch (IOException | RuntimeException e) {                 // closed or failed: open again
+                    if (got == 0 && stats.fault.isEmpty() && !stopped) stats.fault = "empty";
+                }
                 HttpURLConnection old = connection;
                 connection = null;
                 if (old != null) old.disconnect();
@@ -126,7 +133,7 @@ final class LiveJoinSource extends BaseDataSource {
         uri = spec.uri;
         transferInitializing(spec);
         // the first connection is made here, so a refused stream is reported to the player as an error
-        HttpURLConnection first = connect(uri.toString(), agent);
+        HttpURLConnection first = connect(uri.toString(), agent, stats);
         reader = new Reader(uri.toString(), first);
         reader.start();
         head = null;

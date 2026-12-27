@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.SurfaceTexture;
+import android.os.Handler;
 import android.os.SystemClock;
 import android.view.Surface;
 
@@ -15,9 +16,12 @@ import androidx.media3.common.Player;
 import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.audio.AudioRendererEventListener;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.ForwardingAudioSink;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig;
 import androidx.test.core.app.ApplicationProvider;
 
@@ -89,7 +93,10 @@ public class PlayerTest {
     }
 
     /** null in the list: the server says 503 */
-    private static Run play(String what, double seconds, byte[]... connections) throws Exception {
+    private static Run play(String what, double seconds, byte[]... connections) throws Exception { return play(what, false, seconds, connections); }
+
+    /** own: only the app's own sound decoder, as on a device without one for MP2 */
+    private static Run play(String what, boolean own, double seconds, byte[]... connections) throws Exception {
         final Run r = new Run();
         final AtomicInteger n = new AtomicInteger();
         final ServerSocket web = new ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"));
@@ -117,6 +124,9 @@ public class PlayerTest {
         Context c = ApplicationProvider.getApplicationContext();
         ExoPlayer p = new ExoPlayer.Builder(c, new DefaultRenderersFactory(c) {
             @Override protected AudioSink buildAudioSink(Context x, boolean f, boolean s) { return new Speaker(super.buildAudioSink(x, f, s), r); }
+            @Override protected void buildAudioRenderers(Context x, int mode, MediaCodecSelector m, boolean fallback, AudioSink sink, Handler h, AudioRendererEventListener l, ArrayList<Renderer> out) {
+                if (own) out.add(new Mp2Renderer(h, l, sink)); else super.buildAudioRenderers(x, mode, m, fallback, sink, h, l, out);
+            }
         }).build();
         SurfaceTexture t = new SurfaceTexture(1);
         p.setVideoSurface(new Surface(t));
@@ -166,6 +176,13 @@ public class PlayerTest {
         Run r = play("like Fox News", 60, Streams.join(a24, spell, Streams.stamp(a24, (t, s) -> -100)));
         plays(r, 60, 6);
         assertEquals(java.util.Arrays.asList(24000, 48000, 24000), r.rates.subList(0, 3));
+    }
+
+    @Test public void ownMp2Decoder() throws Exception {
+        byte[] m = Streams.load("soundmp2.ts");
+        Run r = play("MP2 with our own decoder", true, 40, m, Streams.stamp(m, (t, s) -> -100));
+        plays(r, 40, 2);
+        assertEquals(48000, (int) r.rates.get(0));
     }
 
     @Test public void serverRefusesForAWhile() throws Exception { plays(play("503 in between", 20, Streams.part(a48, 0, .5), null, null, a48), 20, 1); }

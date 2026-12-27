@@ -40,7 +40,7 @@
     /* ---------- helpers ---------- */
     function h(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
     function clear(e) { while (e.firstChild) e.removeChild(e.firstChild); return e; }
-    function toast(t) { const e = $('toast'); e.textContent = t; e.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add('hidden'), 2600); }
+    function toast(t, ms) { const e = $('toast'); e.textContent = t; e.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add('hidden'), ms || 2600); }
     const isHi = (n) => /hindi|bollywood|india|^[^a-z0-9]*in[^a-z0-9]/i.test(String(n || ''));
     const clean = (s) => String(s || '').replace(/[ᴺᵉʷᵂ]+/g, '').replace(/\s+/g, ' ').trim();
     const b64 = (s) => { try { return decodeURIComponent(escape(atob(String(s || '')))); } catch (e) { return String(s || ''); } };
@@ -370,16 +370,26 @@
     /* a dead channel often just never answers: no picture and nothing arriving after this long gets the red dot
        (it is still tried, and the dot goes if it plays after all) */
     const DEAD_AFTER = 8000;
-    let pvDead = null, pvSeen = false;
+    let pvDead = null, pvSeen = false, pvWhy = '', pvLost = '', pvSince = 0;
+    /* Google TV: a preview without sound or picture because of this device says so beside it */
+    function previewLimits(s) {
+        if (s.why && !/^sound:/.test(s.why) && !pvSeen) { pvWhy = pvWhy && !/^video:/.test(s.why) ? pvWhy : s.why; return; }
+        if (s.ready !== 4 || !(s.time > 0)) return;
+        if (!pvSince) pvSince = Date.now();
+        if (Date.now() - pvSince < 1500) return;
+        const m = missing(s.lostPicture, s.why || ''), side = main.querySelector('.favside .pvtags');
+        if (m.picture && pvMsg) pvMsg.textContent = m.picture;
+        if (m.tag !== pvLost) { pvLost = m.tag; if (side) sideTags(side, pvId); }
+    }
     const arriving = () => !!(live && fillTimer && live.queued() > 0);
-    window.HTPreviewState = (name, s) => { if (pvNative && pvId !== null && s && s.ready === 4) { previewSize(pvId, s.width, s.height); if (pvMsg && s.time > 0) audioOnly('v' + pvId, pvMsg, !!s.soundOnly); } if (name === 'playing' && pvNative && pvId !== null) { pvSeen = true; if (pvBox) pvMsg.textContent = ''; setDead(pvId, false); } };
+    window.HTPreviewState = (name, s) => { if (pvNative && pvId !== null && s) previewLimits(s); if (pvNative && pvId !== null && s && s.ready === 4) { previewSize(pvId, s.width, s.height); if (pvMsg && s.time > 0) audioOnly('v' + pvId, pvMsg, !!s.soundOnly); } if (name === 'playing' && pvNative && pvId !== null) { pvSeen = true; if (pvBox) pvMsg.textContent = ''; setDead(pvId, false); } };
     let pvMsg = null;
     function deadWatch(box, msg, id) {
-        clearTimeout(pvDead); pvSeen = false; pvMsg = msg;
+        clearTimeout(pvDead); pvSeen = false; pvMsg = msg; pvWhy = ''; pvLost = ''; pvSince = 0;
         pvDead = setTimeout(() => {
             if (pvId !== id || P || !box.isConnected || document.hidden) return;
             if (window.HTAndroid ? pvSeen : (pvVideo && pvVideo.currentTime > 0) || arriving()) return;
-            msg.textContent = 'No preview for this channel'; setDead(id, true);
+            msg.textContent = whyText(window.HTAndroid ? pvWhy : '') || 'No preview for this channel'; setDead(id, true);
         }, DEAD_AFTER);
     }
     /* what keeps a preview going: started afresh when it ends, fails or stands still */
@@ -553,6 +563,13 @@
             const kind = /joc/i.test(type) ? 'atmos' : type;
             t.fmt = { w: w, h: ht, sound: soundOf(kind + (channels ? ' ' + channels + ' ch' : '')), hdr: transfer === 6 ? 'HDR' : transfer === 7 ? 'HLG' : '' };
             tileTags(i);
+        },
+        lost: (i, sound, picture) => {                                      // Android: formats this device cannot play
+            const t = multi && multi.tiles[i]; if (!t || !t.native) return;
+            t.el.classList.toggle('nosound', !!sound);
+            if (picture) t.msg.textContent = 'No picture: this device cannot play ' + picture + ' video.';
+            if (sound && multi.sound === i && t.toldSound !== sound) { t.toldSound = sound; toast('No sound: ' + noSoundText(sound), 7000); }
+            if (multi.sound !== i) t.toldSound = '';
         }
     };
     function softStart(i, again) {
@@ -898,6 +915,7 @@
         clear(el); const t = seen[id];
         if (t) [t.res, t.sound, t.hdr, t.multi].forEach((x) => { if (x) el.appendChild(h('span', '', x)); });
         if (pvSize && pvSize.id === id && pvId === id) el.appendChild(h('b', '', pvSize.w + ' \u00d7 ' + pvSize.h));
+        if (pvLost && pvId === id) el.appendChild(h('span', 'warn', pvLost));
     }
     /* the preview knows the picture's size too: the tag is there without having watched full screen */
     function previewSize(id, w, ht) {
@@ -1269,6 +1287,20 @@
     }
 
     /* ---------- Help: a topic on the left, its picture (help/*.jpg, made with made-up channels) and a few lines on the right ---------- */
+    /* read from the device, so another or newer one gives its own list */
+    function deviceText() {
+        let d = {}; try { d = JSON.parse(window.HTNative.device()); } catch (e) { /* not known */ }
+        const v = d.pictures || [], a = d.sounds || [], names = (l) => l.map((x) => x[0]).join(', '), by = (w) => a.filter((x) => x[1] === w), out = [];
+        if (!v.length && !a.length) return ['This device did not say what it can play. The app tries every channel and tells you when something is missing.'];
+        out.push('This list comes from ' + (d.model || 'the device') + ' itself. A more capable device plays more, without changing anything.');
+        const can = v.filter((x) => x[1]), not = v.filter((x) => !x[1]);
+        if (can.length) out.push('Picture, up to (pictures a second): ' + can.map((x) => x[0] + ' ' + x[1]).join(', ') + '.');
+        if (not.length) out.push('No picture from: ' + names(not) + '.');
+        if (by('yes').length) out.push('Sound: ' + names(by('yes')) + '.');
+        if (by('hdmi').length) out.push('Sound played by your TV or sound bar: ' + names(by('hdmi')) + '.');
+        if (by('no').length) out.push('No sound from: ' + names(by('no')) + '. If a channel has another sound track, the app plays that one.');
+        return out;
+    }
     function helpTopics() {
         const tv = !window.HTAndroid, hold = tv ? 'Hold OK (or press the red button)' : 'Hold OK';
         const list = [
@@ -1287,6 +1319,7 @@
             ['player', 'While watching', ['Left / Right: previous or next channel. In a film or series: 10 seconds back or forward.',
                 'Down opens the buttons (favourite, picture size, stats, smart buffer), Up closes them. Back stops.',
                 tv ? 'Info shows stream details; the red button adds a favourite.' : 'Choose Stats for stream details.']],
+            ...(tv ? [] : [['', 'What this device can play', deviceText()]]),
             ['buffer', 'Live buffer and Smart buffer', ['Live buffer (on by default) keeps a few seconds in hand and rejoins a dropped stream. Leave it on.',
                 'Smart buffer collects up to 20 seconds before the picture starts: for shaky channels. Slower to start, and further behind live.',
                 'Switch Smart buffer from the buttons while watching, or both in Settings.']],
@@ -1317,7 +1350,7 @@
             const img = h('img'), title = h('h2'), ul = h('ul'); pane.appendChild(img); pane.appendChild(title); pane.appendChild(ul);
             helpTopics().forEach((t) => {
                 const b = onClick(h('div', 'htop', t[1]), () => { /* shown as soon as it is highlighted */ });
-                b._onfocus = () => { Array.prototype.forEach.call(list.children, (x) => x.classList.toggle('on', x === b)); img.src = 'help/' + t[0] + '.jpg'; title.textContent = t[1]; clear(ul); t[2].forEach((x) => ul.appendChild(h('li', '', x))); };
+                b._onfocus = () => { Array.prototype.forEach.call(list.children, (x) => x.classList.toggle('on', x === b)); img.style.display = t[0] ? '' : 'none'; if (t[0]) img.src = 'help/' + t[0] + '.jpg'; title.textContent = t[1]; clear(ul); t[2].forEach((x) => ul.appendChild(h('li', '', x))); };
                 list.appendChild(b);
             });
             setFocus(list.firstChild);
@@ -1642,13 +1675,11 @@
                 ['Connections', 'The app connects to the servers in your playlists and to the logo, poster and stream addresses they list. Those providers see your IP address and what you request.'],
                 ['Delete', 'Remove a playlist on the Playlists screen, or delete the app to remove everything.'],
                 ['No guarantee', 'Playback depends on your provider, network and TV. The app is provided as it is. Your legal rights as a consumer are not affected.'],
-                ['Credits', window.HTAndroid ? 'Includes AndroidX Media3 (Apache License 2.0), Jellyfin\u2019s Media3 FFmpeg decoder (GNU General Public License 3.0, github.com/jellyfin/jellyfin-androidx-media) and FFmpeg (LGPL 2.1, ffmpeg.org). Source code of this app: github.com/shardeep-bot/Harrytech.' : 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
+                ['Credits', window.HTAndroid ? 'Includes AndroidX Media3 (Apache License 2.0).' : 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
             const ok = onClick(h('div', 'btn alt', 'Back'), () => back()); main.appendChild(ok); setFocus(ok);
         },
         news() {
             main.appendChild(h('h1', '', "What's new"));
-            if (window.HTAndroid) main.appendChild(h('p', 'thanks', 'With thanks to the free software in this app: Jellyfin\u2019s Media3 FFmpeg decoder (GPL 3.0), FFmpeg (ffmpeg.org, LGPL 2.1) and AndroidX Media3 (Apache 2.0). '
-                + 'This app\u2019s source code: github.com/shardeep-bot/Harrytech'));
             const all = h('div', 'rels'); main.appendChild(all);
             RELEASES.some((r, i) => {
                 const b = h('div', 'rel'); b.appendChild(h('h2', '', 'Version ' + r.v + (i === 0 ? '   (this one)' : '') + (r.date ? '   ' + r.date : '')));
@@ -1759,9 +1790,13 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.12.2';
+    const APP_VERSION = '1.13.0';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.0', date: '27 Dec 2026', notes: [
+            'Google TV: the app says what is wrong: no sound or picture because this device cannot play the format, a sound track that is not supported, or a provider that refuses or sends nothing.',
+            'Google TV: Help > What this device can play. It is read from the device, so a newer one plays more by itself.',
+            'Google TV: MP2 sound plays with the app\u2019s own decoder; Dolby plays when your TV or sound bar accepts it.'] },
         { v: '1.12.2', date: '27 Dec 2026', notes: [
             'Google TV: a channel with faulty time stamps settles faster when the fault comes back.'] },
         { v: '1.12.1', date: '27 Dec 2026', notes: [
@@ -1779,7 +1814,7 @@
         { v: '1.11.1', date: '26 Dec 2026', notes: [
             'A channel that sends sound without a picture now says "Audio only", in the preview and in full screen.'] },
         { v: '1.11.0', date: '26 Dec 2026', notes: [
-            'Google TV: MP2 and Dolby sound now play on any screen, with a free decoder built in. No more silent channels because of these.',
+            'Google TV: MP2 and Dolby sound on any screen (Dolby until 1.13.0).',
             'The resolution shows again when a preview grows to full screen, and the preview shows its quality tag without watching first.'] },
         { v: '1.10.2', date: '26 Dec 2026', notes: [
             'Google TV: channels whose sound and picture carry different times (such as FOX CRIC 501) now play with Live buffer on.'] },
@@ -1872,7 +1907,7 @@
             opts.smart = !opts.smart;  S.set('opts', opts);
             const bi = P.bi, bf = P.bf; toast('Smart buffer ' + (opts.smart ? 'on' : 'off'));
             playLive(P.list, P.idx); P.bi = bi; P.bf = bf; showBar(true); } };
-        const tracks = audioTracks(), extra = tracks.length > 1 ? [{ t: 'Audio: ' + (tracks.find((x) => x.on) || tracks[0]).name, go() { openAudio(); } }] : [];
+        const tracks = audioTracks(), extra = tracks.length > 1 || tracks.some((x) => !x.ok) ? [{ t: 'Audio: ' + (tracks.every((x) => !x.ok) ? 'not supported' : (tracks.find((x) => x.on) || tracks[0]).name), go() { openAudio(); } }] : [];
         if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB, sbB].concat(extra);
         return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
             { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB].concat(extra);
@@ -2020,6 +2055,8 @@
     const audioIndex = (key) => { const k = audioKept(key); return k ? k.i : undefined; };
     function keepAudio(key, i, lang) { const m = S.get(own('audio'), {}); m[key] = { i: i, lang: lang || '' }; S.set(own('audio'), m); }
     const LANGUAGES = { eng: 'English', dut: 'Dutch', nld: 'Dutch', hin: 'Hindi', ger: 'German', deu: 'German', fre: 'French', fra: 'French', spa: 'Spanish', ita: 'Italian', por: 'Portuguese', pol: 'Polish', tur: 'Turkish', ara: 'Arabic', pan: 'Punjabi', urd: 'Urdu', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', ben: 'Bengali', rus: 'Russian', swe: 'Swedish', nor: 'Norwegian', dan: 'Danish' };
+    /* Android gives two letters */
+    Object.entries({ en: 'eng', nl: 'dut', hi: 'hin', de: 'ger', fr: 'fre', es: 'spa', it: 'ita', pt: 'por', pl: 'pol', tr: 'tur', ar: 'ara', pa: 'pan', ur: 'urd', ta: 'tam', te: 'tel', ml: 'mal', kn: 'kan', bn: 'ben', ru: 'rus', sv: 'swe', no: 'nor', da: 'dan' }).forEach((x) => { LANGUAGES[x[0]] = LANGUAGES[x[1]]; });
     function audioTracks() {
         let list = [];
         try {
@@ -2030,7 +2067,7 @@
             } else if (vid.audioTracks) list = Array.from(vid.audioTracks).map((x) => ({ lang: x.language, kind: x.label, on: x.enabled }));
         } catch (e) { list = []; }
         return list.map((x, i) => { const l = String(x.lang || '').toLowerCase(), name = LANGUAGES[l] || (l && l !== 'und' ? l.toUpperCase() : 'Track ' + (i + 1));
-            return { name: name, lang: l, label: name + (x.kind ? ' \u00b7 ' + x.kind : ''), on: !!x.on, ok: x.ok !== false }; });
+            return { name: name, lang: l, kind: x.kind || '', label: name + (x.kind ? ' \u00b7 ' + x.kind : ''), on: !!x.on, ok: x.ok !== false }; });
     }
     /* the track chosen last time, for the players that list the tracks themselves (the buffers are opened with it already) */
     function applyAudio() {
@@ -2043,7 +2080,7 @@
     }
     function chooseAudio(i) {
         const t = audioTracks(); if (!t[i]) return;
-        if (!t[i].ok) { toast('This sound format is not supported on this TV'); return; }       // picking it would stop the channel
+        if (!t[i].ok) { toast(t[i].name + ' cannot be played: ' + noSoundText(t[i].kind), 7000); return; }       // picking it would stop the channel
         keepAudio(playKey(), i, t[i].lang); toast('Sound: ' + t[i].label);
         if (window.HTAndroid) { window.HTNative.audioPick(i); setTimeout(drawBar, 500); return; }
         if (P.type === 'live' && (P.relay || live)) {                       // the stream is opened again with that track
@@ -2054,7 +2091,7 @@
     let audioBox = null;
     function closeAudio() { if (audioBox) { audioBox.remove(); audioBox = null; } }
     function openAudio() {
-        const t = audioTracks(); if (t.length < 2) return;
+        const t = audioTracks(); if (t.length < 2 && !t.some((x) => !x.ok)) return;
         closeAudio(); const box = h('div', 'alist'); box.appendChild(h('h3', '', 'Sound')); audioBox = box;
         let at = Math.max(0, t.findIndex((x) => x.on));
         const rows = t.map((x, i) => {
@@ -2166,6 +2203,7 @@
             const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
     }
     function startVideo(src, plain) {
+        if (P && !P.born) P.born = Date.now();                       // the no-answer message counts from here
         P.src = src; pmsg.classList.add('hidden'); killHls();
         const M = window.mpegts, can = !!(M && window.HTLive && window.fetch && M.isSupported());
         const notTs = isM3u() && !/\.ts(\?|$)/i.test(src);
@@ -2296,6 +2334,49 @@
         if (q.droppedVideoFrames - h.d > 80 && q.droppedVideoFrames - h.d > q.totalVideoFrames - h.s) { P.heavyTold = true; toast('This channel is too heavy for this device to play smoothly. Try an HD version of it.'); }
         P.heavy = { at: now, s: q.totalVideoFrames, d: q.droppedVideoFrames };
     });
+    /* Google TV: what this device cannot play is said in words; the player tells which format it is, nothing is guessed per model */
+    const SOUNDS = { 'AC-3': 'Dolby Digital', 'E-AC-3': 'Dolby Digital Plus', TrueHD: 'Dolby TrueHD' };
+    function noSoundText(kind) {
+        const dolby = /AC-3|TrueHD|DTS|AC-4/.test(kind);
+        return 'this device cannot play ' + (SOUNDS[kind] || kind || 'this kind of') + ' sound' + (dolby ? '. It needs a TV or sound bar that accepts it.' : '.');
+    }
+    function whyText(why, title) {
+        const it = title ? 'title' : 'channel';
+        if (why === '401' || why === '403') return 'Your provider refused this ' + it + ' (' + why + '). It may be in use on another device, or not in your subscription.';
+        if (why === '404') return 'Your provider does not have this ' + it + ' right now (404).';
+        if (/^\d+$/.test(why)) return 'Your provider has a problem with this ' + it + ' (' + why + ').';
+        if (why === 'network') return 'Your provider cannot be reached. Check the internet connection.';
+        if (why === 'empty') return 'Your provider sends nothing for this ' + it + ' right now.';
+        if (why === 'format') return 'This ' + it + ' is damaged, or in a format this device cannot play.';
+        if (/^video:/.test(why)) return 'This device cannot play the picture of this ' + it + (why.length > 6 ? ' (' + why.slice(6) + ').' : '.');
+        return '';
+    }
+    const NEXT = ' Press left or right for another one.';
+    /* what is missing from something that plays: { picture, sound } in words, '' when nothing is */
+    function missing(lostPicture, why) {
+        const t = audioTracks(), out = { picture: '', sound: '', tag: '' };
+        if (lostPicture) out.picture = 'No picture: this device cannot play ' + lostPicture + ' video.';
+        if (/^sound:/.test(why)) { out.sound = 'No sound: ' + noSoundText(why.slice(6)); out.tag = 'NO SOUND'; }
+        else if (!t.length) { out.sound = 'No sound: none was found in this stream.'; out.tag = 'NO SOUND'; }
+        else if (t.every((x) => !x.ok)) { out.sound = 'No sound: ' + noSoundText(t[0].kind); out.tag = 'NO SOUND: ' + (t[0].kind || '?'); }
+        return out;
+    }
+    vid.addEventListener('timeupdate', () => {
+        if (!window.HTAndroid || !P || vid.paused || vid.readyState < 3 || !(vid.currentTime > 0)) return;
+        if (!P.checkAt) { P.checkAt = Date.now(); return; }
+        if (Date.now() - P.checkAt < 2500) return;                    // the tracks are known, and the kept one is chosen, by now
+        const m = missing(vid.lostPicture, vid.why), t = audioTracks();
+        if (m.picture && pmsg.textContent !== m.picture) { pmsg.textContent = m.picture; pmsg.classList.remove('hidden'); }
+        else if (!m.picture && /^No picture:/.test(pmsg.textContent)) { pmsg.textContent = ''; pmsg.classList.add('hidden'); }
+        let say = m.sound;
+        if (!say) {                                                    // another track plays than the first one, or the one chosen before
+            const k = audioKept(playKey()), on = t.find((x) => x.on), want = (k && ((k.lang && t.find((x) => x.lang === k.lang)) || t[k.i])) || t[0];
+            if (on && want && !want.ok) say = want.name + (want.kind ? ' (' + want.kind + ')' : '') + ' sound is not supported on this device. You hear ' + on.label + '.';
+        }
+        if (say === (P.soundSaid || '')) return;
+        P.soundSaid = say; if (say) toast(say, 8000);
+        if (!pbar.classList.contains('hidden')) drawBar();
+    });
     /* a channel that sends sound and no picture says so, instead of a black screen (after 4 s of playing: the picture's size comes a moment late) */
     const AUDIO_ONLY = 'Audio only: this channel sends no picture right now';
     let aoFor = null, aoSince = 0;
@@ -2336,7 +2417,7 @@
     /* a preview whose box has left the screen (another tab or page) stops at once */
     new MutationObserver(() => { if (pvBox && !pvBox.isConnected && (pvVideo || pvNative)) stopPreview(); }).observe(main, { childList: true, subtree: true });
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
-    vid.addEventListener('playing', () => { pmsg.classList.add('hidden'); setTimeout(applyAudio, 800); if (P && P.type === 'live') { P.played = true; setDead(P.id, false); } });
+    vid.addEventListener('playing', () => { pmsg.classList.add('hidden'); setTimeout(applyAudio, 800); if (P) P.fault = ''; if (P && P.type === 'live') { P.played = true; setDead(P.id, false); } });
     vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });
     vid.addEventListener('timeupdate', () => { if (P && P.type === 'file' && !pbar.classList.contains('hidden')) drawBar(); });
     vid.addEventListener('ended', () => {
@@ -2348,11 +2429,13 @@
     });
     vid.addEventListener('error', () => {
         if (!P) return;
+        if (vid.why && (!P.fault || /^video:/.test(vid.why))) P.fault = vid.why;                 // the first reason counts, unless the picture is the reason
         if (P.type === 'live' && P.relay) { if (vid.error && vid.error.code === 4) markAppOnly(P.id); relayFail('the TV player refused the relay stream'); return; }
         if (P.type === 'live' && P.smooth) { plainLive('player: video error'); return; }
         if (P.type === 'live' && P.tried === 0 && !(opts.live !== 'hls' && noHls())) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
         if (P.type === 'live' && !P.played) setDead(P.id, true);
-        pmsg.textContent = P.type === 'live' ? 'This channel will not play. Press up or down for another one.' : 'This title will not play on the TV (' + P.mk.ext + ').'; pmsg.classList.remove('hidden'); showBar();
+        const why = whyText(P.fault || vid.why || '', P.type !== 'live');
+        pmsg.textContent = P.type === 'live' ? (why || 'This channel will not play.') + NEXT : why || 'This title will not play on the TV (' + P.mk.ext + ').'; pmsg.classList.remove('hidden'); showBar();
     });
     $('player').addEventListener('mousemove', () => { if (P) showBar(P.bf); });
     $('player').addEventListener('click', () => { if (P) showBar(); });
@@ -2363,8 +2446,9 @@
         if (!P || P.type !== 'live') { wdPos = -1; return; }
         const t = vid.currentTime, now = Date.now();
         if (!P.born) P.born = now;
-        if (!P.played && !(t > 0) && now - P.born >= DEAD_AFTER && !dead[P.id] && !arriving()) {
-            setDead(P.id, true); pmsg.textContent = 'This channel does not answer. Press up or down for another one.'; pmsg.classList.remove('hidden'); showBar();
+        if (!P.played && !(t > 0) && now - P.born >= DEAD_AFTER && !P.deadTold && !arriving()) {
+            P.deadTold = true;
+            setDead(P.id, true); pmsg.textContent = (whyText(vid.why || P.fault || '') || 'This channel does not answer.') + NEXT; pmsg.classList.remove('hidden'); showBar();
         }
         if (vid.paused && !P.bf && vid.readyState > 2) { wdPos = t; wdAt = now; return; }
         if (mp && P.smooth && t === wdPos && now - wdAt >= 3000) { const b = vid.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) > t + 0.05) { vid.currentTime = b.start(i) + 0.05; return; } }   // step over a hole

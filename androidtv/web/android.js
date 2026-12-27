@@ -33,6 +33,8 @@
     def('readyState', function () { return s.ready; });
     def('videoWidth', function () { return s.width; });
     def('soundOnly', function () { return !!s.soundOnly; });                 // the stream itself carries no picture
+    def('why', function () { return s.why || ''; });                         // why nothing plays, or why the sound was left out
+    def('lostPicture', function () { return s.lostPicture || ''; });         // the picture's format, when this device cannot show it
     def('videoHeight', function () { return s.height; });
     def('buffered', function () {
         var has = s.ready > 0 || s.ahead > 0;
@@ -50,6 +52,7 @@
         tileState: function (i, what) { if (window.HTTiles) window.HTTiles.state(i, what); },
         tileTime: function (i, at) { if (window.HTTiles) window.HTTiles.time(i, at); },
         tileFormat: function (i, w, h, type, channels, transfer) { if (window.HTTiles) window.HTTiles.format(i, w, h, type, channels, transfer); },
+        tileLost: function (i, sound, picture) { if (window.HTTiles) window.HTTiles.lost(i, sound, picture); },
         exit: function () { if (opened) { N.close(); opened = false; } N.exit(); },
         on: function (name, state) {
             if (!opened) { if (window.HTPreviewState) window.HTPreviewState(name, state); return; }   // the preview's player, or a late word from a closed stream
