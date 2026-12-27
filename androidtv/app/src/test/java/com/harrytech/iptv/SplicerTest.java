@@ -87,6 +87,16 @@ public class SplicerTest {
         assertTrue("jumps left: " + jumps, jumps <= 6);
     }
 
+    @Test public void aSecondSpellIsMendedSooner() {
+        byte[] in = Streams.stamp(good, (t, s) -> Streams.jumps(3, 7, 0).shift(t, s) + Streams.jumps(12, 20, 0).shift(t, s));
+        int late = 0;
+        List<Double> l = read(through(in)).picture;
+        double from = l.get(0);
+        for (int i = 1; i < l.size(); i++) if (l.get(i) - l.get(i - 1) > .1 && l.get(i) - from > 9) late++;
+        System.out.println("jumps left in the second spell: " + late);
+        assertTrue("jumps left in the second spell: " + late, late <= 2);
+    }
+
     @Test public void jumpsInThePictureAloneStay() {
         byte[] in = Streams.stamp(good, (t, s) -> s ? 0 : Streams.jumps(4, 9, 0).shift(t, false));
         double a = 0, b = 0;
@@ -126,12 +136,12 @@ public class SplicerTest {
         runsOn("rubbish", through(Streams.join(Streams.part(good, 0, .3), junk, Streams.part(good, .3, .6), junk, Streams.part(good, .6, 1))), 1);
     }
 
-    /** 1000 random mixes of everything above */
+    /** 5000 random mixes of everything above */
     @Test public void randomMixes() {
         Random z = new Random(2026);
         byte[][] all = { at(-100), at(-80), at(4900), Streams.stamp(good, (t, s) -> s ? -77 : 0), Streams.stamp(good, Streams.jumps(2, 22, 0)), Streams.stamp(good, (t, s) -> s ? 40 : 0), at(Streams.WRAP / 90000.0 - 110) };
         int gaps = 0;
-        for (int n = 0; n < 1000; n++) {
+        for (int n = 0; n < 5000; n++) {
             byte[][] con = new byte[1 + z.nextInt(3)][];
             StringBuilder log = new StringBuilder("mix " + n + ":");
             for (int c = 0; c < con.length; c++) {
@@ -145,7 +155,7 @@ public class SplicerTest {
             if (worst > 1) gaps++;
             assertTrue(log + " ends out of step " + r.lead.get(r.lead.size() - 1), Math.abs(r.lead.get(r.lead.size() - 1)) < 2.5);
         }
-        System.out.println("random mixes with a sound gap over a second: " + gaps + " of 1000");
-        assertTrue("too many gaps: " + gaps, gaps < 60);
+        System.out.println("random mixes with a sound gap over a second: " + gaps + " of 5000");
+        assertTrue("too many gaps: " + gaps, gaps < 50);
     }
 }

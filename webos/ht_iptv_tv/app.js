@@ -1759,9 +1759,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.12.1';
+    const APP_VERSION = '1.12.2';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.12.2', date: '27 Dec 2026', notes: [
+            'Google TV: a channel with faulty time stamps settles faster when the fault comes back.'] },
         { v: '1.12.1', date: '27 Dec 2026', notes: [
             'Google TV: after leaving with Home, the channel you were watching plays again when you come back.',
             'A channel that is too heavy for the device says so.'] },

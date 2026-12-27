@@ -62,6 +62,7 @@ final class Splicer {
     private final ArrayList<Long> bases = new ArrayList<>(Collections.singletonList(0L));    // per age: what is added to its numbers
     private int behind;                                                               // connections in a row that never reached what was passed on already
     private long pictureOut = -1;                                                     // the last picture's time, as passed on
+    private boolean spells;                                                           // this channel does it: the next spell is mended from its second jump
     private double step;                                                              // one picture's time
     private long picture = -1;                                                        // the newest picture's time on this connection
     private boolean hasVideo;
@@ -165,9 +166,9 @@ final class Splicer {
 
     private static void note(ArrayDeque<Long> jumps, long t) { jumps.addLast(t); }
 
-    private static boolean often(ArrayDeque<Long> jumps, long now) {
+    private boolean often(ArrayDeque<Long> jumps, long now) {
         while (!jumps.isEmpty() && Math.abs(diff(now, jumps.peekFirst())) > LATELY) jumps.removeFirst();
-        return jumps.size() >= OFTEN;
+        return jumps.size() >= (spells ? 1 : OFTEN);
     }
 
     private static boolean newAge(double d) { return d < -BACK || d > AHEAD; }
@@ -191,6 +192,7 @@ final class Splicer {
                 else if (d > JUMP && d <= LONGEST && step > 0 && d > 4 * step) {
                     note(pictureJumps, t);
                     if (often(pictureJumps, t) & often(soundJumps, t)) {
+                        spells = true;
                         removed += Math.round((d - step) * 90000);
                         cuts.addLast(new long[] { t, removed });
                         if (cuts.size() > 200) before = cuts.removeFirst()[1];
@@ -209,7 +211,7 @@ final class Splicer {
     private long placeIn(int age, long t) {
         long out = 0;
         if (age == bases.size() - 1) { out = before; for (long[] c : cuts) { if (diff(t, c[0]) < 0) break; out = c[1]; } }
-        return t + bases.get(age) - out;
+        return ((t + bases.get(age) - out) % WRAP + WRAP) % WRAP;                     // never negative: that means 'none' elsewhere
     }
 
     /* 'sure': it fits the picture it came with, so it is of the newest age; otherwise of whichever carries the sound on best */
@@ -237,6 +239,7 @@ final class Splicer {
         double d = s.rawEnd < 0 || len == 0 ? 0 : diff(t, s.rawEnd);
         if (d > JUMP && d <= LONGEST) note(soundJumps, t);
         if (s.mended && s.exact && len > 0 && Math.abs(diff(to, s.end)) < 0.25) to = s.end;      // the sound runs on: no small steps in it
+        else if (over > 0.001) to = s.end;                                            // a small overlap: straight after it
         if (to != own) move(p, to - own);
         s.rawEnd = len == 0 ? -1 : t + len;
         s.exact = len > 0;                                                            // else its length is not known: the end is where it began
