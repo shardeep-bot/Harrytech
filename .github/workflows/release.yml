@@ -34,6 +34,8 @@ jobs:
             VER=$(python3 -c "import json;print(json.load(open('$f'))['version'])")
             TITLE=$(python3 -c "import json;print(json.load(open('$f'))['title'])")
             TAG="$ID@$VER"
+            # HT IPTV stays at 0.7.7 at the owner's wish: no newer release, so the Store offers no update (HT IPTV Pro goes on)
+            if [ "$ID" = ht_iptv ]; then echo "$TAG not released: HT IPTV stays at 0.7.7"; continue; fi
             if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG exists, skipped"; continue; fi
             # apps that carry the map data (shared/data_info.js) say in the notes when it was refreshed and how much it holds
             DATA=$(python3 - "$f" <<'EOF'
