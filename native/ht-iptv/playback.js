@@ -124,7 +124,7 @@ function createPlayback(o) {
         if (prefs.even) sink.ctl(id, 'even on');   // the player lays the channel's DVB subtitles over the picture unless told
         const res = r.res;
         c.lastData = now(); c.gotData = false; c.held = false;
-        if (c.buffer) c.cushion = createCushion({ seconds: c.buffer, now, write: (b) => sink.data(id, b), drain: (fn) => sink.drain(id, fn) });
+        if (c.buffer) c.cushion = createCushion({ seconds: c.buffer, track: c.track, now, write: (b) => sink.data(id, b), drain: (fn) => sink.drain(id, fn) });
         listen(c, id, res);
     }
     /** one connection's bytes to the player, straight or through the cushion */
@@ -329,6 +329,7 @@ function createPlayback(o) {
         const l = ladder();
         const c = { ch: { uuid: ch.uuid, name: ascii(ch.name), number: ch.number != null ? ch.number : null }, profile: l[0], tries: 0, reconnects: 0,
             buffer: Math.max(0, Math.min(10, Number(ch.buffer) || 0)),
+            track: ch.track === null || ch.track === undefined ? null : ch.track,   // 0.1.10: which of several sound tracks (behind the cushion)
             stalls: [], stallSince: 0, cleanSince: now(), switchedAt: 0, lastState: null, startedAt: now(), id: 0 };
         cur = c;
         open(c, null);
@@ -391,6 +392,7 @@ function createPlayback(o) {
             audioCodec: c ? c.player.audioCodec || null : null, shown: c ? c.player.shown || 0 : 0, decerr: c ? c.player.decerr || 0 : 0, paff: c ? c.player.paff || 0 : 0, di: c ? c.player.di || 0 : 0, lone: c ? c.player.lone || 0 : 0, mbaff: c ? c.player.mbaff || 0 : 0, fmo: c ? (c.player.fmo === undefined ? 1 : c.player.fmo) : 1, corrupt: c ? c.player.corrupt || 0 : 0, cflags: c ? c.player.cflags || 0 : 0, clast: c ? c.player.clast || 0 : 0, late: c ? c.player.late || 0 : 0,
             subs: c && c.player.subs ? Object.assign({ on: prefs.subs }, c.player.subs) : null,
             gain: prefs.gain, even: prefs.even,
+            tracks: c && c.cushion ? c.cushion.tracks() : [], track: c ? c.track : null,
             cushion: c && c.cushion ? Math.round(c.cushion.held() * 10) / 10 : null,
         });
     }

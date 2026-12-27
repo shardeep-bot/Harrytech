@@ -20,7 +20,7 @@
  *
  * Control: one JSON object per line, the reply one line:
  *   {"cmd":"status"} {"cmd":"signin-open"} {"cmd":"signin-close"} {"cmd":"signout"} {"cmd":"refresh"} {"cmd":"exit"}
- *   {"cmd":"play","id":<stream id>,"name":...} {"cmd":"stop"} {"cmd":"prefs","subs":..,"gain":..,"even":..}  -> the status
+ *   {"cmd":"play","id":<stream id>,"name":...,"track":<sound track, 0..>} {"cmd":"stop"} {"cmd":"prefs","subs":..,"gain":..,"even":..}  -> the status
  *   {"cmd":"categories"}                      -> { at, categories: [{ id, name }] }
  *   {"cmd":"channels","cat":<id>}             -> { cat, channels: [{ id, name, icon, cat, num, hevc }] } or { error }
  *   {"cmd":"search","q":"tva"}                -> { q, channels: [...] } (80 at most; the first search loads every channel)
@@ -53,7 +53,7 @@ const nftm = require('./nft');
 const pagem = require('./page');
 const { createPlayer } = require('./player');
 
-const VERSION = '0.1.9';
+const VERSION = '0.1.10';
 const PAGE_PORT = 8493;   // aurelm: Emby 8490, TVH (bmw-test-apps) 8491, TVH Player 8492: all may be open at once
 const PAGE_MINUTES = 10;
 const IDLE_MS = 10 * 60 * 1000;
@@ -439,7 +439,8 @@ function createService(opts) {
         } else if (cmd === 'film-pause' || cmd === 'film-resume') {
             toChild({ op: cmd });
         } else if (cmd === 'play' && isId(m.id)) {
-            const ch = { uuid: String(m.id), name: String(m.name || '?').slice(0, 80), number: null, buffer: Number(m.buffer) || 0 };
+            const ch = { uuid: String(m.id), name: String(m.name || '?').slice(0, 80), number: null, buffer: Number(m.buffer) || 0,
+                track: Number.isInteger(m.track) && m.track >= 0 && m.track < 32 ? m.track : null };
             log('play ' + ch.uuid + ' ' + ch.name);
             toChild({ op: 'play', channel: ch });
         } else if (cmd === 'stop') {
