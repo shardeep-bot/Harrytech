@@ -1819,9 +1819,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.1';
+    const APP_VERSION = '1.13.2';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.2', date: '27 Dec 2026', notes: [
+            'Google TV: a film or episode your provider does not send now says so. It used to say the title was damaged.'] },
         { v: '1.13.1', date: '27 Dec 2026', notes: [
             'Favourites always shows its Movies and Series tabs, also when nothing is saved in this playlist yet.',
             'Search: choose All, Series, Movies, Channels or two together. Channels keep their full width in a long row.',
@@ -2381,7 +2383,7 @@
         if (why === '404') return 'Your provider does not have this ' + it + ' right now (404).';
         if (/^\d+$/.test(why)) return 'Your provider has a problem with this ' + it + ' (' + why + ').';
         if (why === 'network') return 'Your provider cannot be reached. Check the internet connection.';
-        if (why === 'empty') return 'Your provider sends nothing for this ' + it + ' right now.';
+        if (why === 'empty') return 'Your provider sends nothing for this ' + it + ' right now.' + (title ? ' Try again later.' : '');
         if (why === 'format') return 'This ' + it + ' is damaged, or in a format this device cannot play.';
         if (/^video:/.test(why)) return 'This device cannot play the picture of this ' + it + (why.length > 6 ? ' (' + why.slice(6) + ').' : '.');
         return '';

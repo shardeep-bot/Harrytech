@@ -451,7 +451,7 @@ public class MainActivity extends Activity {
     }
 
     /* why the player stopped: the server's answer ("403"), "network", "format", "video:H.264", "sound:AAC" */
-    private static String why(PlaybackException error) {
+    static String why(PlaybackException error) {
         for (Throwable t = error; t != null; t = t.getCause())
             if (t instanceof HttpDataSource.InvalidResponseCodeException) return String.valueOf(((HttpDataSource.InvalidResponseCodeException) t).responseCode);
         int code = error.errorCode;
@@ -495,6 +495,8 @@ public class MainActivity extends Activity {
         boolean hls = url.split("\\?")[0].toLowerCase().endsWith(".m3u8");
         boolean live = join && !hls;
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(agent).setAllowCrossProtocolRedirects(true);
+        final Served served = live || hls || url.contains("/live/") ? null : new Served();       // films and episodes
+        if (served != null) served.watch(http);
         // hold about 30 seconds ahead; a live channel starts once 4 seconds are in
         DefaultLoadControl load = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(30000, 60000, 4000, 5000)
@@ -532,7 +534,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPlayerError(PlaybackException error) {
                 if (mine != generation) return;
-                why = why(error);
+                why = served == null ? why(error) : served.reason(why(error));
                 if (why.startsWith("sound:") && !muted) {                    // only the sound failed: go on with the picture, and say so
                     muted = true;
                     player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
