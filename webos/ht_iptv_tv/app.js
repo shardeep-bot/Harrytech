@@ -457,9 +457,19 @@
         };
         pvTimer = setTimeout(start, 900);
     }
+    /* the app goes to the background (Google TV: the Home button): everything stops, the channel is noted; coming back it plays again */
+    let leftAt = null;
+    window.HTLeave = () => {
+        leftAt = P && P.type === 'live' ? { list: P.list, idx: P.idx, id: P.id } : null;
+        if (P) stopPlayer(!!leftAt);
+        stopPreview(); if (multi) stopTiles();
+    };
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { stopPreview(); if (multi) stopTiles(); }
-        else if (multi && !P) startTiles(500);
+        if (document.hidden) { stopPreview(); if (multi) stopTiles(); return; }
+        const was = leftAt; leftAt = null;
+        if (was && !P) { playLive(was.list, was.idx); return; }
+        if (multi && !P) { startTiles(500); return; }
+        if (!P && cur && cur._hold && cur._onfocus && cur.isConnected) cur._onfocus();      // the preview of the channel it was on
     });
     /* ---------- Multiview (LG): two pictures from two playlists (a provider login usually allows one stream). The TV's own
        player runs one video only, so one picture goes through it and the other is decoded by the app (softplay.js: HD or
@@ -1749,9 +1759,12 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.12.0';
+    const APP_VERSION = '1.12.1';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.12.1', date: '27 Dec 2026', notes: [
+            'Google TV: after leaving with Home, the channel you were watching plays again when you come back.',
+            'A channel that is too heavy for the device says so.'] },
         { v: '1.12.0', date: '27 Dec 2026', notes: [
             'Google TV: sound keeps playing when a channel changes its sound format while you watch (USA: Fox News does).',
             'Google TV: every new version is tested against broken channels before it is published.',
@@ -2272,6 +2285,15 @@
         clearTimeout(resTimer); resTimer = setTimeout(() => el.classList.add('hidden'), 5000);
     }
     vid.addEventListener('timeupdate', showRes);
+    /* more pictures left out than shown for eight seconds: the channel asks more than the device can do, so say it once */
+    vid.addEventListener('timeupdate', () => {
+        if (!P || P.type !== 'live' || P.heavyTold || !vid.getVideoPlaybackQuality) return;
+        const q = vid.getVideoPlaybackQuality(), now = Date.now(), h = P.heavy;
+        if (!h || q.totalVideoFrames < h.s || q.droppedVideoFrames < h.d) { P.heavy = { at: now, s: q.totalVideoFrames, d: q.droppedVideoFrames }; return; }
+        if (now - h.at < 8000) return;
+        if (q.droppedVideoFrames - h.d > 80 && q.droppedVideoFrames - h.d > q.totalVideoFrames - h.s) { P.heavyTold = true; toast('This channel is too heavy for this device to play smoothly. Try an HD version of it.'); }
+        P.heavy = { at: now, s: q.totalVideoFrames, d: q.droppedVideoFrames };
+    });
     /* a channel that sends sound and no picture says so, instead of a black screen (after 4 s of playing: the picture's size comes a moment late) */
     const AUDIO_ONLY = 'Audio only: this channel sends no picture right now';
     let aoFor = null, aoSince = 0;

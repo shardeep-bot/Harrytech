@@ -82,7 +82,7 @@
             var to = document.activeElement || document.body;
             to.dispatchEvent(e);
         },
-        leave: function () { if (!player.classList.contains('hidden')) this.key(413); }
+        leave: function () { if (window.HTLeave) window.HTLeave(); else if (!player.classList.contains('hidden')) this.key(413); }
     };
     /* Back on the first screen leaves the app */
     window.webOS = { platformBack: function () { N.exit(); } };
