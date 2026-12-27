@@ -44,9 +44,10 @@ const KB = require('./keyboard');
 const LT = require('./localtime');
 const qrcodegen = require('./qrcodegen');
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 // the Updates page: the last four versions
 const RELEASES = [
+    { v: '0.5.1', date: '27 Dec 2026', notes: ['Films and episodes are in Continue watching after 10 seconds instead of 30.'] },
     { v: '0.5.0', date: '25 Dec 2026', notes: ['A new, calmer opening animation.', 'Favourites: a live preview top right and a clock. Tap a channel to watch it there, tap again for full screen.', 'The version button in Favourites opens this Updates page.'] },
     { v: '0.4.1', date: '25 Dec 2026', notes: ['Black, white and the logo red.'] },
     { v: '0.4.0', date: '25 Dec 2026', notes: ['For you: suggestions from what you watch.', 'The highlighted film or series raised, with its description.'] },
@@ -715,7 +716,7 @@ mgu.run({
                 if (!playingFilm || !pb || pb.kind !== 'film') return;
                 const d = pb.duration || playingFilm.duration || 0;
                 if (pb.state === 'ended' || (d && pb.pos > d - 60)) { if (resume[playingFilm.key]) { delete resume[playingFilm.key]; saveResume(true); } return; }
-                if (pb.pos > 30 && (pb.state === 'playing' || pb.state === 'paused')) {
+                if (pb.pos > 10 && (pb.state === 'playing' || pb.state === 'paused')) {
                     if (pb.pos > 60) noteWatched(playingFilm);
                     resume[playingFilm.key] = { pos: Math.floor(pb.pos), dur: Math.floor(d), at: Date.now(),
                         f: { kind: playingFilm.kind, id: playingFilm.id, ext: playingFilm.ext, name: playingFilm.name, duration: playingFilm.duration || d || null, key: playingFilm.key, series: playingFilm.series, poster: playingFilm.poster } };
@@ -1014,7 +1015,7 @@ mgu.run({
                 // HEVC plays on the unit's HEVC decoder (IPTV service 0.3.0); a 10-bit (HDR) one may not: the player says so
                 if (hevc) cv.text('4K / HEVC', x, y - 10, 16, C.amber, B);
                 const r = resume[f.key];
-                const list = r && r.pos > 30 ? [['Resume from ' + hms(r.pos), () => playFilm(f, r.pos), true], ['Start over', () => playFilm(f, 0), false]]
+                const list = r && r.pos > 10 ? [['Resume from ' + hms(r.pos), () => playFilm(f, r.pos), true], ['Start over', () => playFilm(f, 0), false]]
                     : [['Play', () => playFilm(f, 0), true]];
                 let bx = x;
                 list.forEach((b, i) => {
@@ -1049,11 +1050,11 @@ mgu.run({
                     cv.roundRect(x, yy, w, rowH - 8, 14, A_('#ffffff', 0.06));
                     cv.text(String(n), x + 34, yy + 36, 20, C.accent, Object.assign({ align: 'center' }, B));
                     cv.text(fit(cv, e.title || 'Episode ' + n, 19, w - 120, B), x + 70, yy + 26, 19, C.text, B);
-                    const sub = [e.duration ? dur(e.duration) : null, e.hevc ? '4K / HEVC' : null, r && r.pos > 30 ? 'stopped at ' + hms(r.pos) : null].filter(Boolean).join('   ·   ');
+                    const sub = [e.duration ? dur(e.duration) : null, e.hevc ? '4K / HEVC' : null, r && r.pos > 10 ? 'stopped at ' + hms(r.pos) : null].filter(Boolean).join('   ·   ');
                     if (sub) cv.text(fit(cv, sub, 15, w - 120, M), x + 70, yy + 48, 15, e.hevc ? C.amber : C.grey, M);
                     {
                         const f = { kind: 'series', id: e.id, ext: e.ext, name: sname + '  S' + season.n + ' E' + n, duration: e.duration || null, key, series: d.item.id, poster: d.item.poster };
-                        btn(cv, 'ep_' + e.id, x, yy, w, rowH - 8, () => playFilm(f, r && r.pos > 30 ? r.pos : 0), 14);
+                        btn(cv, 'ep_' + e.id, x, yy, w, rowH - 8, () => playFilm(f, r && r.pos > 10 ? r.pos : 0), 14);
                     }
                 });
                 cv.noclip();
@@ -1224,7 +1225,7 @@ mgu.run({
             function drawHome(cv, A, x0) {
                 topBar(cv, A, x0);
                 const top = A.y + 66, gw = A.right - x0, gap = 16;
-                const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r && r.f && r.pos > 30 && r.dur && r.pos < r.dur - 60).sort((a, b) => b.at - a.at).slice(0, 12);
+                const cont = Object.keys(resume).map((k) => resume[k]).filter((r) => r && r.f && r.pos > 10 && r.dur && r.pos < r.dur - 60).sort((a, b) => b.at - a.at).slice(0, 12);
                 const fm = vfavs.filter((f) => f.kind === 'movies'), fsr = vfavs.filter((f) => f.kind === 'series');
                 const [pw, ph] = POSTER.shelf, [cw0, ch0] = PLATE.card;
                 const posterItem = (it, kind, x, y, sub, onTap, key) => {

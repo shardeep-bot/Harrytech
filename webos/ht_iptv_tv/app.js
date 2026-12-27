@@ -182,8 +182,19 @@
         el.classList.add('focus');
         if (el.closest('#main')) lastIn = el;
         try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* old engine */ }
+        showLane(el);
         if (el.tagName === 'INPUT') el.focus(); else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
         if (el._onfocus) el._onfocus();
+    }
+    /* the whole lane is shown, its title too; the first lane at the very top */
+    function showLane(el) {
+        const sh = el.closest('.shelves .shelf'); if (!sh) return;
+        const box = sh.closest('.shelves'); let first = box.firstElementChild;
+        while (first && first !== sh && !first.offsetHeight) first = first.nextElementSibling;       // lanes with nothing in them are not there
+        if (first === sh) { box.scrollTop = 0; return; }
+        const a = sh.getBoundingClientRect(), b = box.getBoundingClientRect(), end = Math.min(b.bottom, window.innerHeight);
+        if (a.bottom > end) box.scrollTop += Math.min(a.bottom - end, a.top - b.top);
+        else if (a.top < b.top) box.scrollTop -= b.top - a.top;
     }
     /* a row of categories or seasons keeps the chosen one in view */
     const lastCat = {};
@@ -271,13 +282,13 @@
     }
 
     /* ---------- the favourite channels ---------- */
-    let favTab = 'ch', moving = null, menuEl = null;
+    let favTab = 'ch', favPicked = false, moving = null, menuEl = null;
     const favName = (x) => x.alias || x.name;
     const saveFavs = () => S.set(own('favs'), favs);
     const favList = () => favs.ch.map((x) => ({ id: x.id, name: favName(x), icon: x.icon }));
     const hasFavs = () => !!(favs.ch.length || favs.movie.length || favs.series.length);
     const home = () => (!acc ? 'lists' : hasFavs() ? 'favs' : 'live');
-    /* A channel list: columns numbered downwards (two in Favourites, three in Live TV), the highlighted channel playing top
+    /* A channel list: three columns numbered downwards, the highlighted channel playing top
        right. Long lists are built a screenful or two at a time, all columns together. */
     const favRows = () => { const g = main.querySelector('.favrows'); return g ? g._els : []; };
     function placeRows(g) {
@@ -299,7 +310,7 @@
             bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
             next.textContent = b ? 'Next ' + hm(b.s) + '   ' + b.t : '';
         };
-        g._list = list; g._els = new Array(list.length); g._cols = o.cls === 'fav' ? 2 : 3; g._rows = Math.max(1, Math.ceil(list.length / g._cols));
+        g._list = list; g._els = new Array(list.length); g._cols = 3; g._rows = Math.max(1, Math.ceil(list.length / g._cols));
         let built = 0;
         const make = (i) => {
             const x = list[i];
@@ -820,8 +831,9 @@
     function open(view, arg, keepStack) {
         multiStop(); stopPreview(); closeMenu(); moving = null; if (window.HTPair && view !== 'login') window.HTPair.stop();   // sign-in from a phone
         const bare = view === 'login' || !lists.length;                    // nothing to search or filter before the first playlist
-        top.classList.toggle('hidden', bare); filterBtns.forEach((b) => b.classList.toggle('hidden', bare)); if (view !== 'search') top.value = '';
-        if (here && keepStack) stack.push(leave());
+        top.classList.toggle('hidden', bare); filterBtns.forEach((b) => b.classList.toggle('hidden', bare));
+        if (here && keepStack) stack.push(leave());                       // with what was typed, before the field is emptied
+        if (view !== 'search') top.value = '';
         here = { view: view, arg: arg };
         if (RAIL.some((r) => r[0] === view)) railKey = view;
         drawRail(); if (!lists.length) logoOnly();
@@ -851,7 +863,7 @@
     function leave() {
         const from = cur && main.contains(cur) ? cur : lastIn;
         const scroll = Array.prototype.filter.call(main.querySelectorAll('*'), (e) => e.scrollTop || e.scrollLeft).map((e) => [e, e.scrollTop, e.scrollLeft]);
-        return { here: here, rail: railKey, from: from, key: spot(from), q: top.value, run: searchRun, cls: main.className, scroll: scroll, nodes: Array.prototype.slice.call(main.childNodes) };
+        return { here: here, rail: railKey, from: from, key: spot(from), q: here && here.view === 'search' ? top.value : '', run: searchRun, cls: main.className, scroll: scroll, nodes: Array.prototype.slice.call(main.childNodes) };
     }
     function redraw(k) {
         return open(here.view, here.arg).then(() => { const e = findSpot(k); if (e) setFocus(e); });
@@ -1217,7 +1229,8 @@
     }
     /* Continue watching: the first row of Movies and of Series. In Customise it moves and hides like any category. */
     const CONT = '_cont';
-    const unfinished = (kind) => Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.item.kind === (kind === 'movie' ? 'movie' : 'episode') && r.pos > 30 && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
+    const STARTED = 10;                                              // seconds watched before a title counts as started
+    const unfinished = (kind) => Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.item.kind === (kind === 'movie' ? 'movie' : 'episode') && r.pos > STARTED && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
     function withCont(kind, cats, all) {
         const cp = catPref[kind] || { order: [], hidden: {} }, l = cats.slice(), at = (cp.order || []).indexOf(CONT);
         if (!all && cp.hidden[CONT]) return l;
@@ -1534,7 +1547,7 @@
                 const key = 'movie:' + item.id, r = resume[key];
                 const mk = { kind: 'movie', id: item.id, ext: ext, name: item.name, poster: poster, year: item.year, probe: { v: i.video || null, a: i.audio || null, br: Number(i.bitrate) || 0 } };
                 const w = h('div');
-                if (r && r.pos > 30 && r.dur && r.pos < r.dur * 0.95) w.appendChild(onClick(h('div', 'btn', 'Resume ' + mmss(r.pos)), () => playFile(mk, r.pos)));
+                if (r && r.pos > STARTED && r.dur && r.pos < r.dur * 0.95) w.appendChild(onClick(h('div', 'btn', 'Resume ' + mmss(r.pos)), () => playFile(mk, r.pos)));
                 w.appendChild(onClick(h('div', 'btn' + (r ? ' alt' : ''), r ? 'From the start' : 'Play'), () => playFile(mk, 0)));
                 const fv = onClick(h('div', 'btn alt', heartOn('movie', item.id) ? '♥ In favourites' : '♡ Add to favourites'), () => { toggleFav('movie', { id: item.id, name: item.name, poster: poster, year: item.year, ext: ext, kind: 'movie' }); }); fv.dataset.fav = 'movie:' + item.id;
                 w.appendChild(fv); return w;
@@ -1564,7 +1577,7 @@
                         name: item.name + ' - S' + cur2.n + 'E' + (x.episode_num || '?') + (x.title ? ' ' + clean(x.title) : ''), poster: poster, year: item.year, seriesId: item.id,
                         probe: { v: (x.info && x.info.video) || null, a: (x.info && x.info.audio) || null, br: Number(x.info && x.info.bitrate) || 0 } });
                     const key = 'episode:' + e.id, r = resume[key];
-                    const row = onClick(h('div', 'ep'), () => playFile(mk(e), r && r.pos > 30 && r.dur && r.pos < r.dur * 0.95 ? r.pos : 0, cur2.list.slice(ix + 1).map(mk)));
+                    const row = onClick(h('div', 'ep'), () => playFile(mk(e), r && r.pos > STARTED && r.dur && r.pos < r.dur * 0.95 ? r.pos : 0, cur2.list.slice(ix + 1).map(mk)));
                     row.appendChild(h('span', '', 'E' + (e.episode_num || ix + 1) + '  ' + clean(e.title)));
                     row.appendChild(h('span', 'sub', r && r.dur ? mmss(r.pos) + ' / ' + mmss(r.dur) : ''));
                     box.appendChild(row);
@@ -1625,13 +1638,18 @@
            started are tabs next to it. The order and the names are kept with the favourites on this device. */
         favs() {
             const TABS = [['ch', 'Channels', favs.ch.length], ['movie', 'Movies', favs.movie.length], ['series', 'Series', favs.series.length]];
-            if (!(TABS.filter((t) => t[0] === favTab)[0] || [])[2]) favTab = (TABS.filter((t) => t[2])[0] || TABS[0])[0];
+            // all three tabs are always there; until one is chosen, the first with something in it opens
+            if (!favPicked && !favs[favTab].length) favTab = (TABS.filter((t) => t[2])[0] || TABS[0])[0];
             main.appendChild(h('h1', '', 'Favourites'));
-            if (!TABS.some((t) => t[2])) { main.appendChild(h('div', 'msg', window.HTAndroid ? 'Nothing yet. Hold OK on a channel, a film or a series.' : 'Nothing yet. Press the red button on a channel, a film or a series.')); return; }
             const tabs = h('div', 'ftabs'); main.appendChild(tabs);
-            TABS.filter((t) => t[2]).forEach((t) => tabs.appendChild(onClick(h('div', 'pill' + (t[0] === favTab ? ' on' : ''), t[1]), () => {
-                favTab = t[0]; open('favs').then(() => { const e = main.querySelector('.ftabs .pill.on'); if (e) setFocus(e); });
+            TABS.forEach((t) => tabs.appendChild(onClick(h('div', 'pill' + (t[0] === favTab ? ' on' : ''), t[1]), () => {
+                favTab = t[0]; favPicked = true; open('favs').then(() => { const e = main.querySelector('.ftabs .pill.on'); if (e) setFocus(e); });
             })));
+            if (!favs[favTab].length) {
+                const how = window.HTAndroid ? 'Hold OK' : 'Hold OK or press the red button', what = { ch: 'channels', movie: 'movies', series: 'series' }[favTab], one = { ch: 'channel', movie: 'film', series: 'series' }[favTab];
+                main.appendChild(h('div', 'msg', 'No favourite ' + what + ' in this playlist yet. ' + how + ' on a ' + one + ' to add it.' + (lists.length > 1 ? ' Each playlist keeps its own favourites.' : '')));
+                return;
+            }
             if (favTab === 'ch') { favChannels(); return; }
             const show = sidePanel(), host = h('div', 'narrow'); main.appendChild(host);
             const box = h('div', 'gridwrap favposters'); host.appendChild(box); const g = h('div', 'favpo'); box.appendChild(g);
@@ -1640,8 +1658,19 @@
             const f = g.querySelector('.f'); if (f) setFocus(f);
         },
         search() {
-            main.appendChild(h('h1', '', 'Search'));
-            const out = h('div', 'shelves'); out.style.height = '860px'; main.appendChild(out);
+            const kinds = h('div', 'ftabs findin'); main.appendChild(h('h1', '', 'Search')); main.appendChild(kinds);
+            const out = h('div', 'shelves'); out.style.height = '800px'; main.appendChild(out);
+            /* what to show: all, one kind, or two together; kept for the next search */
+            const KINDS = [['series', 'Series'], ['movie', 'Movies'], ['live', 'Channels']], all3 = () => !(opts.find || []).length, shows = (k) => all3() || opts.find.indexOf(k) >= 0;
+            const paint = () => Array.prototype.forEach.call(kinds.children, (e) => e.classList.toggle('on', e._k ? !all3() && shows(e._k) : all3()));
+            [['', 'All']].concat(KINDS).forEach((x) => {
+                const b = onClick(h('div', 'pill', x[1]), () => {
+                    const l = (opts.find || []).slice(), at = l.indexOf(x[0]);
+                    if (!x[0]) l.length = 0; else if (at >= 0) l.splice(at, 1); else l.push(x[0]);
+                    opts.find = l.length === KINDS.length ? [] : l; S.set('opts', opts); paint(); searchRun();
+                }); b._k = x[0]; kinds.appendChild(b);
+            });
+            paint();
             let tok = 0;
             searchRun = async function () {
                 const q = top.value.trim().toLowerCase(), my = ++tok; clear(out);
@@ -1660,8 +1689,8 @@
                         if (rest.length) known.push({ name: 'Other', list: rest });
                         known.forEach((g) => { const sh = h('div', 'shelf'); sh.appendChild(h('h2', '', label + '  \u00b7  ' + g.name + ' (' + g.list.length + ')')); const row = h('div', 'row'); g.list.forEach((x, i) => row.appendChild(mk(x, i, g.list))); sh.appendChild(row); out.appendChild(sh); });
                     };
-                    add('series', 'Series', se, sc, (x) => poCard(x)); add('movie', 'Movies', fi, vc, (x) => poCard(x)); add('live', 'Channels', ch.filter(passes), lc, (x, i, l) => chCard(x, l, i));
-                    if (!any) out.appendChild(h('div', 'msg', 'No match.'));
+                    if (shows('series')) add('series', 'Series', se, sc, (x) => poCard(x)); if (shows('movie')) add('movie', 'Movies', fi, vc, (x) => poCard(x)); if (shows('live')) add('live', 'Channels', ch.filter(passes), lc, (x, i, l) => chCard(x, l, i));
+                    if (!any) out.appendChild(h('div', 'msg', all3() ? 'No match.' : 'No match in ' + KINDS.filter((k) => shows(k[0])).map((k) => k[1].toLowerCase()).join(' and ') + '. Choose All to look everywhere.'));
                 } catch (e) { if (e.auth) fail(e); else { clear(out); out.appendChild(h('div', 'msg', e.message)); } }
             };
             searchRun();
@@ -1720,7 +1749,7 @@
 
     function use(l, data) {
         stopPlayer(true);
-        acc = l; S.set('acc', l); loadProfile();
+        acc = l; S.set('acc', l); loadProfile(); favTab = 'ch'; favPicked = false;
         for (const k in cache) delete cache[k];
         m3u = data || null; stack = []; here = null; learnFormats(); railKey = 'live'; open('live');
     }
@@ -1790,9 +1819,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.0';
+    const APP_VERSION = '1.13.1';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.1', date: '27 Dec 2026', notes: [
+            'Favourites always shows its Movies and Series tabs, also when nothing is saved in this playlist yet.',
+            'Search: choose All, Series, Movies, Channels or two together. Channels keep their full width in a long row.',
+            'Favourites: three columns again, with the preview as large as in Live TV.',
+            'Search, Movies and Series: going back up shows the title of the row again, and holding Up stops at the first row.',
+            'A film or episode is in Continue watching, and can be resumed, after 10 seconds instead of 30.'] },
         { v: '1.13.0', date: '27 Dec 2026', notes: [
             'Google TV: the app says what is wrong: no sound or picture because this device cannot play the format, a sound track that is not supported, or a provider that refuses or sends nothing.',
             'Google TV: Help > What this device can play. It is read from the device, so a newer one plays more by itself.',
@@ -2534,7 +2569,9 @@
         const pastText = inInput && k === K.RIGHT && cur.selectionStart === cur.value.length;     // on to the filters
         if (k === K.UP || k === K.DOWN || pastText || ((k === K.LEFT || k === K.RIGHT) && !inInput)) {
             e.preventDefault(); if (!cur) { firstFocus(); return; }
-            const n = nearest(k === K.UP ? 'up' : k === K.DOWN ? 'down' : k === K.LEFT ? 'left' : 'right'); if (n) setFocus(n); return;
+            const n = nearest(k === K.UP ? 'up' : k === K.DOWN ? 'down' : k === K.LEFT ? 'left' : 'right'); 
+            if (n && k === K.UP && e.repeat && cur.closest('.shelves') && !n.closest('.shelves')) return;       // a held Up stops at the first lane; a new press leaves it
+            if (n) setFocus(n); return;
         }
         if (k === K.OK && cur && !inInput) { e.preventDefault(); if (cur._ok) cur._ok(); }
     });
