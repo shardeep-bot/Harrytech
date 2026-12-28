@@ -28,8 +28,34 @@
     if (acc) { if (opts.hindi === undefined) opts.hindi = true; }
     opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: false, hide4k: false, hide3d: false, statsOn: false, smart: false, quality: '', sound: '', langs: {} }, opts);
     S.set('opts', opts);
+    /* ---------- adult channels, films and series ----------
+       The Google Play version never shows them. Elsewhere Settings has a switch. What counts: the provider's own mark, the
+       category, or the name. Favourites that are hidden are set aside, not deleted: they come back when the switch is changed. */
+    const STORE = !!(window.HTNative && window.HTNative.store && window.HTNative.store());
+    const hiding = () => STORE || opts.adult === 'hide';
+    const plain = (t) => { let v = String(t || ''); try { v = v.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { /* an old engine: as it is */ } return v.toLowerCase(); };
+    const NOT_ADULT = /adult swim|young adults?|adult (contemporary|animation|education)|\bno[nt]?[\s-]*(adults?|xxx|18\s*\+)|super ?bowl x+|wrestlemania x+|kids? ?\+ ?adults?/g;
+    const ADULT_ANY = /(^|[^a-z0-9])(x[\s._*-]?x[\s._*-]?x+|porn[a-z]*|erot(ic|ik|iq|is|yk|ismo)[a-z]*|hentai|nsfw|x-rated|onlyfans|milfs?|softcore|brazzers|bang ?bros|xhamster|xvideos)([^a-z0-9]|$)|(^|[^0-9])18\s*(\+|plus([^a-z]|$))|\+\s*18([^0-9]|$)/;
+    const ADULT_LIST = /(^|[^a-z0-9])(adult(s|e|es|o|os|i|a|as|en)?|erwachsene[a-z]*|volwassen[a-z]*|yetiskin[a-z]*|doros[l\u0142][a-z]*|sex|sexy|nudes?|fetish|bdsm|playboy|hustler|dorcel|penthouse|red ?light|vivid tv|private tv|spice tv|reality kings|naughty america|evil angel|babes tv)([^a-z0-9]|$)/;
+    const ADULT_WORDS = ['\u0432\u0437\u0440\u043e\u0441\u043b', '\u044d\u0440\u043e\u0442\u0438', '\u043f\u043e\u0440\u043d\u043e', '\u0445\u0445\u0445', '\u0644\u0644\u0643\u0628\u0627\u0631', '\u0625\u0628\u0627\u062d', '\u090f\u0921\u0932\u094d\u091f', '\u6210\u4eba', '\u30a2\u30c0\u30eb\u30c8', '\uc131\uc778', '\u03b5\u03bd\u03b7\u03bb\u03b9\u03ba', '\ud83d\udd1e'].map(plain);
+    const adultName = (t, list) => { const v = plain(t).replace(NOT_ADULT, ' '); return ADULT_ANY.test(v) || ADULT_WORDS.some((w) => v.indexOf(w) >= 0) || (!!list && ADULT_LIST.test(v)); };
+    const marked = (x) => x.is_adult === true || String(x.is_adult) === '1';
+    let aside = { ch: [], movie: [], series: [] };       // hidden favourites, with the place they had
+    const adultKnown = (l) => S.get(!l || l.id === 'p0' ? 'adult' : 'adult.' + l.id, {});       // saved things that turned out to be in an adult category
+    const isAdult = (kind, id, name, l) => hiding() && (adultName(name, kind === 'ch') || !!(adultKnown(l || acc)[kind] || {})[id]);
+    const adultItem = (m) => !!m && (m.kind === 'episode' ? isAdult('series', m.seriesId, m.name) : isAdult(m.kind === 'series' ? 'series' : 'movie', m.id, m.name));
+    function setAside() {
+        ['ch', 'movie', 'series'].forEach((k) => {
+            favs[k] = (favs[k] || []).filter((x, i) => { if (!isAdult(k, x.id, x.name + ' ' + (x.alias || ''))) return true; aside[k].push({ i: i, x: x }); return false; });
+        });
+    }
+    function saveFavs() {
+        const all = Object.assign({}, favs);
+        ['ch', 'movie', 'series'].forEach((k) => { all[k] = favs[k].slice(); aside[k].forEach((a) => all[k].splice(Math.min(a.i, all[k].length), 0, a.x)); });
+        S.set(own('favs'), all);
+    }
     function loadProfile() {
-        favs = S.get(own('favs'), { ch: [], movie: [], series: [] });
+        favs = S.get(own('favs'), { ch: [], movie: [], series: [] }); aside = { ch: [], movie: [], series: [] }; setAside();
         resume = S.get(own('resume'), {});             // key -> { pos, dur, at, item }
         seen = S.get(own('seen'), {});                 // channel id -> { res, sound, hdr }, as last watched
         dead = S.get(own('dead'), {});
@@ -66,7 +92,7 @@
     function toggleFav(kind, item) {
         const i = favs[kind].findIndex((x) => String(x.id) === String(item.id));
         if (i >= 0) { favs[kind].splice(i, 1); toast('Removed from favourites'); } else { if (kind === 'ch') favs.ch.push(item); else favs[kind].unshift(item); toast('Added to favourites'); }
-        S.set(own('favs'), favs);
+        saveFavs();
         paintHearts(kind, item.id);
     }
 
@@ -111,10 +137,63 @@
         if (!d.count) throw new Error('No channels found: is this an M3U playlist link?');
         return d;
     }
-    async function api(params, ms) {
+    const api = (params, ms) => family(acc, params, rawApi(params, ms));
+    async function rawApi(params, ms) {
         if (!isM3u()) return apiAt(acc.server, acc.user, acc.password, params, ms);
         if (!m3u) { const id = acc.id, d = await loadM3u(acc.url); if (!acc || acc.id !== id) throw new Error('The playlist was changed'); m3u = d; }
         return window.M3U.api(m3u, params);
+    }
+    /* every list the provider gives passes here, so what is hidden is hidden in every page, in search and in Multiview.
+       When the categories cannot be read nothing is shown, rather than something that should be hidden. */
+    const LISTED = { get_live_categories: ['ch', 0], get_vod_categories: ['movie', 0], get_series_categories: ['series', 0], get_live_streams: ['ch', 1], get_vod_streams: ['movie', 1], get_series: ['series', 1] };
+    const CATS = { ch: 'get_live_categories', movie: 'get_vod_categories', series: 'get_series_categories' }, STREAMS = { ch: 'get_live_streams', movie: 'get_vod_streams', series: 'get_series' };
+    const rawFor = (l, params, ms) => (inUse(l) ? rawApi(params, ms) : l.type !== 'm3u' ? apiAt(l.server, l.user, l.password, params, ms || 60000) : m3uFor(l).then((d) => window.M3U.api(d, params)));
+    const adultCats = (l, kind) => cached('ad:' + l.id + ':' + kind, async () => {
+        const all = arr(await rawFor(l, { action: CATS[kind] }, 60000)).filter(Boolean), ids = {};
+        all.forEach((c) => { if (marked(c) || adultName(c.category_name, true)) ids[c.category_id] = 1; });
+        all.forEach((c) => { if (Number(c.parent_id) && ids[c.parent_id]) ids[c.category_id] = 1; });
+        return ids;
+    });
+    async function family(l, params, answer) {
+        const j = await answer, a = params && params.action, t = LISTED[a];
+        if (!hiding() || !l) return j;
+        if (a === 'get_vod_info' || a === 'get_series_info') {
+            const i = (j && j.info) || {}, d = (j && j.movie_data) || {}, bad = await adultCats(l, a === 'get_vod_info' ? 'movie' : 'series');
+            if (marked(i) || marked(d) || adultName(i.genre, true) || adultName(i.name || d.name) || bad[d.category_id] || bad[i.category_id]) throw new Error('Adult titles are not shown here.');
+            return j;
+        }
+        if (!t || !Array.isArray(j)) return j;
+        const kind = t[0], bad = await adultCats(l, kind);
+        if (!t[1]) return j.filter((c) => c && !bad[c.category_id]);
+        if (bad[params.category_id]) return [];
+        return j.filter((x) => {
+            if (!x) return false;
+            const id = kind === 'series' ? x.series_id : x.stream_id;
+            if (!marked(x) && !bad[x.category_id] && !arr(x.category_ids).some((c) => bad[c]) && !adultName(x.name, kind === 'ch')) return true;
+            if (inUse(l) && isSaved(kind, id)) knowAdult(l, kind, id);
+            return false;
+        });
+    }
+    /* favourites and half watched titles carry no category: look them up in the adult categories, once per start */
+    const isSaved = (kind, id) => favs[kind].some((x) => String(x.id) === String(id)) || (kind !== 'ch' && (Object.keys(resume).some((k) => { const m = resume[k].item || {}; return String(kind === 'series' ? m.seriesId : m.kind === 'movie' ? m.id : '') === String(id); })
+        || S.get(own('history'), []).some((x) => x.kind === kind && String(x.id) === String(id))));
+    function knowAdult(l, kind, id) {
+        const k = keyOf(l, 'adult'), m = S.get(k, {}); if ((m[kind] || {})[id]) return;
+        (m[kind] = m[kind] || {})[id] = 1; S.set(k, m); S.del(own('rec'));
+        const had = favs[kind].length; loadProfile();
+        if (had !== favs[kind].length && here && here.view === 'favs' && !P && !moving && !menuEl) { stopPreview(); open(home()); }
+    }
+    async function checkSaved() {
+        const l = acc; if (!l || !hiding()) return;
+        for (const kind of ['ch', 'movie', 'series']) {
+            if (kind === 'ch' ? !favs.ch.length : !favs[kind].length && !Object.keys(resume).length && !S.get(own('history'), []).length) continue;
+            try {
+                for (const c of Object.keys(await adultCats(l, kind))) {
+                    const all = arr(await rawFor(l, { action: STREAMS[kind], category_id: c }, 60000)); if (acc !== l || !hiding()) return;
+                    all.forEach((x) => { const id = x && (kind === 'series' ? x.series_id : x.stream_id); if (id && isSaved(kind, id)) knowAdult(l, kind, id); });
+                }
+            } catch (e) { /* next start */ }
+        }
     }
     async function cached(key, fn) { if (!cache[key]) cache[key] = fn().catch((e) => { delete cache[key]; throw e; }); return cache[key]; }
     const arr = (j) => (Array.isArray(j) ? j : []);
@@ -284,7 +363,6 @@
     /* ---------- the favourite channels ---------- */
     let favTab = 'ch', favPicked = false, moving = null, menuEl = null;
     const favName = (x) => x.alias || x.name;
-    const saveFavs = () => S.set(own('favs'), favs);
     const favList = () => favs.ch.map((x) => ({ id: x.id, name: favName(x), icon: x.icon }));
     const hasFavs = () => !!(favs.ch.length || favs.movie.length || favs.series.length);
     const home = () => (!acc ? 'lists' : hasFavs() ? 'favs' : 'live');
@@ -502,9 +580,7 @@
     const listTitle = (l, i) => (l.name && !(l.server && l.name === hostOf(l.server)) ? l.name : 'Playlist ' + (i + 1));
     async function m3uFor(l) { if (!m3uOf[l.id]) m3uOf[l.id] = await loadM3u(l.url); return m3uOf[l.id]; }
     async function apiFor(l, params, ms) {
-        if (inUse(l)) return api(params, ms);
-        if (l.type !== 'm3u') return apiAt(l.server, l.user, l.password, params, ms || 60000);
-        return window.M3U.api(await m3uFor(l), params);
+        return inUse(l) ? api(params, ms) : family(l, params, rawFor(l, params, ms));
     }
     async function urlFor(l, id, ext) {
         if (inUse(l)) return urlLive(id, ext);
@@ -695,7 +771,7 @@
     /* the channel picker: left and right change the group, up and down the channel */
     function picker(i) {
         const t = multi.tiles[i], l = multi.src[i];
-        const mine = inUse(l) ? favs.ch : (S.get(keyOf(l, 'favs'), {}).ch || []);
+        const mine = inUse(l) ? favs.ch : (S.get(keyOf(l, 'favs'), {}).ch || []).filter((x) => !isAdult('ch', x.id, x.name, l));
         const pref = inUse(l) ? catPref.live : (S.get(keyOf(l, 'catpref'), {}).live || { order: [], hidden: {} });
         closeMenu(); const box = h('div', 'mpick'); menuEl = box;
         box.appendChild(h('h2', '', 'Channel from ' + listTitle(l, i)));
@@ -1230,7 +1306,7 @@
     /* Continue watching: the first row of Movies and of Series. In Customise it moves and hides like any category. */
     const CONT = '_cont';
     const STARTED = 10;                                              // seconds watched before a title counts as started
-    const unfinished = (kind) => Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.item.kind === (kind === 'movie' ? 'movie' : 'episode') && r.pos > STARTED && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
+    const unfinished = (kind) => Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && r.item.kind === (kind === 'movie' ? 'movie' : 'episode') && !adultItem(r.item) && r.pos > STARTED && r.dur && r.pos < r.dur * 0.95).sort((x, y) => y.at - x.at).slice(0, 12);
     function withCont(kind, cats, all) {
         const cp = catPref[kind] || { order: [], hidden: {} }, l = cats.slice(), at = (cp.order || []).indexOf(CONT);
         if (!all && cp.hidden[CONT]) return l;
@@ -1243,8 +1319,8 @@
     function seeds(kind) {
         const out = [], had = {};
         const add = (x) => { const k = String(x.id); if (!had[k] && x.id !== undefined) { had[k] = 1; out.push({ kind: kind, id: x.id, name: x.name }); } };
-        S.get(own('history'), []).filter((x) => x.kind === kind).forEach(add);
-        Object.keys(resume).map((k) => resume[k]).filter((r) => r.item).sort((a, b) => b.at - a.at).forEach((r) => {
+        S.get(own('history'), []).filter((x) => x.kind === kind && !adultItem(x)).forEach(add);
+        Object.keys(resume).map((k) => resume[k]).filter((r) => r.item && !adultItem(r.item)).sort((a, b) => b.at - a.at).forEach((r) => {
             const m = r.item;
             if (kind === 'movie' && m.kind === 'movie') add(m);
             if (kind === 'series' && m.kind === 'episode' && m.seriesId) add({ id: m.seriesId, name: String(m.name).replace(/ - S\d+E.*$/, '') });
@@ -1344,7 +1420,8 @@
                 'It stays empty until you have watched or saved something.']],
             ['search', 'Search and filters', ['Search at the top finds channels, films and series, grouped by category, hidden ones too.',
                 'Quality (4K, FHD, HD, SD) and Sound narrow down the channels.',
-                'A channel you have not watched yet is matched by its name.']],
+                'A channel you have not watched yet is matched by its name.',
+                STORE ? 'Adult channels, films and series are left out of this app.' : 'Settings can hide adult channels, films and series everywhere.']],
             ['multi', 'Multiview', ['Appears in the menu when you have two playlists: one picture for each.',
                 'OK on a box chooses its channel; OK again offers full screen, change or remove. Sound follows the highlight.',
                 tv ? 'On this TV it is not fully supported: the second picture works with many HD and SD channels, not all.' : 'Your provider must allow each playlist to play at the same time.']],
@@ -1514,7 +1591,7 @@
             const note = h('div', 'mnote', 'OK: choose or change a channel.  Sound follows the highlight.'), grid = h('div', 'mgrid n' + src.length);
             if (!nativeTiles()) main.appendChild(warn); main.appendChild(note); main.appendChild(grid);
             const picks = S.get('multipick', {});
-            multi = { src: src, slots: src.map((l) => picks[l.id] || null), tiles: [], sound: 0, later: [], note: note, full: null, hw: 0, cannot: [false, false], audio: !nativeTiles() && window.AudioContext ? new window.AudioContext() : null };
+            multi = { src: src, slots: src.map((l) => (picks[l.id] && !isAdult('ch', picks[l.id].id, picks[l.id].name, l) ? picks[l.id] : null)), tiles: [], sound: 0, later: [], note: note, full: null, hw: 0, cannot: [false, false], audio: !nativeTiles() && window.AudioContext ? new window.AudioContext() : null };
             document.documentElement.classList.add('mv');
             multi.slots.forEach((x, i) => {
                 const el = onClick(h('div', 'mtile'), () => tileOk(i)), pic = h('div', 'mpic'), msg = h('div', 'mmsg'), name = h('div', 'mname'), tags = h('div', 'mtags'), bar = h('div', 'mbar');
@@ -1730,6 +1807,9 @@
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
             row('Hide 3D categories', () => (opts.hide3d ? 'yes' : 'no'), () => { opts.hide3d = !opts.hide3d; });
+            if (!STORE) row('Adult channels and films', () => (hiding() ? 'hidden' : 'shown'), () => {
+                opts.adult = hiding() ? 'show' : 'hide'; S.set('opts', opts); S.del(own('rec')); for (const k in cache) delete cache[k]; loadProfile(); checkSaved();
+            });
             row('Stream stats always on', () => (opts.statsOn ? 'on' : 'off'), () => { opts.statsOn = !opts.statsOn; });
             main.appendChild(onClick(h('div', 'btn alt', 'Privacy and terms'), () => open('legal', null, true)));
             main.appendChild(onClick(h('div', 'btn alt', 'Countries and languages'), () => open('langs', null, true)));
@@ -1751,12 +1831,12 @@
         stopPlayer(true);
         acc = l; S.set('acc', l); loadProfile(); favTab = 'ch'; favPicked = false;
         for (const k in cache) delete cache[k];
-        m3u = data || null; stack = []; here = null; learnFormats(); railKey = 'live'; open('live');
+        m3u = data || null; stack = []; here = null; learnFormats(); railKey = 'live'; open('live'); checkSaved();
     }
     function remove(l) {
         lists.splice(lists.indexOf(l), 1); S.set('lists', lists); forgetPictures();
         const sfx = l.id === 'p0' ? '' : '.' + l.id;
-        ['favs', 'resume', 'catpref', 'history', 'rec', 'multi'].forEach((k) => S.del(k + sfx));
+        ['favs', 'resume', 'catpref', 'history', 'rec', 'multi', 'adult'].forEach((k) => S.del(k + sfx));
         if (acc && l.id === acc.id) {
             if (lists.length) { use(lists[0]); open('lists'); return; }
             acc = null; S.del('acc'); m3u = null; for (const k in cache) delete cache[k]; stack = []; here = null; open('lists'); return;
@@ -1819,9 +1899,11 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.2';
+    const APP_VERSION = '1.13.3';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.3', date: '28 Dec 2026', notes: STORE ? ['Adult channels, films and series are left out.'] : [
+            'Settings has a new switch, Adult channels and films: hidden or shown. Hidden means everywhere, search and Multiview too.'] },
         { v: '1.13.2', date: '27 Dec 2026', notes: [
             'Google TV: a film or episode your provider does not send now says so. It used to say the title was damaged.'] },
         { v: '1.13.1', date: '27 Dec 2026', notes: [
@@ -2594,4 +2676,5 @@
     applyFit();
     learnFormats();
     open(home());                     // a new install starts on Playlists
+    setTimeout(checkSaved, 3000);
 })();

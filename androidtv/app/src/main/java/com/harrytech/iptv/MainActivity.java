@@ -625,6 +625,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String device() { return Device.describe(MainActivity.this); }
 
+        /** the signed release for Google Play, not the build for our own devices */
+        @JavascriptInterface
+        public boolean store() { return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0; }
+
         @JavascriptInterface
         public void audioPick(int n) { ui.post(() -> pickAudio(n)); }
 

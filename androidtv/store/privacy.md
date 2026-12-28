@@ -1,6 +1,6 @@
 # HT IPTV privacy policy
 
-Last updated: 23 December 2026
+Last updated: 28 December 2026
 
 HT IPTV is a player. It comes with no channels, films or series. You add your own playlist from a provider you choose.
 
@@ -10,7 +10,7 @@ HT IPTV is a player. It comes with no channels, films or series. You add your ow
 
 **What we collect:** nothing. There is no HT IPTV account, no analytics, no tracking and no advertising. We do not receive your playlist, your login or what you watch.
 
-**What leaves your device:** the app connects to the servers in the playlists you add, and to the addresses of the logos, posters and streams they list. Those providers can see your IP address and what you request, under their own privacy rules.
+**What leaves your device:** if you sign in with a user name and password, the app sends them to the provider you entered, and to nobody else. The connection is only encrypted if your provider's address starts with https. The app also connects to the servers in the playlists you add, and to the addresses of the logos, posters and streams they list. Those providers can see your IP address and what you request, under their own privacy rules.
 
 **Deleting your data:** delete a playlist on the Playlists screen, or delete the app to remove everything.
 
