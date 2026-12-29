@@ -273,9 +273,9 @@
         const box = sh.closest('.shelves'); let first = box.firstElementChild;
         while (first && first !== sh && !first.offsetHeight) first = first.nextElementSibling;       // lanes with nothing in them are not there
         if (first === sh) { box.scrollTop = 0; return; }
-        const a = sh.getBoundingClientRect(), b = box.getBoundingClientRect(), end = Math.min(b.bottom, window.innerHeight);
-        if (a.bottom > end) box.scrollTop += Math.min(a.bottom - end, a.top - b.top);
-        else if (a.top < b.top) box.scrollTop -= b.top - a.top;
+        const a = sh.getBoundingClientRect(), b = box.getBoundingClientRect(), end = Math.min(b.bottom, window.innerHeight), k = edge();
+        if (a.bottom > end) box.scrollTop += Math.min(a.bottom - end, a.top - b.top) / k;
+        else if (a.top < b.top) box.scrollTop -= (b.top - a.top) / k;
     }
     /* a row of categories or seasons keeps the chosen one in view */
     const lastCat = {};
@@ -967,6 +967,7 @@
             main.querySelectorAll('[data-fav]').forEach((e) => { const i = e.dataset.fav.indexOf(':'); paintHearts(e.dataset.fav.slice(0, i), e.dataset.fav.slice(i + 1)); });
             main.querySelectorAll('.card.po').forEach(drawVodTags);
             if (p.from && main.contains(p.from)) setFocus(p.from); else firstFocus();
+            const sv = main.querySelector('.shelves'); if (sv && sv._cont) sv._cont();                 // something may have been watched meanwhile
             return true;
         }
         if (here && here.view !== home()) { open(home()).then(() => { const b = rail.querySelector('.rb.on'); if (b && here && here.view === home()) setFocus(b); }); return true; }
@@ -1381,7 +1382,7 @@
         more();
         if (from > 0) {
             while (n < items.length && n <= from + cols * 2) more();
-            const c = g.children[from]; if (c) { setFocus(c); wrap.scrollTop += c.getBoundingClientRect().top - wrap.getBoundingClientRect().top - 40; }
+            const c = g.children[from]; if (c) { setFocus(c); wrap.scrollTop += (c.getBoundingClientRect().top - wrap.getBoundingClientRect().top) / edge() - 40; }
         }
         if (!items.length) host.appendChild(h('div', 'msg', 'Nothing here.'));
     }
@@ -1650,13 +1651,13 @@
             let season = (here.arg && here.arg._s) || (seasons[0] && seasons[0].n);
             const first = seasons.reduce((l, x) => l.concat(x.list), []).filter((e) => e.info && (e.info.video || e.info.audio))[0];
             if (first) learnVod('series', item.id, first.info.video, first.info.audio);
-            detailShell(item, poster, i, () => {
+            detailShell(item, poster, i, (again) => {
                 const w = h('div');
                 const fv = onClick(h('div', 'btn alt', heartOn('series', item.id) ? '♥ In favourites' : '♡ Add to favourites'), () => { toggleFav('series', { id: item.id, name: item.name, poster: poster, year: item.year, kind: 'series' }); }); fv.dataset.fav = 'series:' + item.id;
                 w.appendChild(fv);
                 const pills = h('div', 'pills'); w.appendChild(pills);
                 seasons.forEach((s) => pills.appendChild(onClick(h('div', 'pill' + (s.n === season ? ' on' : ''), 'Season ' + s.n), () => { here.arg = Object.assign({}, item, { _s: s.n }); open('series-detail', here.arg); })));
-                setTimeout(() => { const on = pills.querySelector('.on'); showPill(pills, on); if (on && here.arg && here.arg._s) setFocus(on); }, 0);       // a season just picked stays picked
+                setTimeout(() => { const on = pills.querySelector('.on'); showPill(pills, on); if (on && !again && here.arg && here.arg._s) setFocus(on); }, 0);       // a season just picked stays picked
                 const box = h('div', 'eps'); w.appendChild(box);
                 const cur2 = seasons.find((s) => s.n === season) || seasons[0];
                 if (cur2) cur2.list.forEach((e, ix) => {
@@ -1666,6 +1667,7 @@
                         probe: { v: (x.info && x.info.video) || null, a: (x.info && x.info.audio) || null, br: Number(x.info && x.info.bitrate) || 0 } });
                     const key = 'episode:' + e.id, r = resume[key];
                     const row = onClick(h('div', 'ep'), () => playFile(mk(e), r && r.pos > STARTED && r.dur && r.pos < r.dur * 0.95 ? r.pos : 0, cur2.list.slice(ix + 1).map(mk)));
+                    row.dataset.ep = String(e.id);
                     row.appendChild(h('span', '', 'E' + (e.episode_num || ix + 1) + '  ' + clean(e.title)));
                     row.appendChild(h('span', 'sub', r && r.dur ? mmss(r.pos) + ' / ' + mmss(r.dur) : ''));
                     box.appendChild(row);
@@ -1801,7 +1803,7 @@
             RELEASES.some((r, i) => {
                 const b = h('div', 'rel'); b.appendChild(h('h2', '', 'Version ' + r.v + (i === 0 ? '   (this one)' : '') + (r.date ? '   ' + r.date : '')));
                 const ul = h('ul'); r.notes.forEach((x) => ul.appendChild(h('li', '', x))); b.appendChild(ul); all.appendChild(b);
-                if (i === 0 || b.getBoundingClientRect().bottom - main.getBoundingClientRect().top <= 1056) return false;
+                if (i === 0 || b.getBoundingClientRect().bottom - main.getBoundingClientRect().top <= 1056 * edge()) return false;
                 b.remove(); return true;                                   // the page is full: nothing to scroll to
             });
         },
@@ -1809,6 +1811,7 @@
             main.appendChild(h('h1', '', 'Settings'));
             const row = (label, get, fn) => { const b = onClick(h('div', 'btn alt', label + ': ' + get()), () => { fn(); S.set('opts', opts); b.textContent = label + ': ' + get(); }); main.appendChild(b); main.appendChild(h('br')); return b; };
             row('Picture size', fitName, () => { cycleFit(); });
+            if (window.HTAndroid) row('Screen edges cut off by the TV', () => (edge() === 1 ? 'no' : 'yes, shown at ' + opts.edge + '%'), () => { opts.edge = EDGES[(Math.max(0, EDGES.indexOf(opts.edge)) + 1) % EDGES.length]; applyEdge(); });
             row('Show channels of quality', qualityName, () => { nextQuality(); paintFilters(); });
             row('Show channels with sound', soundName, () => { nextSound(); paintFilters(); });
             row('Live buffer', () => (opts.buf ? 'on (smooth)' : 'off (direct stream)'), () => { opts.buf = opts.buf ? 0 : 30; });
@@ -1901,18 +1904,29 @@
         const tx = h('div', 'tx'); tx.appendChild(h('h1', '', item.name));
         const bits = [item.year || yearOf(info.releasedate || info.releaseDate), info.genre, info.rating && Number(info.rating) ? '★ ' + Number(info.rating).toFixed(1) : '', info.duration || ''].filter(Boolean).join('   ·   ');
         tx.appendChild(h('div', 'sub', bits)); tx.appendChild(h('p', '', String(info.plot || info.description || '').slice(0, 700)));
-        tx.appendChild(actions()); d.appendChild(tx); main.appendChild(d);
+        let now = actions(); tx.appendChild(now); d.appendChild(tx); main.appendChild(d);
         const f = tx.querySelector('.f'); if (f) setFocus(f);
+        /* after playing: the buttons and episodes again, with the place just left */
+        d._again = (id) => {
+            const next = actions(true); tx.replaceChild(next, now); now = next;
+            const e = Array.prototype.filter.call(tx.querySelectorAll('.ep'), (x) => x.dataset.ep === String(id))[0] || tx.querySelector('.f'); if (e) setFocus(e);
+        };
     }
 
     /* ---------- player ---------- */
     const FITS = [['cover', 'Fill screen (crops edges)'], ['contain', 'Fit (original shape, black bars)'], ['fill', 'Stretch'], ['zoom', 'Zoom in'], ['none', 'Original size (1:1)']];
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
+    /* Google TV: some TVs cut off the edges of what an HDMI device shows. Everything but the video is then drawn a little smaller. */
+    const EDGES = [100, 97, 95, 92, 90];
+    const edge = () => (window.HTAndroid && EDGES.indexOf(opts.edge) > 0 ? opts.edge / 100 : 1);
+    function applyEdge() { document.body.style.transform = edge() < 1 ? 'scale(' + edge() + ')' : ''; }
+    applyEdge();
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.5';
+    const APP_VERSION = '1.13.6';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.6', date: '29 Dec 2026', notes: ['A film or episode you leave half way: its page shows Resume at once, and it is in Continue watching.', 'A video the provider cuts off half way keeps its place.'].concat(window.HTAndroid ? ['Settings: Screen edges cut off by the TV, for TVs that do not show the edges.'] : []) },
         { v: '1.13.5', date: '29 Dec 2026', notes: ['Movies, Series and Search: going right ends at See all and stays there, instead of jumping to the top.', 'See all opens at the title where you left the row, not at the start again.', 'Back goes to the section you are in, in the menu on the left. Once more is Favourites.'] },
         { v: '1.13.4', date: '29 Dec 2026', notes: window.HTAndroid ? [
             'A channel that keeps stopping because it arrives too slowly now says so.',
@@ -2442,7 +2456,9 @@
     }
     function playResume(r) { playFile(r.item, r.pos); }
     function saveResume() {
-        if (!P || P.type !== 'file' || !vid.duration || !isFinite(vid.duration)) return;
+        if (!P || P.type !== 'file' || P.over || !vid.duration || !isFinite(vid.duration)) return;
+        const had = resume[P.key];
+        if (had && had.pos > STARTED && vid.currentTime <= STARTED) return;                                  // opened and left at once: the place stays
         resume[P.key] = { pos: vid.currentTime, dur: vid.duration, at: Date.now(), item: P.mk }; S.set(own('resume'), resume);
         if (vid.currentTime > 60) noteWatched(P.mk);
     }
@@ -2545,6 +2561,8 @@
         if (!silent && here && (here.view === 'favs')) redraw(favTab === 'ch' ? null : spot(cur));
         const sv = !silent && main.querySelector('.shelves');
         if (sv && sv._cont) sv._cont();
+        const dt = !silent && was && was.type === 'file' && main.querySelector('.detail');
+        if (dt && dt._again) dt._again(was.mk.id);
     }
     /* a preview whose box has left the screen (another tab or page) stops at once */
     new MutationObserver(() => { if (pvBox && !pvBox.isConnected && (pvVideo || pvNative)) stopPreview(); }).observe(main, { childList: true, subtree: true });
@@ -2586,7 +2604,8 @@
     vid.addEventListener('ended', () => {
         if (P && P.type === 'live') { P.fixes = (P.fixes || 0) + 1; startVideo(urlLive(P.id, /\.m3u8/.test(P.src) ? 'm3u8' : 'ts')); return; }
         if (!P || P.type !== 'file') return;
-        noteWatched(P.mk);
+        if (vid.duration > 0 && vid.currentTime > STARTED && vid.currentTime < vid.duration * 0.9) { stopPlayer(); toast('The provider stopped sending. Your place is kept.'); return; }     // cut off half way is not watched
+        noteWatched(P.mk); P.over = true;                                     // watched to the end: nothing to go on with
         const key = P.key; if (resume[key]) delete resume[key]; S.set(own('resume'), resume);
         if (P.queue.length) { const n = P.queue.shift(), q = P.queue; playFile(n, 0, q); } else stopPlayer();
     });
