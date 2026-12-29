@@ -284,7 +284,8 @@
     function laneMove(dir) {
         const sh = cur.closest('.shelves .shelf'); if (!sh) return null;
         const inRow = cur.parentNode.classList.contains('row'), all = cur.classList.contains('all');
-        if (dir === 'right') return inRow && !cur.nextElementSibling ? sh.querySelector('.all') : null;       // past the last one: See all
+        if (dir === 'right' && all) return cur;                                                               // See all is the end: stay there
+        if (dir === 'right') return inRow && !cur.nextElementSibling ? sh.querySelector('.all') || cur : null;    // past the last one: See all
         if ((dir !== 'up' && dir !== 'down') || !(inRow || all)) return null;
         const to = dir === 'up' ? sh.previousElementSibling : all ? sh : sh.nextElementSibling;
         const row = to && to.querySelector('.row'), first = row && row.querySelector('.f');
@@ -949,6 +950,9 @@
     }
     function back() {
         if (multi && multi.full !== null) { tileUnfull(); return true; }
+        /* at the top of a section: first to that section in the menu, the page stays as it is. Once more: Favourites, also in the menu */
+        const mine = rail.querySelector('.rb.on');
+        if (!stack.length && here && here.view !== home() && mine && cur && !rail.contains(cur)) { setFocus(mine); return true; }
         multiStop();
         if (stack.length) {
             const p = stack.pop(), left = here && here.view;
@@ -965,7 +969,7 @@
             if (p.from && main.contains(p.from)) setFocus(p.from); else firstFocus();
             return true;
         }
-        if (here && here.view !== home()) { open(home()); return true; }
+        if (here && here.view !== home()) { open(home()).then(() => { const b = rail.querySelector('.rb.on'); if (b && here && here.view === home()) setFocus(b); }); return true; }
         return false;
     }
     function fail(e) {
@@ -1369,12 +1373,16 @@
     }
 
     /* chunked grid: draws more cards as the focus nears the end */
-    function bigGrid(items, mk, cols, host) {
+    function bigGrid(items, mk, cols, host, from) {                    // from: number of the item to open at
         const g = h('div', 'grid'); g.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
         const wrap = h('div', 'gridwrap'); wrap.appendChild(g); host.appendChild(wrap);
         let n = 0; const CH = cols * 6;
         function more() { const to = Math.min(items.length, n + CH); for (; n < to; n++) { const c = mk(items[n], n); const also = c._onfocus; c._onfocus = () => { if (also) also(); if (n < items.length && g.children.length - Array.prototype.indexOf.call(g.children, c) < cols * 2) more(); }; g.appendChild(c); } }
         more();
+        if (from > 0) {
+            while (n < items.length && n <= from + cols * 2) more();
+            const c = g.children[from]; if (c) { setFocus(c); wrap.scrollTop += c.getBoundingClientRect().top - wrap.getBoundingClientRect().top - 40; }
+        }
         if (!items.length) host.appendChild(h('div', 'msg', 'Nothing here.'));
     }
 
@@ -1614,7 +1622,7 @@
             const at = here, list = await (arg.kind === 'movie' ? filmsIn(arg.cat) : seriesIn(arg.cat));
             if (here !== at) return;
             const show = sidePanel(), host = h('div', 'narrow'); main.appendChild(host);
-            bigGrid(list, (it) => { const c = poCard(it); c._onfocus = () => show(it); return c; }, 5, host);
+            bigGrid(list, (it) => { const c = poCard(it); c._onfocus = () => show(it); return c; }, 5, host, arg.from ? list.findIndex((x) => x.id === arg.from) : 0);
         },
         async 'film-detail'(item) {
             const at = here, j = await api({ action: 'get_vod_info', vod_id: String(item.id) });
@@ -1854,7 +1862,7 @@
         const show = sidePanel(), sv = h('div', 'shelves narrow'); main.appendChild(sv);
         let loaded = 0;
         const holders = cats.map((c) => { const s = h('div', 'shelf'); const hd = h('div', 'sh'); hd.appendChild(h('h2', '', c.name));
-            if (c.id !== CONT) hd.appendChild(onClick(h('div', 'all', 'See all  >'), () => open('vod-grid', { kind: kind, cat: c.id, name: c.name }, true))); s.appendChild(hd);
+            if (c.id !== CONT) hd.appendChild(onClick(h('div', 'all', 'See all  >'), () => open('vod-grid', { kind: kind, cat: c.id, name: c.name, from: s._last }, true))); s.appendChild(hd);
             const row = h('div', 'row'); s.appendChild(row); sv.appendChild(s); return row; });
         function contRow(row) {                              // nothing started: the row is not there
             const list = unfinished(kind);
@@ -1878,7 +1886,7 @@
                 if (cats[i].id === CONT) { contRow(row); continue; }
                 row.appendChild(h('div', 'msg', 'Loading...'));
                 try { const list = (await (kind === 'movie' ? filmsIn(cats[i].id) : seriesIn(cats[i].id))).slice(0, 24); clear(row);
-                    list.forEach((x) => { const c = poCard(x); c._onfocus = () => { show(x); load(i + 4); }; row.appendChild(c); });
+                    list.forEach((x) => { const c = poCard(x); c._onfocus = () => { show(x); row.parentNode._last = x.id; load(i + 4); }; row.appendChild(c); });      // See all opens at the one last stood on
                     if (!list.length) row.appendChild(h('div', 'msg', 'Nothing in this category.'));
                 } catch (e) { if (e.auth) { fail(e); return; } clear(row); row.appendChild(h('div', 'msg', e.message)); }
                 if (i <= 1) { const f = sv.querySelector('.row .f'); if (f && f.offsetParent && (!cur || !cur.offsetParent || cur.classList.contains('rb'))) setFocus(f); }
@@ -1902,9 +1910,10 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.4';
+    const APP_VERSION = '1.13.5';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.5', date: '29 Dec 2026', notes: ['Movies, Series and Search: going right ends at See all and stays there, instead of jumping to the top.', 'See all opens at the title where you left the row, not at the start again.', 'Back goes to the section you are in, in the menu on the left. Once more is Favourites.'] },
         { v: '1.13.4', date: '29 Dec 2026', notes: window.HTAndroid ? [
             'A channel that keeps stopping because it arrives too slowly now says so.',
             'Help explains when Smart buffer is useful.'] : [
