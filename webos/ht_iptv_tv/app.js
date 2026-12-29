@@ -28,6 +28,8 @@
     if (acc) { if (opts.hindi === undefined) opts.hindi = true; }
     opts = Object.assign({ fit: 'cover', live: 'ts', buf: 30, hindi: false, hide4k: false, hide3d: false, statsOn: false, smart: false, quality: '', sound: '', langs: {} }, opts);
     S.set('opts', opts);
+    /* Smart buffer is for Google TV only: LG's buffer already keeps all the provider sends, so waiting first added nothing there */
+    const smart = () => !!window.HTAndroid && opts.smart;
     /* ---------- adult channels, films and series ----------
        The Google Play version never shows them. Elsewhere Settings has a switch. What counts: the provider's own mark, the
        category, or the name. Favourites that are hidden are set aside, not deleted: they come back when the switch is changed. */
@@ -321,6 +323,7 @@
             else if (dir === 'left') { main = ax - x; side = Math.abs(y - ay); if (main <= 4) return; }
             else if (dir === 'down') { main = y - ay; side = Math.abs(x - ax); if (main <= 4) return; }
             else { main = ay - y; side = Math.abs(x - ax); if (main <= 4) return; }
+            if (updown && level) side = Math.min(side, Math.abs(r.left - a.left));          // buttons of different widths in one column: none is skipped
             const sc = main + side * 2.5 + (level ? 0 : 4000), here_ = !!area && area.contains(e);
             if ((here_ && !inside) || (here_ === inside && sc < bs)) { bs = sc; best = e; inside = here_; }
         });
@@ -385,7 +388,7 @@
             sideTags(tagsAt, it.id);
             const l = guideOf(it.id), a = l[0], b = l[1];
             now.textContent = a ? hm(a.s) + ' – ' + hm(a.e) + '   ' + a.t : '';
-            bar.style.visibility = a && a.e > a.s ? 'visible' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
+            bar.style.visibility = a && a.e > a.s ? '' : 'hidden'; if (a && a.e > a.s) fill.style.width = Math.max(0, Math.min(100, (Date.now() / 1000 - a.s) / (a.e - a.s) * 100)) + '%';
             next.textContent = b ? 'Next ' + hm(b.s) + '   ' + b.t : '';
         };
         g._list = list; g._els = new Array(list.length); g._cols = 3; g._rows = Math.max(1, Math.ceil(list.length / g._cols));
@@ -1406,12 +1409,12 @@
                 'Move: the arrow buttons carry the channel to its new place, then press OK.',
                 'Your order and names are kept when the app is updated.']],
             ['player', 'While watching', ['Left / Right: previous or next channel. In a film or series: 10 seconds back or forward.',
-                'Down opens the buttons (favourite, picture size, stats, smart buffer), Up closes them. Back stops.',
+                'Down opens the buttons (favourite, picture size, stats' + (tv ? '' : ', smart buffer') + '), Up closes them. Back stops.',
                 tv ? 'Info shows stream details; the red button adds a favourite.' : 'Choose Stats for stream details.']],
             ...(tv ? [] : [['', 'What this device can play', deviceText()]]),
-            ['buffer', 'Live buffer and Smart buffer', ['Live buffer (on by default) keeps a few seconds in hand and rejoins a dropped stream. Leave it on.',
-                'Smart buffer collects up to 20 seconds before the picture starts: for shaky channels. Slower to start, and further behind live.',
-                'Switch Smart buffer from the buttons while watching, or both in Settings.']],
+            ['buffer', tv ? 'Live buffer' : 'Live buffer and Smart buffer', ['Live buffer (on by default) keeps a few seconds in hand and rejoins a dropped stream. Leave it on.',
+                ...(tv ? [] : ['Smart buffer waits until 20 seconds are ready before the picture starts. Only for channels that keep stopping briefly; otherwise leave it off.']),
+                'No buffer helps when a channel arrives too slowly from your provider: the app says so. Try another version of the channel, such as HD.']],
             ['movies', 'Movies and Series', ['Highlight a title to read about it on the right; OK opens it.',
                 'Play, or Resume where you stopped. A series lists its seasons and episodes.',
                 'Refresh (top) fetches newly added titles.']],
@@ -1802,7 +1805,7 @@
             row('Show channels with sound', soundName, () => { nextSound(); paintFilters(); });
             row('Live buffer', () => (opts.buf ? 'on (smooth)' : 'off (direct stream)'), () => { opts.buf = opts.buf ? 0 : 30; });
             row('Preview in Favourites', () => (opts.preview === false ? 'off' : 'on'), () => { opts.preview = opts.preview === false; });
-            row('Smart buffer', () => (opts.smart ? 'on' : 'off'), () => { opts.smart = !opts.smart;  });
+            if (window.HTAndroid) row('Smart buffer', () => (opts.smart ? 'on (waits for 20 s first)' : 'off'), () => { opts.smart = !opts.smart; });
             row('Live quality', () => (opts.live === 'hls' ? 'HLS (m3u8, often lower quality)' : 'Original stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
@@ -1899,9 +1902,15 @@
     const fitName = () => (FITS.filter((f) => f[0] === opts.fit)[0] || FITS[0])[1];
     function applyFit() { const v = $('video'); v.style.objectFit = opts.fit === 'zoom' ? 'cover' : opts.fit; v.style.transform = opts.fit === 'zoom' ? 'scale(1.15)' : ''; }
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.3';
+    const APP_VERSION = '1.13.4';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.4', date: '29 Dec 2026', notes: window.HTAndroid ? [
+            'A channel that keeps stopping because it arrives too slowly now says so.',
+            'Help explains when Smart buffer is useful.'] : [
+            'A channel that keeps stopping because it arrives too slowly now says so.',
+            'Smart buffer is gone: tests showed it made no difference on this TV.',
+            'Stats: Frames says when the TV does not report them, instead of 0.'] },
         { v: '1.13.3', date: '28 Dec 2026', notes: STORE ? ['Adult channels, films and series are left out.'] : [
             'Settings has a new switch, Adult channels and films: hidden or shown. Hidden means everywhere, search and Multiview too.'] },
         { v: '1.13.2', date: '27 Dec 2026', notes: [
@@ -2027,7 +2036,7 @@
             const bi = P.bi, bf = P.bf; toast('Smart buffer ' + (opts.smart ? 'on' : 'off'));
             playLive(P.list, P.idx); P.bi = bi; P.bf = bf; showBar(true); } };
         const tracks = audioTracks(), extra = tracks.length > 1 || tracks.some((x) => !x.ok) ? [{ t: 'Audio: ' + (tracks.every((x) => !x.ok) ? 'not supported' : (tracks.find((x) => x.on) || tracks[0]).name), go() { openAudio(); } }] : [];
-        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB, sbB].concat(extra);
+        if (P.type === 'live') return [{ t: '◀ Prev', go() { zap(-1); } }, { t: 'Next ▶', go() { zap(1); } }, favB, fitB, stB].concat(window.HTAndroid ? [sbB] : [], extra);
         return [{ t: '« 10 s', go() { vid.currentTime = Math.max(0, vid.currentTime - 10); } }, { t: vid.paused ? '▶ Play' : '❚❚ Pause', go() { if (vid.paused) vid.play(); else vid.pause(); } },
             { t: '10 s »', go() { vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); } }, favB, fitB, stB].concat(extra);
     }
@@ -2145,13 +2154,19 @@
         const e = P.relay ? relayStats && relayStats.encoding : live ? live.stats().encoding : '';
         return e || (P.relay || live ? 'reading...' : 'not known on the direct stream');
     }
+    /* the TV's own player gives no count: say so instead of 0. The player in this page (mp) does count, so there a 0 is real */
+    function framesText(q) {
+        if (!q) return 'n/a';
+        if (!mp && !window.HTAndroid && !q.totalVideoFrames && !q.droppedVideoFrames && vid.currentTime > 0) return 'not reported by this TV';
+        return q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped';
+    }
     function stat() {
         if (pinfo.classList.contains('hidden')) return;
         const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; let buf = 0;
         try { if (vid.buffered.length) buf = vid.buffered.end(vid.buffered.length - 1) - vid.currentTime; } catch (e) { /* none */ }
         if (!isFinite(buf) || buf < 0) buf = 0;
         const rows = [['Format', window.HTAndroid ? 'Android player' : P && P.src ? (P.smooth ? P.relay ? 'Smooth (TV player)' : 'Smooth (buffered)' : /\.m3u8/.test(P.src) ? 'HLS (m3u8)' : /\/live\//.test(P.src) ? 'Original (ts)' : 'File') : ''], ['Encoding', encodingText()], ['Video', (vid.videoWidth || '?') + ' x ' + (vid.videoHeight || '?')], ['Dynamic range', (() => { const r = streamInfo(); return r.range + (r.rangeFrom ? ' (' + r.rangeFrom + ')' : ''); })()], ['Audio', (() => { const r = streamInfo(); return r.audio + (r.audioFrom ? ' (' + r.audioFrom + ')' : ''); })()], ['Sound tracks', (() => { const t = audioTracks(); return t.length > 1 ? t.map((x) => (x.on ? '[' + x.label + ']' : x.label)).join(', ') : 'one'; })()], ['Buffer', window.HTAndroid ? (opts.smart && P && P.type === 'live' ? 'smart buffer, ' + Math.round(buf) + ' s ahead' : 'holds up to 30 s ahead') : P && P.type === 'live' ? (P.relay ? 'on (TV player)' + (relayStats && relayStats.on ? (relayStats.reserve ? ', smart buffer ' + Math.round(relayStats.ahead) + ' s' : ', holding ' + relayStats.heldMB.toFixed(0) + ' MB') : '') : P.smooth ? (live ? 'on, holding ' + Math.round(live.queued() + buf) + ' s' : 'filling') : 'off: ' + (P.why || '-')) : '-'], ['Network', netText()], ['This TV', (window.matchMedia && window.matchMedia('(dynamic-range: high)').matches ? 'can show HDR' : 'HDR not reported')], ['Buffer ahead', buf.toFixed(1) + ' s'],
-            ['Frames', q ? q.totalVideoFrames + ' shown, ' + q.droppedVideoFrames + ' dropped' : 'n/a'], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
+            ['Frames', framesText(q)], ['State', vid.paused ? 'paused' : (vid.readyState < 3 ? 'buffering' : 'playing')], ['Stalls', String(P ? P.stalls || 0 : 0)], ['Auto restarts', String(P ? P.fixes || 0 : 0)]];
         clear(pinfo); rows.forEach((r) => { const d = h('div'); d.appendChild(h('span', '', r[0])); d.appendChild(document.createTextNode(r[1])); pinfo.appendChild(d); });
     }
     function toggleInfo() {
@@ -2256,7 +2271,7 @@
         const pid = P.id, nth = P.nth = (P.nth || 0) + 1, mine = () => P && P.id === pid && P.nth === nth;
         P.src = ts; P.smooth = true; P.relay = true; relayStats = null;
         pmsg.textContent = 'Opening...'; pmsg.classList.remove('hidden');
-        relayCall('open', { url: ts, agent: navigator.userAgent, reserve: opts.smart ? TARGET : 0, audio: audioIndex(liveKey(pid)) }, (r) => {
+        relayCall('open', { url: ts, agent: navigator.userAgent, audio: audioIndex(liveKey(pid)) }, (r) => {
             if (!mine()) { if (r && r.id && !(P && P.relay)) relayCall('close', { id: r.id }); return; }
             if (!r || !r.returnValue || !r.url) { relayDead = 'relay did not start' + (r && r.errorText ? ': ' + r.errorText : ''); startVideo(ts); return; }
             relayId = r.id;
@@ -2265,21 +2280,10 @@
                 const p = vid.play(); if (p && p.catch) p.catch(() => { /* the bar shows, OK plays */ });
                 relayTimer = setTimeout(() => { if (mine() && !vid.paused && !(vid.currentTime > 0)) relayFail('no picture through the relay'); }, 15000);
             };
-            if (!opts.smart) { play(); return; }
-            const since = Date.now();                                   // the extra reserve: collected before the picture starts
-            pmsg.textContent = 'Building a reserve...';
-            fillTimer = setInterval(() => {
-                if (!mine()) return;
-                relayCall('stats', {}, (st) => {
-                    if (!mine() || !fillTimer) return;
-                    if (st && st.returnValue && st.on && !st.ready && Date.now() - since < 45000) { pmsg.textContent = 'Building a reserve... ' + Math.round(st.collected) + ' s'; return; }
-                    clearInterval(fillTimer); fillTimer = null; pmsg.textContent = 'Opening...'; play();
-                });
-            }, 1000);
+            play();
         });
     }
-    /* Smart buffer: a reserve is collected before the picture starts, which then plays at normal speed that far behind
-       live. The speed is never changed: LG's player does not support it (sound lost, flicker). */
+    /* Smart buffer (Google TV): a reserve is collected before the picture starts, which then plays at normal speed that far behind live */
     const TARGET = 20;
     let smartTimer = null;
     /* Google TV: the Android player takes in what the server sends while it is paused */
@@ -2323,7 +2327,7 @@
     }
     function startVideo(src, plain) {
         if (P && !P.born) P.born = Date.now();                       // the no-answer message counts from here
-        P.src = src; pmsg.classList.add('hidden'); killHls();
+        P.src = src; pmsg.classList.add('hidden'); killHls(); P.openedAt = Date.now(); P.flow = null;
         const M = window.mpegts, can = !!(M && window.HTLive && window.fetch && M.isSupported());
         const notTs = isM3u() && !/\.ts(\?|$)/i.test(src);
         P.relay = false;
@@ -2346,7 +2350,7 @@
         } else if (P.type === 'live' && !plain) P.why = !(opts.buf > 0) ? 'buffer is off' : !can ? 'TV does not support it' : notTs ? 'this playlist stream is not a .ts stream' : noBuf[P.id] || 'not used';
         P.smooth = false;
         vid.removeAttribute('src'); vid.src = src; vid.load();
-        if (window.HTAndroid && P.type === 'live' && opts.smart) smartAndroid(P.id);
+        if (P.type === 'live' && smart()) smartAndroid(P.id);
         const p = vid.play(); if (p && p.catch) p.catch(() => { /* autoplay refused: the bar shows, OK plays */ });
     }
     function openPlayer(p) {
@@ -2359,7 +2363,7 @@
     const GROW = 450;
     function previewGrows(list, idx) {
         const it = list[idx], el = $('player');
-        if (opts.smart || pvId !== it.id) return false;
+        if (smart() || pvId !== it.id) return false;
         const p = { type: 'live', list: list, idx: idx, title: it.name, id: it.id, tried: 0, bf: false, bi: 0, nth: 1, resShown: false };
         if (window.HTAndroid) {
             const url = urlLive(it.id, opts.live === 'hls' ? 'm3u8' : 'ts');
@@ -2537,7 +2541,38 @@
     new MutationObserver(() => { if (pvBox && !pvBox.isConnected && (pvVideo || pvNative)) stopPreview(); }).observe(main, { childList: true, subtree: true });
     vid.addEventListener('loadedmetadata', () => { if (P && P.type === 'file' && P.from > 0) { try { vid.currentTime = P.from; } catch (e) { /* ignore */ } P.from = 0; } pmsg.classList.add('hidden'); });
     vid.addEventListener('playing', () => { pmsg.classList.add('hidden'); setTimeout(applyAudio, 800); if (P) P.fault = ''; if (P && P.type === 'live') { P.played = true; setDead(P.id, false); } });
-    vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; pmsg.textContent = 'Buffering...'; pmsg.classList.remove('hidden'); } });
+    vid.addEventListener('waiting', () => { if (P) { P.stalls = (P.stalls || 0) + 1; if (P.type === 'live' && P.played) (P.stops = P.stops || []).push(Date.now()); checkSlow(); pmsg.textContent = waitText(); pmsg.classList.remove('hidden'); } });
+    /* a channel that keeps stopping because less than real time arrives: said in words, as no buffer can help. Seconds of
+       video received are compared with the clock over the last half minute. A much faster start shows the line itself is quick enough. */
+    const SLOW = { every: 2000, span: 24000, keep: 34000 };
+    const slowText = () => 'This channel is arriving too slowly' + (P.quick ? ' from your provider.' : P.measured ? '. Check your internet connection.' : '.') + '\nAnother version of it, such as HD, may play better.';
+    const waitText = () => (P && P.type === 'live' && P.slow ? 'Buffering...\n' + slowText() : 'Buffering...');
+    function received() {                                         // seconds of video that came in, on any scale
+        if (P.relay) { const id = P.id; relayCall('stats', {}, (r) => { if (r && r.returnValue && P && P.id === id) relayStats = r; }); return relayStats && relayStats.on ? relayStats.seconds : null; }
+        if (live) return live.released() + live.queued();
+        try { const e = vid.buffered.length ? vid.buffered.end(vid.buffered.length - 1) : null; return e !== null && isFinite(e) && e > 0 ? e : null; } catch (e) { return null; }
+    }
+    function checkSlow() {
+        const f = P && P.flow; if (!f || f.length < 2) return;
+        const a = f[0], z = f[f.length - 1], sec = (z.at - a.at) / 1000, stops = (P.stops || []).filter((x) => x >= a.at);
+        if (sec * 1000 < SLOW.span) return;
+        const rate = (z.got - a.got) / sec;
+        if (rate >= 0.95) P.slow = false;
+        else if (rate > 0.05 && rate < 0.88 && stops.length >= 2 && stops[stops.length - 1] - stops[0] >= 5000) P.slow = true;
+    }
+    setInterval(() => {
+        if (!P || P.type !== 'live' || vid.paused) { if (P) P.flow = null; return; }
+        const now = Date.now(), got = received(); if (got === null) return;
+        const f = P.flow = P.flow || [], last = f[f.length - 1];
+        if (!last && P.openedAt) {                                                                              // what came at once on opening
+            const at = now - P.openedAt; P.openedAt = 0;
+            if (at < 12000) { P.measured = true; if (got - (window.HTAndroid ? vid.currentTime : 0) > Math.max(6, 2.5 * at / 1000)) P.quick = true; }
+        }
+        if (last && got < last.got - 1) f.length = 0;                                                           // opened again: a new count
+        else if (last && got - last.got > 2.5 * (now - last.at) / 1000 && now - last.at > 1000) P.quick = true;
+        f.push({ at: now, got: got }); while (f.length > 2 && now - f[0].at > SLOW.keep) f.shift();
+        checkSlow(); if (/^Buffering\.\.\./.test(pmsg.textContent) && pmsg.textContent !== waitText()) pmsg.textContent = waitText();
+    }, SLOW.every);
     vid.addEventListener('timeupdate', () => { if (P && P.type === 'file' && !pbar.classList.contains('hidden')) drawBar(); });
     vid.addEventListener('ended', () => {
         if (P && P.type === 'live') { P.fixes = (P.fixes || 0) + 1; startVideo(urlLive(P.id, /\.m3u8/.test(P.src) ? 'm3u8' : 'ts')); return; }

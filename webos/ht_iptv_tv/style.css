@@ -380,3 +380,6 @@ h2 { font-size: 34px; font-weight: 700; margin: 0 0 14px 6px; letter-spacing: .2
 .card.ch.dead::after { content: ''; position: absolute; left: 12px; bottom: 14px; width: 12px; height: 12px; border-radius: 6px; background: #e0142c; box-shadow: 0 0 0 2px #fff; z-index: 6; }
 .frow.dead { position: relative; }
 .frow.dead::after { content: ''; position: absolute; left: 7px; top: 7px; width: 10px; height: 10px; border-radius: 5px; background: #e0142c; box-shadow: 0 0 0 2px #fff; }
+/* messages over the picture: on a dark plate, so they can be read on any picture */
+#pmsg { white-space: pre-line; }
+#pmsg:not(:empty) { left: 50%; right: auto; width: max-content; max-width: 1500px; transform: translate(-50%, -50%); padding: 22px 40px; border-radius: 18px; background: rgba(0, 0, 0, .72); text-align: center; line-height: 1.4; }
