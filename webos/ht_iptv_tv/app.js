@@ -1923,9 +1923,11 @@
     function applyEdge() { document.body.style.transform = edge() < 1 ? 'scale(' + edge() + ')' : ''; }
     applyEdge();
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.7';
+    const APP_VERSION = '1.13.8';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.8', date: '30 Dec 2026', notes: window.HTAndroid ? ['Small repairs for the LG version; nothing changes on this device.'] : [
+            'Live buffer: a channel that arrives in bursts keeps its buffer full. The app fetches the missed part while there is still plenty to play.'] },
         { v: '1.13.7', date: '30 Dec 2026', notes: window.HTAndroid ? ['Small repairs for the LG version; nothing changes on this device.'] : [
             'Live buffer: when a channel arrives slowly, the app connects again before the buffer runs out.',
             'A channel the TV refused once gets its live buffer back later. It used to go without for good, and then kept stopping.'] },
@@ -2152,7 +2154,7 @@
         if (P.relay) {
             relayCall('stats', {}, (r) => { if (r && r.returnValue) relayStats = r; });
             const st = relayStats; if (!st || !st.on) return 'measuring...';
-            return st.mbps.toFixed(1) + ' Mbps coming in' + (st.joins ? ', joined ' + st.joins + 'x' : '') + (st.status !== 200 && st.status ? ', provider says ' + st.status : '');
+            return st.mbps.toFixed(1) + ' Mbps coming in' + ', joined ' + st.joins + 'x' + (st.early ? ' (' + st.early + ' early)' : '') + (st.status !== 200 && st.status ? ', provider says ' + st.status : '');
         }
         if (live) {
             const st = live.stats(), br = st.bitrate;
