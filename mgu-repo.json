@@ -39,6 +39,11 @@
       "id": "mgu-browser",
       "kind": "tool",
       "path": "native/mgu-browser"
+    },
+    {
+      "id": "ht-gaana",
+      "kind": "tool",
+      "path": "native/ht-gaana"
     }
   ]
 }

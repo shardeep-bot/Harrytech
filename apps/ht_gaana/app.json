@@ -1,0 +1,139 @@
+{
+  "id": "ht_gaana",
+  "title": "HT Gaana",
+  "description": "Your own Gaana account on the centre screen, as a jukebox: your liked songs as posters, playlists, search, next and previous on the steering wheel. It plays on when you leave the app. Gaana's own web player runs in the background, so you sign in with your own account; the quality is what Gaana's web player gives you (up to HD, stereo). Needs the HT Gaana service, pllanaio's Chromium engine and a GPU renderer from the Store, and internet from your phone. Not made by or connected with Gaana.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAHG",
+  "requires": {
+    "ht-gaana": "0.1.0"
+  },
+  "needs": [
+    "renderer"
+  ],
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs",
+      "_optional": "the speed: a calmer screen and no keyboard while driving"
+    },
+    "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
+      "_instances": "1",
+      "statusSearchSwitch1": "rs",
+      "_optional": "the steering wheel's skip: next and previous song"
+    },
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_instances": "1",
+      "_methods": [
+        "connect",
+        "disconnect",
+        "getListMainConnections"
+      ],
+      "_optional": "the sound on the car's speakers"
+    },
+    "org.genivi.am.routinginterface.RoutingControlObserver": {
+      "_instances": "1",
+      "_methods": [
+        "hookSourceAvailablityStatusChange"
+      ],
+      "_optional": "the sound on the car's speakers"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "HT Gaana",
+      "fullscreen": true,
+      "buttons": [
+        [
+          "BTN_PREV",
+          "Previous"
+        ],
+        [
+          "BTN_PLAY",
+          "Play / pause"
+        ],
+        [
+          "BTN_NEXT",
+          "Next"
+        ],
+        [
+          "BTN_JUKE",
+          "Jukebox"
+        ],
+        [
+          "BTN_HOME",
+          "Library"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "wheel",
+      "label": "Steering wheel skip changes the song",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "quality",
+      "label": "Sound quality (while a song plays)",
+      "type": "choice",
+      "default": "HD",
+      "options": [
+        [
+          "HD",
+          "HD (best)"
+        ],
+        [
+          "High",
+          "High"
+        ],
+        [
+          "Medium",
+          "Medium"
+        ],
+        [
+          "Low",
+          "Low (least data)"
+        ]
+      ]
+    },
+    {
+      "key": "gaana",
+      "label": "Gaana's own page",
+      "type": "choice",
+      "default": "no",
+      "options": [
+        [
+          "no",
+          "Hidden"
+        ],
+        [
+          "open",
+          "Show it"
+        ]
+      ]
+    },
+    {
+      "key": "signout",
+      "label": "Gaana account",
+      "type": "choice",
+      "default": "no",
+      "options": [
+        [
+          "no",
+          "Signed in"
+        ],
+        [
+          "yes",
+          "Sign out now"
+        ]
+      ]
+    }
+  ]
+}

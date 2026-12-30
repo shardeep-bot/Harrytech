@@ -1,0 +1,148 @@
+{
+  "id": "ht-gaana",
+  "kind": "tool",
+  "version": "0.1.0",
+  "license": "MIT",
+  "title": "HT Gaana service",
+  "description": "For the app HT Gaana: Gaana's own web player, signed in with your own Gaana account, playing in the background. It has a second of sound in reserve against stutter and plays on when you leave the app. It starts with the app and ends by itself. The login stays on this head unit, in this service's own folder. Not made by or connected with Gaana. Needs pllanaio's Chromium engine and mgu-uplink.",
+  "requires": {
+    "mgu-browser-engine": "0.1.0",
+    "mgu-uplink": "0.7.3",
+    "mgu-deploy": "0.7.17"
+  },
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7"
+  ],
+  "internet": true,
+  "uids": [
+    13162
+  ],
+  "files": [
+    {
+      "path": "launch.js",
+      "from": "launch.js",
+      "mode": "0644"
+    },
+    {
+      "path": "service.js",
+      "from": "service.js",
+      "mode": "0644"
+    },
+    {
+      "path": "engine.js",
+      "from": "engine.js",
+      "mode": "0644"
+    },
+    {
+      "path": "audio.js",
+      "from": "audio.js",
+      "mode": "0644"
+    },
+    {
+      "path": "page.js",
+      "from": "page.js",
+      "mode": "0644"
+    },
+    {
+      "path": "art.js",
+      "from": "art.js",
+      "mode": "0644"
+    },
+    {
+      "path": "sockgroup.js",
+      "from": "sockgroup.js",
+      "mode": "0644"
+    },
+    {
+      "path": "check.js",
+      "from": "check.js",
+      "mode": "0644"
+    },
+    {
+      "path": "component.json",
+      "from": "component.json",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts.conf",
+      "from": "fonts.conf",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/InterDisplay-Bold.otf",
+      "from": "fonts/InterDisplay-Bold.otf",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/InterDisplay-Medium.otf",
+      "from": "fonts/InterDisplay-Medium.otf",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/LICENSE-Inter.txt",
+      "from": "fonts/LICENSE-Inter.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "LICENSE",
+      "from": "LICENSE",
+      "mode": "0644"
+    },
+    {
+      "path": "LICENSE.musl",
+      "from": "LICENSE.musl",
+      "mode": "0644"
+    },
+    {
+      "path": "NOTICE.md",
+      "from": "NOTICE.md",
+      "mode": "0644"
+    },
+    {
+      "path": "gaana-launch",
+      "from": "gaana-launch",
+      "mode": "0755"
+    },
+    {
+      "path": "browser-launch",
+      "from": "browser-launch",
+      "mode": "0755"
+    },
+    {
+      "path": "audio-bridge",
+      "from": "audio-bridge",
+      "mode": "0755"
+    }
+  ],
+  "check": [
+    "check.js"
+  ],
+  "crashNames": [
+    "gaana-launch",
+    "browser-launch",
+    "audio-bridge"
+  ],
+  "units": [
+    {
+      "name": "ht-gaana.socket",
+      "from": "systemd/ht-gaana.socket"
+    },
+    {
+      "name": "ht-gaana.service",
+      "from": "systemd/ht-gaana.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "ht-gaana.socket",
+      "target": "sockets.target"
+    }
+  ],
+  "recmgr": [
+    "ht-gaana"
+  ],
+  "restart": [
+    "ht-gaana.service"
+  ]
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=ht-gaana control socket (the app HT Gaana)
+
+[Socket]
+# The app's first question starts ht-gaana.service; nothing of it runs before, at boot included. Root's alone when made;
+# sockgroup.js gives it the app's own group (0660). The file goes when the socket stops (an uninstall).
+ListenStream=/run/ht-gaana.sock
+SocketMode=0600
+RemoveOnStop=yes
+ExecStartPost=-/bin/sh -c 'ulimit -c 1; exec /usr/bin/node /var/opt/ht-gaana/current/sockgroup.js'
+LimitCORE=1
+
+[Install]
+WantedBy=sockets.target
