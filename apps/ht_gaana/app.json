@@ -2,11 +2,11 @@
   "id": "ht_gaana",
   "title": "HT Gaana",
   "description": "Your own Gaana account on the centre screen, as a jukebox: your liked songs as posters, playlists, search, next and previous on the steering wheel. It plays on when you leave the app. Gaana's own web player runs in the background, so you sign in with your own account; the quality is what Gaana's web player gives you (up to HD, stereo). Needs the HT Gaana service, pllanaio's Chromium engine and a GPU renderer from the Store, and internet from your phone. Not made by or connected with Gaana.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "vendor": "custom",
   "loggingId": "OAHG",
   "requires": {
-    "ht-gaana": "0.1.0"
+    "ht-gaana": "0.1.1"
   },
   "needs": [
     "renderer"

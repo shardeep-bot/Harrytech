@@ -37,6 +37,18 @@
     };
     w.HTG = {
         player: player, signedOut: function () { return !!door(); }, signIn: function () { return press(door()); }, hop: hop,
+        // on Gaana's sign-in box: "Sign in via QR"
+        qr: function () { var l = qa('button, a, div, span, p').filter(function (e) { var t = tx(e); return t.length < 30 && /\bQR\b/i.test(t) && seen(e); }); var e = l.filter(function (x) { return x.tagName === 'BUTTON' || x.tagName === 'A' || x.getAttribute('role') === 'button'; })[0] || l[l.length - 1]; return press(e); },
+        // a finger on the page, given to what lies there at once (the browser's own input waits for the next drawn picture)
+        tapAt: function (x, y) {
+            var e = d.elementFromPoint(x, y); if (!e) return 'none'; if (e.tagName === 'IFRAME') return 'frame';
+            var o = { bubbles: true, cancelable: true, composed: true, view: w, clientX: x, clientY: y, button: 0, detail: 1 };
+            var fire = function (T, n, b) { e.dispatchEvent(new T(n, Object.assign({ buttons: b, pointerId: 1, pointerType: 'mouse', isPrimary: true }, o))); };
+            fire(w.PointerEvent, 'pointerdown', 1); fire(w.MouseEvent, 'mousedown', 1);
+            var f = e.closest('input, textarea, button, a, [tabindex]'); if (f && f.focus) f.focus({ preventScroll: true });
+            fire(w.PointerEvent, 'pointerup', 0); fire(w.MouseEvent, 'mouseup', 0); fire(w.MouseEvent, 'click', 0);
+            return 'done';
+        },
         list: function () { return lists().map(function (r, i) { var a = q('.tabContTxtTrack a', r); return { i: i, title: tx(a), path: path(a), artist: people(q('.tabContTxtArtist', r)), album: tx(q('.tabContTxtAlbum a', r)), sec: sec(tx(q('.tabDuration', r))), img: img(q('.tabArtwork', r)), liked: !!q('.likedActive', r) }; }); },
         queue: function () { return rows().map(function (r, i) { var a = q('h3 a', r); return { i: i, title: a.getAttribute('title') || tx(a), path: path(a), artist: people(q('.itemContent p', r)), sec: sec(tx(q('.plyArtTime span', r))), img: img(q('.itemImg', r)) }; }); },
         cards: function () { var s = {}; return qa('article.cardArticle').map(function (r) { var a = q('.cardTitle a', r) || q('a', r); return a && { title: tx(q('.cardTitle', r)) || a.getAttribute('title') || '', path: path(a), img: img(r), kind: (path(a).split('/')[1] || '') }; }).filter(function (x) { return x && x.title && /^\/(song|album|playlist|artist)\//.test(x.path) && !s[x.path] && (s[x.path] = 1); }); },
@@ -59,7 +71,8 @@
         },
         search: function (s) { var i = q('#header-search'); if (!i) return false; i.focus(); Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(i, s); i.dispatchEvent(new w.Event('input', { bubbles: true })); ['keydown', 'keypress', 'keyup'].forEach(function (k) { i.dispatchEvent(new w.KeyboardEvent(k, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })); }); return true; }
     };
-    // nobody looks at this page: no moving parts, which cost the head unit its time
-    var calm = function () { var s = d.createElement('style'); s.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}'; (d.head || d.documentElement).appendChild(s); };
+    // nobody looks at this page: no moving parts and no blur, which cost the head unit its time
+    var CALM = '*,*::before,*::after,*::backdrop{animation:none!important;transition:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;filter:none!important}';
+    var calm = function () { try { var c = new w.CSSStyleSheet(); c.replaceSync(CALM); d.adoptedStyleSheets = Array.prototype.slice.call(d.adoptedStyleSheets).concat([c]); } catch (e) { var s = d.createElement('style'); s.textContent = CALM; (d.head || d.documentElement).appendChild(s); } };
     if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', calm); else calm();
 })(window);

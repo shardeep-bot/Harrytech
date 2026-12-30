@@ -1,7 +1,7 @@
 {
   "id": "ht-gaana",
   "kind": "tool",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "title": "HT Gaana service",
   "description": "For the app HT Gaana: Gaana's own web player, signed in with your own Gaana account, playing in the background. It has a second of sound in reserve against stutter and plays on when you leave the app. It starts with the app and ends by itself. The login stays on this head unit, in this service's own folder. Not made by or connected with Gaana. Needs pllanaio's Chromium engine and mgu-uplink.",

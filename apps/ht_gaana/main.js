@@ -24,7 +24,7 @@ const { createPics } = require('./pics');
 const { createSpeakers } = require('./speakers');
 const WHEEL = require('./wheel');
 
-const VERSION = '0.1.1', W = 1600, H = 520, GLOW = 370, VIEW = 372;
+const VERSION = '0.1.2', W = 1600, H = 520, GLOW = 370, VIEW = 372;
 const C = { text: '#ffffff', dim: '#ffffffa8', faint: '#ffffff2e', accent: '#ffb36b', ink: '#33142b', side: '#121019', on: '#2b2536', key: '#1e1a28', bar: '#231427' };
 const POSTER = [270, 384], SIDE = [190, 344];
 const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); };
@@ -378,7 +378,7 @@ mgu.run({
                 cv.text('HT Gaana is not made by or connected with Gaana. You need your own Gaana account.', x, A.bottom - 20, 18, C.dim, M);
             }
             let view = { id: null, ready: false, busy: false, keys: false, vw: 0, vh: 0 };
-            function openView(signin) { opened = true; view = { id: null, ready: false, busy: false, keys: false, vw: 0, vh: 0 }; go('view'); if (signin) svc.ask({ cmd: 'signin' }, 30000).catch((e) => say(e.message)); }
+            function openView(signin) { opened = true; view = { id: null, ready: false, busy: false, keys: false, vw: 0, vh: 0 }; go('view'); if (signin) { say('Opening the code to scan...', 60000); svc.ask({ cmd: 'signin' }, 60000).then((r) => { if (!r.qr) say('Tap "Sign in via QR"', 6000); else toast = null; view.at = 0; }, (e) => say(e.message)); } }
             function drawView(cv, A, FH) {
                 cv.fillRect(0, 0, W, FH, '#0f0c14');
                 const x = A.x + 92, w = A.right - x, y = A.y, h = A.bottom - y, k = Math.min(cv.k, 1000 / (w / 2));
@@ -389,10 +389,11 @@ mgu.run({
                     svc.ask({ cmd: 'view', w: w * k, h: h * k, had: v.id }).then((r) => { if (!r.same) { r.parts.forEach((p, i) => setImage(VIEW + i, p.w, p.h, Buffer.from(p.px, 'base64'))); v.id = r.id; v.ready = true; } }, (e) => { v.error = e.message; }).then(() => { v.busy = false; v.at = Date.now(); });
                 }
                 if (view.ready) { cv.image(VIEW, x, y, w / 2 + 1, h); cv.image(VIEW + 1, x + w / 2, y, w / 2, h); } else cv.text('Opening Gaana\'s page...', x + w / 2, y + h / 2, 26, C.dim, mid(M));
+                const T = view.tap && Date.now() - view.tap.at; if (view.tap && T < 1500) { cv.ring ? cv.ring(view.tap.x, view.tap.y, 26, 5, C.accent) : cv.arc(view.tap.x, view.tap.y, 22, 27, 0, 360, C.accent); }
                 view.x = x; view.y = y; view.w = w; view.h = h;
                 if (view.keys && !driving()) { const kh = 290; cv.fillRect(x, A.bottom - kh, w, kh + 40, '#0f0c14f5'); drawKeys(cv, x + (w - 900) / 2, A.bottom - kh + 6, 900, kh - 6, (c) => svc.ask({ cmd: 'type', text: c.toLowerCase() }).catch(() => {}), () => svc.ask({ cmd: 'key', key: 'Backspace' }).catch(() => {}), ['Enter', () => svc.ask({ cmd: 'key', key: 'Enter' }).catch(() => {})]); } else areas.push({ key: 'view', axis: 'y', x, y, w, h, max: 0 });
             }
-            ctx.onTap(guard('tap', (x, y) => { if (page === 'view' && view.ready && inside(view, x, y) && !(view.keys && y > view.y + view.h - 290) && Date.now() - dragged > 250) { svc.ask({ cmd: 'tap', x: (x - view.x) / view.w, y: (y - view.y) / view.w }).catch(() => {}); view.at = 0; } }));
+            ctx.onTap(guard('tap', (x, y) => { if (page === 'view' && view.ready && inside(view, x, y) && !(view.keys && y > view.y + view.h - 290) && Date.now() - dragged > 250) { view.tap = { x, y, at: Date.now() }; svc.ask({ cmd: 'tap', x: (x - view.x) / view.w, y: (y - view.y) / view.w }).then(() => { view.at = 0; }, (e) => say(e.message)); } }));
             if (typeof ctx.onBack === 'function') ctx.onBack(guard('back', () => { if (page === 'juke' || page === 'signin') return false; go(page === 'list' ? 'home' : 'juke'); return true; }));
 
             // the kit's own parts (header, the knob's mark) in this app's colour

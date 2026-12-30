@@ -91,8 +91,9 @@ class Engine extends EventEmitter {
     }
     drop(t) { t.dead = true; this.tabs = this.tabs.filter((x) => x !== t); }
     /** a new page; with the script for Gaana's pages unless plain */
-    async tab(plain) {
-        const p = this.pipe, r = await p.send('Target.createTarget', { url: 'about:blank' });
+    async tab(plain, behind) {
+        // Gaana's player stays the page in front: one behind draws nothing new, and its picture was waited for in vain
+        const p = this.pipe, r = await p.send('Target.createTarget', { url: 'about:blank', background: !!behind });
         const a = await p.send('Target.attachToTarget', { targetId: r.targetId, flatten: true });
         const t = new Tab(this, r.targetId, a.sessionId);
         this.tabs.push(t);

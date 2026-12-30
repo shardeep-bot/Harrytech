@@ -53,7 +53,7 @@ function createService() {
     }
     async function openPlayer() {
         st.phase = 'loading'; st.error = null;
-        if (!pl) pl = await en.tab();
+        if (!pl) { pl = await en.tab(); await pl.send('Page.bringToFront').catch(() => {}); }
         try { await pl.open(SITE + FAV); } catch (e) { st.phase = e.message === 'no internet' ? 'offline' : 'error'; st.error = e.message; return; }
         // drawn when it lists songs, has a player, or offers to sign in
         await pl.until('window.HTG&&(HTG.list().length||HTG.signedOut()||HTG.player()||(document.readyState==="complete"&&document.body.innerText.length>400))&&1', 40000);
@@ -111,7 +111,7 @@ function createService() {
     /** a page of songs looked up beside the player */
     async function lookup(p, ready, ms) {
         await need();
-        if (!look) look = await en.tab();
+        if (!look) look = await en.tab(false, true);
         lookAt = Date.now();
         await look.open(SITE + p);
         const r = await look.until('window.HTG&&(' + (ready || 'HTG.list().length||HTG.cards().length') + ')&&1', ms || 20000);
@@ -126,7 +126,7 @@ function createService() {
     async function artTab() {
         await ensure();
         if (!en) throw new Error('not running');
-        if (!art) { const t = await en.tab(true); await t.eval(fs.readFileSync(__dirname + '/art.js', 'utf8') + ';1'); art = t; }
+        if (!art) { const t = await en.tab(true, true); await t.eval(fs.readFileSync(__dirname + '/art.js', 'utf8') + ';1'); art = t; }
         return art;
     }
     async function bytes(url) {
@@ -220,20 +220,28 @@ function createService() {
         art: async (m) => { const out = []; for (const j of (Array.isArray(m.jobs) ? m.jobs : []).slice(0, 8)) { try { out.push(await drawn(j)); } catch (e) { out.push({ error: e.message }); } } return out; },
         view: async (m) => {
             const p = await need(), w = size(m.w / 2, 863) * 2, h = size(m.h, 603), scale = w / 1860; viewing = Date.now();
-            const s = await p.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1860, height: h / scale, scale } });
+            const shot = () => p.send('Page.captureScreenshot', { format: 'jpeg', quality: 92, optimizeForSpeed: true, clip: { x: 0, y: 0, width: 1860, height: h / scale, scale } }, 5000);
+            const s = await shot().catch(() => p.send('Page.bringToFront').then(shot));
             // the same picture again is not sent again
             const sum = crypto.createHash('sha1').update(s.data).digest('hex');
             if (m.had === sum) return { same: sum };
             const t = await artTab();
-            return { id: sum, parts: await t.eval('ART(' + JSON.stringify({ kind: 'screen', src: 'data:image/png;base64,' + s.data, parts: [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]] }) + ')') };
+            return { id: sum, parts: await t.eval('ART(' + JSON.stringify({ kind: 'screen', src: 'data:image/jpeg;base64,' + s.data, parts: [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]] }) + ')') };
         },
         // x, y: 0..1 of the width shown
-        tap: async (m) => { const p = await need(), at = { x: m.x * 1860, y: m.y * 1860, button: 'left', clickCount: 1 }; await p.send('Input.dispatchMouseEvent', Object.assign({ type: 'mouseMoved' }, at, { button: 'none' })); await p.send('Input.dispatchMouseEvent', Object.assign({ type: 'mousePressed' }, at)); await p.send('Input.dispatchMouseEvent', Object.assign({ type: 'mouseReleased' }, at)); return {}; },
+        tap: async (m) => { const p = await need(); if ((await p.eval('window.HTG?HTG.tapAt(' + Number(m.x) * 1860 + ',' + Number(m.y) * 1860 + '):"none"').catch(() => 'none')) === 'done') return {}; const at = { x: m.x * 1860, y: m.y * 1860, button: 'left', clickCount: 1 }; await p.send('Input.dispatchMouseEvent', Object.assign({ type: 'mouseMoved' }, at, { button: 'none' })); await p.send('Input.dispatchMouseEvent', Object.assign({ type: 'mousePressed' }, at)); await p.send('Input.dispatchMouseEvent', Object.assign({ type: 'mouseReleased' }, at)); return {}; },
         type: async (m) => { const p = await need(); await p.send('Input.insertText', { text: String(m.text || '').slice(0, 200) }); return {}; },
         key: async (m) => { const k = { Backspace: 8, Enter: 13, Tab: 9 }[m.key]; if (!k) throw new Error('unknown key'); const p = await need(), e = { key: m.key, code: m.key, windowsVirtualKeyCode: k }; if (k === 13) e.text = '\r'; await p.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown' }, e)); await p.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, { key: e.key, code: e.code, windowsVirtualKeyCode: k })); return {}; },
         scroll: async (m) => { const p = await need(); await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 930, y: 325, deltaX: 0, deltaY: Number(m.by) || 0 }); return {}; },
         'view-close': () => { viewing = 0; return {}; },
-        signin: async () => { const p = await need(); return { found: await p.eval('HTG.signIn()') }; },
+        // Gaana's sign-in box, and in it the code to scan
+        signin: async () => {
+            const p = await need(), code = async (ms) => { await p.eval('HTG.signIn()'); await wait(700); return p.until('window.HTG&&HTG.qr()&&1', ms); };
+            let qr = await code(5000);
+            // the box was left at another step (an e-mail address): the page is opened afresh
+            if (!qr) { await p.open(SITE + FAV); await p.until('window.HTG&&HTG.signedOut()', 25000); qr = await code(10000); }
+            return { qr: !!qr };
+        },
         reload: async () => { await ensure(); if (en) openPlayer().catch(() => {}); return {}; },
         signout: async () => { await need(); await cmds.pause(); await en.forget(); await pl.send('Storage.clearDataForOrigin', { origin: SITE, storageTypes: 'all' }).catch(() => {}); kept = {}; try { fs.unlinkSync(keepFile); } catch (e) { /* none */ } queue = []; st.qv++; st.now = -1; st.player = null; await openPlayer(); return {}; },
     };
