@@ -77,7 +77,7 @@ function Relay(o) {
         var req = (u.protocol === 'https:' ? https : http).get({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, headers: s.headers }, function (r) {
             if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && hops < 5) { over = true; r.resume(); connect(s, URL.resolve(url, r.headers.location), hops + 1); return; }
             if (r.statusCode !== 200) { s.status = r.statusCode; r.resume(); next(); return; }
-            s.status = 200; s.connects++;
+            s.status = 200; s.connects++; s.joined = Date.now();
             r.on('data', function (c) {
                 if (s.stopped) return;
                 s.lastData = Date.now(); got += c.length; s.rate.push([s.lastData, c.length]);
@@ -88,6 +88,22 @@ function Relay(o) {
         });
         req.on('error', next);
         s.req = req; s.abort = function () { req.destroy(); next(); };
+    }
+    /* A provider may send a burst on each connection and then less than real time. When what is left to play (ahead: seconds the
+       TV has, told by the app, plus what it has not fetched) runs low while the stream comes in too slowly, connect again before
+       it runs out. A new connection that brought nothing extra makes the next try wait longer. */
+    var LOW = 10, PAUSE = o.pause || 12000, PAUSE_MAX = 60000, LOOK = o.look || 8000;
+    function watchFlow(s) {
+        var now = Date.now(), m = s.splicer.media();
+        s.flow.push([now, m]); while (s.flow.length > 2 && now - s.flow[1][0] >= LOOK) s.flow.shift();
+        if (s.tryAt && now - s.tryAt >= 7000) { s.pause = m - s.tryMedia > 10 ? PAUSE : Math.min(PAUSE_MAX, s.pause * 2); s.tryAt = 0; }
+    }
+    function early(s, ahead) {
+        var now = Date.now(), f = s.flow[0];
+        if (!(ahead >= 0) || s.reserve || !s.asked_end || !s.abort || s.status !== 200 || !f || now - f[0] < LOOK || now - s.joined < s.pause) return;
+        var m = s.splicer.media();
+        if (ahead + Math.max(0, m - s.asked_end) >= LOW || (m - f[1]) / ((now - f[0]) / 1000) >= 0.9) return;
+        s.early++; s.tryAt = now; s.tryMedia = m; s.joined = s.lastData = now; s.flow = []; s.abort();
     }
     function serve(q, res) {
         var s = cur, m = s && /^\/([0-9a-f]+)(?:-(\d+))?\.(m3u8|ts)$/.exec(q.url);
@@ -123,12 +139,12 @@ function Relay(o) {
         if (!/^https?:\/\//i.test(url || '')) return done(null);
         stop(); asks = [];
         var s = cur = { id: crypto.randomBytes(12).toString('hex'), url: url, headers: agent ? { 'User-Agent': agent } : {}, pieces: [], part: [], partBytes: 0, held: 0, next: 0, from: 0,
-            waiting: [], reserve: Math.max(0, Math.min(30, Number(reserve) || 0)), deep: !!deep || Number(reserve) > 0, asked_end: 0, opened: Date.now(), t0: 0, base: 0, started: false, connects: 0, rate: [], status: 0, asked: Date.now(), lastData: Date.now() };
+            waiting: [], reserve: Math.max(0, Math.min(30, Number(reserve) || 0)), deep: !!deep || Number(reserve) > 0, asked_end: 0, opened: Date.now(), t0: 0, base: 0, started: false, connects: 0, rate: [], status: 0, asked: Date.now(), lastData: Date.now(), joined: Date.now(), pause: PAUSE, flow: [], early: 0, tryAt: 0, tryMedia: 0 };
         s.splicer = new Splicer(function (d, media, isVideo, key, table) { take(s, d, media, isVideo, key, table); }, audio);
         listen(function (p) {
             if (cur !== s) return done(null);
             s.tick = setInterval(function () {
-                begin(s);
+                begin(s); watchFlow(s);
                 if (Date.now() - s.asked > IDLE) return stop();                     // nobody is playing: give up the one connection
                 if (s.abort && Date.now() - s.lastData > 8000) { s.lastData = Date.now(); s.abort(); }
             }, 1000);
@@ -137,13 +153,14 @@ function Relay(o) {
         });
     };
     this.close = function (id) { if (cur && (!id || cur.id === id)) stop(); };
-    this.stats = function () {
+    this.stats = function (ahead) {
         var s = cur, now = Date.now(), b = 0, i;
         if (!s) return { on: false, asks: asks };
+        early(s, ahead);
         var newest = s.pieces.length ? s.pieces[s.pieces.length - 1].end : 0;
         if (s.reserve && !s.t0) s.asked = now;                              // the app is waiting for the reserve
         for (i = 0; i < s.rate.length; i++) if (now - s.rate[i][0] < 5000) b += s.rate[i][1];
-        return { on: true, behind: s.asked_end ? Math.max(0, newest - s.asked_end) : 0, reserve: s.reserve, ready: !s.reserve || !!s.t0, collected: s.pieces.length ? newest - (s.pieces[0].end - s.pieces[0].len) : 0, ahead: s.reserve && s.t0 ? Math.max(0, newest - position(s)) : 0, asks: asks, id: s.id, encoding: s.splicer.encoding(), hdr: s.splicer.hdr(), audio: s.splicer.audio(), heldMB: s.held / 1e6, pieces: s.pieces.length, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: now - s.asked < 8000 };
+        return { on: true, behind: s.asked_end ? Math.max(0, newest - s.asked_end) : 0, reserve: s.reserve, ready: !s.reserve || !!s.t0, collected: s.pieces.length ? newest - (s.pieces[0].end - s.pieces[0].len) : 0, ahead: s.reserve && s.t0 ? Math.max(0, newest - position(s)) : 0, asks: asks, id: s.id, encoding: s.splicer.encoding(), hdr: s.splicer.hdr(), audio: s.splicer.audio(), heldMB: s.held / 1e6, pieces: s.pieces.length, mbps: b * 8 / 5 / 1e6, joins: Math.max(0, s.connects - 1), early: s.early, repeats: s.splicer.dropped(), seconds: s.splicer.media(), status: s.status, listening: now - s.asked < 8000 };
     };
     this.shutdown = function () { stop(); if (server) server.close(); server = null; };
 }

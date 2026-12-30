@@ -18,7 +18,7 @@ service.register('open', function (message) {
         message.respond(r ? { returnValue: true, id: r.id, url: r.url, node: process.version } : { returnValue: false, errorText: 'no stream address' });
     }, p.reserve, p.smart, p.audio);
 });
-service.register('stats', function (message) { var s = relay.stats(); s.returnValue = true; message.respond(s); });
+service.register('stats', function (message) { var s = relay.stats((message.payload || {}).ahead); s.returnValue = true; message.respond(s); });
 service.register('close', function (message) { relay.close((message.payload || {}).id); message.respond({ returnValue: true }); });
 service.register('img', function (message) { picture((message.payload || {}).url, function (data) { message.respond({ returnValue: !!data, data: data || '' }); }); });
 

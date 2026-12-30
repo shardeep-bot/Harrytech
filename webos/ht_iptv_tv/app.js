@@ -507,8 +507,8 @@
         const run = pvRun, ext = opts.live === 'hls' ? 'm3u8' : 'ts', plain = urlLive(id, ext);
         const ts = urlLive(id, 'ts').replace(/\.m3u8(\?.*)?$/, '.ts');
         const tsOk = !(isM3u() && !/\.ts(\?|$)/i.test(ts));
-        if (!direct && opts.buf > 0 && appOnly(id) && canBuffer() && !noBuf[id] && tsOk) { previewBuffered(box, msg, id, ts); return; }
-        const relay = !direct && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !appOnly(id) && !noBuf[id] && tsOk;
+        if (!direct && opts.buf > 0 && appOnly(id) && canBuffer() && !bufOff(id) && tsOk) { previewBuffered(box, msg, id, ts); return; }
+        const relay = !direct && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !appOnly(id) && !bufOff(id) && tsOk;
         const v = vid; let tried = false; pvVideo = v; miniPlayer(true, box);
         const go = (src) => { pvSrc = relay ? ts : src; v.src = src; v.load(); const p = v.play(); if (p && p.catch) p.catch(() => { /* OK plays it full screen */ }); };
         const failed = () => {
@@ -1923,9 +1923,12 @@
     function applyEdge() { document.body.style.transform = edge() < 1 ? 'scale(' + edge() + ')' : ''; }
     applyEdge();
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.6';
+    const APP_VERSION = '1.13.7';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.7', date: '30 Dec 2026', notes: window.HTAndroid ? ['Small repairs for the LG version; nothing changes on this device.'] : [
+            'Live buffer: when a channel arrives slowly, the app connects again before the buffer runs out.',
+            'A channel the TV refused once gets its live buffer back later. It used to go without for good, and then kept stopping.'] },
         { v: '1.13.6', date: '29 Dec 2026', notes: ['A film or episode you leave half way: its page shows Resume at once, and it is in Continue watching.', 'A video the provider cuts off half way keeps its place.'].concat(window.HTAndroid ? ['Settings: Screen edges cut off by the TV, for TVs that do not show the edges.'] : []) },
         { v: '1.13.5', date: '29 Dec 2026', notes: ['Movies, Series and Search: going right ends at See all and stays there, instead of jumping to the top.', 'See all opens at the title where you left the row, not at the start again.', 'Back goes to the section you are in, in the menu on the left. Once more is Favourites.'] },
         { v: '1.13.4', date: '29 Dec 2026', notes: window.HTAndroid ? [
@@ -2198,9 +2201,10 @@
     }
     /* Live with a cushion. LiveBuf (livebuf.js) reads the stream, reconnects by itself, leaves out what the provider sends
        twice and holds the rest in memory. mpegts.js takes it from there a few seconds ahead of the picture, as one unbroken
-       stream. If anything cannot work, the plain stream is played as before, and that channel stays plain until restart. */
+       stream. If anything cannot work, the plain stream is played as before, and that channel stays plain for half an hour. */
     let mp = null, live = null, fillTimer = null, frameTimer = null;
-    const noBuf = {};
+    const noBuf = {}, RETRY = 1800e3, REFUSED = 6 * 3600e3;                     // how long a channel goes without the buffer before it is tried again
+    const bufOff = (id) => { const n = noBuf[id]; if (n && Date.now() - n.at > RETRY) delete noBuf[id]; return noBuf[id] ? noBuf[id].why : ''; };
     /* First choice: the relay (a small service in this app, ../ht_iptv_relay) does the joining and the TV's own player shows it,
        so every format the TV can play works. Without it, or if it fails, the buffer in this page is used, then the direct stream. */
     let relayId = null, relayTimer = null, relayStats = null, relayDead = localStorage.getItem('ht.relayoff') === '1' ? 'relay off' : '';
@@ -2276,9 +2280,10 @@
         const side = pvId === id && main.querySelector('.favside .pvtags');          // the panel beside the preview
         if (side && m) sideTags(side, id);
     }
-    /* channels whose stream the TV's player refused from the relay are remembered, so that try is not made again */
-    const appOnly = (id) => !!(noRelay[id] || S.get(own('appbuf'), {})[id]);
-    function markAppOnly(id) { const m = S.get(own('appbuf'), {}); m[id] = 1; S.set(own('appbuf'), m); }
+    /* channels whose stream the TV's player refused from the relay are remembered for some hours, not for good: a slow start can look like a refusal */
+    const lately = (at, ms) => at > 1 && Math.abs(Date.now() - at) < ms;
+    const appOnly = (id) => lately(noRelay[id], RETRY) || lately(S.get(own('appbuf'), {})[id], REFUSED);
+    function markAppOnly(id) { const m = S.get(own('appbuf'), {}); for (const k in m) if (!lately(m[k], REFUSED)) delete m[k]; m[id] = Date.now(); S.set(own('appbuf'), m); }
     const canBuffer = () => !!(window.mpegts && window.HTLive && window.fetch && window.mpegts.isSupported());
     function relayCall(method, params, done) {
         let bridge = null, timer = null, over = false;
@@ -2319,7 +2324,7 @@
             clearInterval(smartTimer); pmsg.classList.add('hidden'); const p = vid.play(); if (p && p.catch) p.catch(() => {});
         }, 1000);
     }
-    function relayFail(why) { if (!P || !P.relay) return; noRelay[P.id] = why; startVideo(urlLive(P.id, 'ts')); }
+    function relayFail(why) { if (!P || !P.relay) return; noRelay[P.id] = Date.now(); startVideo(urlLive(P.id, 'ts')); }
     function killHls() {
         clearInterval(fillTimer); fillTimer = null; clearTimeout(frameTimer); frameTimer = null; clearTimeout(relayTimer); relayTimer = null; clearInterval(smartTimer); smartTimer = null;
         if (relayId) { relayCall('close', { id: relayId }); relayId = null; }
@@ -2327,7 +2332,7 @@
         if (mp) { try { mp.destroy(); } catch (e) { /* gone */ } mp = null; }
     }
     function frames() { const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null; return q ? q.totalVideoFrames : 0; }
-    function plainLive(why) { if (!P) return; noBuf[P.id] = why || 'switched off for this channel'; P.smooth = false; P.why = noBuf[P.id]; startVideo(urlLive(P.id, 'ts'), true); }
+    function plainLive(why) { if (!P) return; noBuf[P.id] = { why: why || 'switched off for this channel', at: Date.now() }; P.smooth = false; P.plainFixes = 0; P.why = noBuf[P.id].why; startVideo(urlLive(P.id, 'ts'), true); }
     function startBuffered() {
         if (!P || !P.smooth || !live || mp) return;
         clearInterval(fillTimer); fillTimer = null; pmsg.classList.add('hidden');
@@ -2354,8 +2359,8 @@
         const M = window.mpegts, can = !!(M && window.HTLive && window.fetch && M.isSupported());
         const notTs = isM3u() && !/\.ts(\?|$)/i.test(src);
         P.relay = false;
-        if (P.type === 'live' && !plain && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !appOnly(P.id) && !noBuf[P.id] && !notTs) { startRelay(src.replace(/\.m3u8(\?.*)?$/, '.ts')); return; }
-        if (P.type === 'live' && !plain && opts.buf > 0 && can && !noBuf[P.id] && !notTs) {
+        if (P.type === 'live' && !plain && opts.buf > 0 && window.PalmServiceBridge && !relayDead && !appOnly(P.id) && !bufOff(P.id) && !notTs) { startRelay(src.replace(/\.m3u8(\?.*)?$/, '.ts')); return; }
+        if (P.type === 'live' && !plain && opts.buf > 0 && can && !bufOff(P.id) && !notTs) {
             try {
                 const ts = src.replace(/\.m3u8(\?.*)?$/, '.ts'), pid = P.id, nth = P.nth = (P.nth || 0) + 1;
                 P.src = ts; P.smooth = true;
@@ -2370,7 +2375,7 @@
                 }, 200);
                 return;
             } catch (e) { killHls(); P.smooth = false; P.src = src; P.why = 'could not start: ' + (e && e.message ? e.message : e); }
-        } else if (P.type === 'live' && !plain) P.why = !(opts.buf > 0) ? 'buffer is off' : !can ? 'TV does not support it' : notTs ? 'this playlist stream is not a .ts stream' : noBuf[P.id] || 'not used';
+        } else if (P.type === 'live' && !plain) P.why = !(opts.buf > 0) ? 'buffer is off' : !can ? 'TV does not support it' : notTs ? 'this playlist stream is not a .ts stream' : bufOff(P.id) || 'not used';
         P.smooth = false;
         vid.removeAttribute('src'); vid.src = src; vid.load();
         if (P.type === 'live' && smart()) smartAndroid(P.id);
@@ -2574,8 +2579,10 @@
     const SLOW = { every: 2000, span: 24000, keep: 34000 };
     const slowText = () => 'This channel is arriving too slowly' + (P.quick ? ' from your provider.' : P.measured ? '. Check your internet connection.' : '.') + '\nAnother version of it, such as HD, may play better.';
     const waitText = () => (P && P.type === 'live' && P.slow ? 'Buffering...\n' + slowText() : 'Buffering...');
+    /* seconds the TV still has to play: the relay connects again in time when that runs low */
+    function ahead() { try { const b = vid.buffered, x = b.length ? b.end(b.length - 1) - vid.currentTime : 0; return P.played && isFinite(x) ? Math.max(0, x) : undefined; } catch (e) { return undefined; } }
     function received() {                                         // seconds of video that came in, on any scale
-        if (P.relay) { const id = P.id; relayCall('stats', {}, (r) => { if (r && r.returnValue && P && P.id === id) relayStats = r; }); return relayStats && relayStats.on ? relayStats.seconds : null; }
+        if (P.relay) { const id = P.id; relayCall('stats', { ahead: ahead() }, (r) => { if (r && r.returnValue && P && P.id === id) relayStats = r; }); return relayStats && relayStats.on ? relayStats.seconds : null; }
         if (live) return live.released() + live.queued();
         try { const e = vid.buffered.length ? vid.buffered.end(vid.buffered.length - 1) : null; return e !== null && isFinite(e) && e > 0 ? e : null; } catch (e) { return null; }
     }
@@ -2612,7 +2619,7 @@
     vid.addEventListener('error', () => {
         if (!P) return;
         if (vid.why && (!P.fault || /^video:/.test(vid.why))) P.fault = vid.why;                 // the first reason counts, unless the picture is the reason
-        if (P.type === 'live' && P.relay) { if (vid.error && vid.error.code === 4) markAppOnly(P.id); relayFail('the TV player refused the relay stream'); return; }
+        if (P.type === 'live' && P.relay) { if (vid.error && vid.error.code === 4 && relayStats && relayStats.pieces >= 2) markAppOnly(P.id); relayFail('the TV player refused the relay stream'); return; }
         if (P.type === 'live' && P.smooth) { plainLive('player: video error'); return; }
         if (P.type === 'live' && P.tried === 0 && !(opts.live !== 'hls' && noHls())) { P.tried = 1; const ext = opts.live === 'hls' ? 'ts' : 'm3u8'; pmsg.textContent = 'Trying the other stream format...'; pmsg.classList.remove('hidden'); startVideo(urlLive(P.id, ext)); return; }
         if (P.type === 'live' && !P.played) setDead(P.id, true);
@@ -2643,6 +2650,9 @@
         if (P.relay && P.fixes % 2 === 0) { P.tried = 1; relayFail('kept stopping through the relay'); return; }
         if (P.smooth && P.fixes % 3 === 0) { P.tried = 1; plainLive('kept stopping with the buffer'); return; }
         if (P.smooth) { startVideo(urlLive(P.id, 'ts')); return; }
+        /* straight from the provider it keeps stopping too: back to the buffer */
+        P.plainFixes = (P.plainFixes || 0) + 1;
+        if (!window.HTAndroid && opts.buf > 0 && P.plainFixes >= 3 && P.played) { P.plainFixes = 0; delete noBuf[P.id]; delete noRelay[P.id]; startVideo(urlLive(P.id, 'ts')); return; }
         const other = /\.m3u8/.test(P.src) || noHls() ? 'ts' : 'm3u8', ext = P.fixes % 3 === 0 ? other : (/\.m3u8/.test(P.src) ? 'm3u8' : 'ts');
         startVideo(urlLive(P.id, ext), true); P.tried = 1;
     }, 2000);
