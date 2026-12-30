@@ -24,7 +24,7 @@ const { createPics } = require('./pics');
 const { createSpeakers } = require('./speakers');
 const WHEEL = require('./wheel');
 
-const VERSION = '0.1.0', W = 1600, H = 520, GLOW = 370, VIEW = 372;
+const VERSION = '0.1.1', W = 1600, H = 520, GLOW = 370, VIEW = 372;
 const C = { text: '#ffffff', dim: '#ffffffa8', faint: '#ffffff2e', accent: '#ffb36b', ink: '#33142b', side: '#121019', on: '#2b2536', key: '#1e1a28', bar: '#231427' };
 const POSTER = [270, 384], SIDE = [190, 344];
 const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); };
@@ -396,7 +396,8 @@ mgu.run({
             if (typeof ctx.onBack === 'function') ctx.onBack(guard('back', () => { if (page === 'juke' || page === 'signin') return false; go(page === 'list' ? 'home' : 'juke'); return true; }));
 
             // the kit's own parts (header, the knob's mark) in this app's colour
-            const base = ctx.theme; if (typeof ctx.setTheme === 'function') ctx.setTheme(() => Object.assign({}, base(), THEME));
+            // (read once, before it is replaced: ctx.theme() gives the replacement from then on)
+            const colours = Object.assign({}, ctx.theme(), THEME); if (typeof ctx.setTheme === 'function') ctx.setTheme(() => colours);
             FS.setup(ctx);
             ui.onClick('BTN_PLAY', guard('play', toggle)); ui.onClick('BTN_NEXT', guard('next', () => press('next'))); ui.onClick('BTN_PREV', guard('prev', () => press('prev')));
             ui.onClick('BTN_JUKE', guard('juke', () => go('juke'))); ui.onClick('BTN_HOME', guard('home', () => go('home')));

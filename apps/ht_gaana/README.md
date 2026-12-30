@@ -11,3 +11,6 @@ the background, signed in as you; this app shows it and presses its buttons. Not
 - While driving: fewer posters, slower movement, no keyboard.
 
 0.1.0: the first version. Tested against a copy of the page structure, not yet on a car.
+
+0.1.1: the page takes taps and the knob on the car (its colours called themselves without end, so the car showed it in
+the basic mode only).
