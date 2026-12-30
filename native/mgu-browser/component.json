@@ -1,0 +1,427 @@
+{
+  "id": "mgu-browser",
+  "kind": "tool",
+  "version": "0.16.2",
+  "title": "Browser runtime (HT fix)",
+  "mguHmi": [
+    "ID7"
+  ],
+  "internet": true,
+  "uids": [
+    3911
+  ],
+  "requires": {
+    "mgu-browser-engine": "0.1.0",
+    "mgu-uplink": "0.7.3",
+    "mgu-deploy": "0.7.17"
+  },
+  "units": [
+    {
+      "name": "mgu-browser-backend.service",
+      "from": "systemd/mgu-browser-backend.service"
+    },
+    {
+      "name": "mgu-browser-wifi.service",
+      "from": "systemd/mgu-browser-wifi.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "mgu-browser-backend.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "mgu-browser-wifi.service",
+      "target": "multi-user.target"
+    }
+  ],
+  "recmgr": [
+    "mgu-browser-backend",
+    "mgu-browser-wifi"
+  ],
+  "crashNames": [
+    "backend-launch",
+    "browser-launch"
+  ],
+  "restart": [
+    "mgu-browser-backend.service",
+    "mgu-browser-wifi.service"
+  ],
+  "activate": [
+    "node",
+    "runtime/activate.js"
+  ],
+  "check": [
+    "check.sh"
+  ],
+  "files": [
+    {
+      "path": "LICENSE",
+      "from": "LICENSE",
+      "mode": "0644"
+    },
+    {
+      "path": "LICENSE.musl",
+      "from": "LICENSE.musl",
+      "mode": "0644"
+    },
+    {
+      "path": "audio-bridge",
+      "from": "audio-bridge",
+      "mode": "0755"
+    },
+    {
+      "path": "backend/browser_audio.js",
+      "from": "backend/browser_audio.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_audio_bridge.js",
+      "from": "backend/browser_audio_bridge.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_auth.js",
+      "from": "backend/browser_auth.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_chrome.js",
+      "from": "backend/browser_chrome.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_client.js",
+      "from": "backend/browser_client.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_controller.js",
+      "from": "backend/browser_controller.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_cookies.js",
+      "from": "backend/browser_cookies.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_dialogs.js",
+      "from": "backend/browser_dialogs.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_drm.js",
+      "from": "backend/browser_drm.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_files.js",
+      "from": "backend/browser_files.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_find.js",
+      "from": "backend/browser_find.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_frame_media.js",
+      "from": "backend/browser_frame_media.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_icons.js",
+      "from": "backend/browser_icons.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_identity.js",
+      "from": "backend/browser_identity.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_input.js",
+      "from": "backend/browser_input.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_input_focus.js",
+      "from": "backend/browser_input_focus.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_layout.js",
+      "from": "backend/browser_layout.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_locale.js",
+      "from": "backend/browser_locale.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_media.js",
+      "from": "backend/browser_media.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_media_demo.js",
+      "from": "backend/browser_media_demo.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_metadata.js",
+      "from": "backend/browser_metadata.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_pages.js",
+      "from": "backend/browser_pages.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_performance.js",
+      "from": "backend/browser_performance.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_permissions.js",
+      "from": "backend/browser_permissions.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_privacy.js",
+      "from": "backend/browser_privacy.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_recovery.js",
+      "from": "backend/browser_recovery.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_service_status.js",
+      "from": "backend/browser_service_status.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_session.js",
+      "from": "backend/browser_session.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_shutdown.js",
+      "from": "backend/browser_shutdown.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_state.js",
+      "from": "backend/browser_state.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_tab_state.js",
+      "from": "backend/browser_tab_state.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_vehicle_audio.js",
+      "from": "backend/browser_vehicle_audio.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/browser_viewport.js",
+      "from": "backend/browser_viewport.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/cdp_pipe.js",
+      "from": "backend/cdp_pipe.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/cdp_request_filter.js",
+      "from": "backend/cdp_request_filter.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/codec/COPYRIGHT.libjpeg-turbo",
+      "from": "backend/codec/COPYRIGHT.libjpeg-turbo",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/codec/libjpeg.so.62",
+      "from": "backend/codec/libjpeg.so.62",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/frame_delta.js",
+      "from": "backend/frame_delta.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/input_events.js",
+      "from": "backend/input_events.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/ipc_protocol.js",
+      "from": "backend/ipc_protocol.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/jpeg_frame.node",
+      "from": "backend/jpeg_frame.node",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/native_image_bridge.js",
+      "from": "backend/native_image_bridge.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/network_probe.js",
+      "from": "backend/network_probe.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/peer_uid.node",
+      "from": "backend/peer_uid.node",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/png_frame.js",
+      "from": "backend/png_frame.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/qr_code.js",
+      "from": "backend/qr_code.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/remote_control.js",
+      "from": "backend/remote_control.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/remote_features.js",
+      "from": "backend/remote_features.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/remote_page.js",
+      "from": "backend/remote_page.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/secure_browser_data.js",
+      "from": "backend/secure_browser_data.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/server.js",
+      "from": "backend/server.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/structured_input.js",
+      "from": "backend/structured_input.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/url_policy.js",
+      "from": "backend/url_policy.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/visibility_gate.js",
+      "from": "backend/visibility_gate.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend/wifi_control.js",
+      "from": "backend/wifi_control.js",
+      "mode": "0644"
+    },
+    {
+      "path": "backend-launch",
+      "from": "backend-launch",
+      "mode": "0755"
+    },
+    {
+      "path": "browser-launch",
+      "from": "browser-launch",
+      "mode": "0755"
+    },
+    {
+      "path": "build-provenance.json",
+      "from": "build-provenance.json",
+      "mode": "0600"
+    },
+    {
+      "path": "check.sh",
+      "from": "check.sh",
+      "mode": "0755"
+    },
+    {
+      "path": "network/control.js",
+      "from": "network/control.js",
+      "mode": "0644"
+    },
+    {
+      "path": "network/uplink_adapter.js",
+      "from": "network/uplink_adapter.js",
+      "mode": "0644"
+    },
+    {
+      "path": "network/wifi_profile.js",
+      "from": "network/wifi_profile.js",
+      "mode": "0644"
+    },
+    {
+      "path": "runtime/activate.js",
+      "from": "runtime/activate.js",
+      "mode": "0644"
+    },
+    {
+      "path": "runtime/check.js",
+      "from": "runtime/check.js",
+      "mode": "0644"
+    },
+    {
+      "path": "runtime/launch.js",
+      "from": "runtime/launch.js",
+      "mode": "0644"
+    },
+    {
+      "path": "runtime/legacy_cleanup.js",
+      "from": "runtime/legacy_cleanup.js",
+      "mode": "0644"
+    },
+    {
+      "path": "runtime/remote_firewall.js",
+      "from": "runtime/remote_firewall.js",
+      "mode": "0644"
+    },
+    {
+      "path": "runtime/setup.js",
+      "from": "runtime/setup.js",
+      "mode": "0644"
+    },
+    {
+      "path": "runtime/startup_status.js",
+      "from": "runtime/startup_status.js",
+      "mode": "0644"
+    },
+    {
+      "path": "NOTICE.md",
+      "from": "NOTICE.md",
+      "mode": "0644"
+    }
+  ],
+  "license": "MIT",
+  "description": "The background part of pllanaio's MGU Browser 0.16.1 (MIT), with one fix: web workers of a page run, so music and video sites that unpack their stream in a worker (hls.js) play. Needs pllanaio's Browser and its Chromium engine. Everything else is unchanged.",
+  "uninstallable": true
+}

@@ -34,6 +34,11 @@
       "id": "ht-iptv",
       "kind": "tool",
       "path": "native/ht-iptv"
+    },
+    {
+      "id": "mgu-browser",
+      "kind": "tool",
+      "path": "native/mgu-browser"
     }
   ]
 }
