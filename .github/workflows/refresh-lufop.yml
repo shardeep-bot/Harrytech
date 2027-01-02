@@ -1,12 +1,12 @@
 # Lufop's fixed speed cameras in Belgium (HT HUD Max 0.7.26): kit/tools/make_lufop_cameras.py fetches them with the
 # key in shared/lufop.js (or a repository secret LUFOP_KEY) (the free plan: some 185 requests, about 20 minutes) and commits shared/cameras_lufop.js.
-# The car's weekly refresh downloads that file; REFRESH MAP DATA asks the Lufop API itself (since 0.7.27).
-# Once a month, and by hand (Actions, Refresh Lufop cameras, Run workflow).
+# The car downloads that file (weekly, and with REFRESH MAP DATA); only when it is over 3 weeks old does the car ask the
+# Lufop API itself. Once a week (HT HUD Max 1.5.2), and by hand (Actions, Refresh Lufop cameras, Run workflow).
 name: Refresh Lufop cameras
 
 on:
   schedule:
-    - cron: '41 2 3 * *'
+    - cron: '41 2 * * 0'
   workflow_dispatch:
 
 permissions:

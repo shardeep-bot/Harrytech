@@ -119,15 +119,15 @@ function getText(url, lease, onBytes) {
 }
 
 /**
- * HUD Max 0.7.27: Belgium's fixed speed cameras straight from the Lufop API (REFRESH MAP DATA only: about 100 requests,
- * 6.3 s apart for the free plan's 10 a minute, some 11 minutes). A square that comes back full (200) is split in four.
+ * HUD Max 0.7.27: Belgium's fixed speed cameras straight from the Lufop API (since 1.5.2 only when the ready-made list is old:
+ * about 100 requests, 6.2 s apart for the free plan's 10 a minute, some 10 minutes). A square that comes back full (200) is split in four.
  * Fixed speed cameras only ("Radar Fixe BE <limit>"), with their limit; resolves { data, count, fetched } or throws.
  */
-async function fetchLufop(lz, lease, progress, onBytes) {
+async function fetchLufop(lz, lease, progress, onBytes, gap) {
     const found = {}, queue = (lz.tiles || []).map((t) => t.slice());
     let calls = 0, fails = 0, sum = 0;   // 0.7.41: sum = the bytes of the answers so far, for the data counter
     while (queue.length && calls < 190) {
-        const t = queue.shift();
+        const t = queue.shift(), began = Date.now();
         progress('Lufop cameras ' + (calls + 1) + ' of about ' + (calls + 1 + queue.length));
         try {
             const txt = await getText('https://api.lufop.net/api?key=' + lz.key + '&format=json&nbr=200&q=' + t[0] + ',' + t[1] + '&m=' + t[2], lease, (n) => { if (onBytes) onBytes(sum + n); });
@@ -139,7 +139,8 @@ async function fetchLufop(lz, lease, progress, onBytes) {
             fails = 0;
         } catch (e) { if (++fails >= 5) throw new Error('Lufop stopped answering: ' + why(e)); }
         calls++;
-        if (queue.length) await new Promise((r) => setTimeout(r, 6300));
+        // 1.5.2: 10 a minute counts from one request to the next: the answer's own time is part of the wait
+        if (queue.length) await new Promise((r) => setTimeout(r, Math.max(0, (gap === undefined ? 6200 : gap) - (Date.now() - began))));
     }
     const pts = [];
     Object.keys(found).forEach((k) => {
@@ -323,15 +324,46 @@ function createMapRefresh(opts) {
         if (got > 0) { st.usage = { total: (st.usage.total || 0) + got, refreshes: (st.usage.refreshes || 0) + 1, last: got, lastAt: today() }; }
     }
 
+    /**
+     * Lufop's Belgian cameras (1.5.2). The GitHub job fetches them from the Lufop API every week, which takes it some 20 minutes
+     * (10 requests a minute); the car takes that ready-made list, one small file. Only when the list is over 3 weeks old or cannot
+     * be had does REFRESH MAP DATA ask the API itself, as it always did before (about 100 requests, 10 minutes).
+     * -> { list: { data, count, fetched } | null, same: the car has this one already }
+     */
+    async function lufopList(iX, byHand, mine) {
+        const had = (mine || {}).count || 0, age = (d) => Date.now() - dayMs(String(d || '').slice(0, 10));
+        let found = null;
+        if (opts.extraUrl) {
+            try {
+                st.state = 'downloading Lufop cameras'; P.start(iX, 'github.com (Harrytech)');
+                const txt = await getText(opts.extraUrl, st.lease || readLease(opts.dataDir), P.bytes);
+                const m = /data:\s*'([^']*)'/.exec(txt), c = /count:\s*(\d+)/.exec(txt), f = /fetched:\s*'([^']*)'/.exec(txt), n = c ? parseInt(c[1], 10) : 0;
+                if (m && n >= 500 && n >= 0.8 * had) found = { data: m[1], count: n, fetched: f ? f[1] : '' };
+                else log.warn('Lufop cameras: ' + n + ' in the list, kept the old one');
+            } catch (e) { log.warn('Lufop cameras: ' + why(e)); }
+        }
+        // never an older list than the car has
+        const newer = found && dayMs(found.fetched.slice(0, 10)) > dayMs(String((mine || {}).fetched || '').slice(0, 10));
+        const best = Math.min(found ? age(found.fetched) : Infinity, mine && mine.fetched ? age(mine.fetched) : Infinity);
+        if (best > 3 * WEEK && byHand && opts.lufop && opts.lufop.key) {
+            try {
+                P.start(iX, 'api.lufop.net'); if (st.prog) st.prog.steps[iX].label = 'Lufop cameras (BE), about 10 min';
+                const r = await fetchLufop(opts.lufop, st.lease || readLease(opts.dataDir), (t) => { st.state = t; const m = /(\d+) of about (\d+)/.exec(t); if (m && st.prog) { st.prog.frac = +m[1] / Math.max(1, +m[2]); st.prog.note = t; } }, P.bytes, opts.lufopGap);
+                if (r.count >= 500 && r.count >= 0.8 * had) { log.info('Lufop cameras: ' + r.count + ' from the API in ' + r.calls + ' requests'); return { list: r, same: false }; }
+                log.warn('Lufop cameras: only ' + r.count + ' from the API');
+            } catch (e) { log.warn('Lufop API: ' + why(e)); }
+        }
+        return newer ? { list: found, same: false } : { list: null, same: !!found };
+    }
+
     async function run(byHand) {
         if (st.busy) return;
         st.busy = true; st.lastTry = Date.now(); st.resultAt = 0; st.brussels = 0;
-        const lufopApi = !!(byHand && opts.lufop && opts.lufop.key);
         const labels = ['traffic lights (NL, BE)', 'speed cameras (NL, BE, DE)'];
         let iZ = -1, iB = -1, iX = -1;
         if (opts.zones) { iZ = labels.length; labels.push('average-speed zones (NL, BE)'); }
         if (opts.zones && opts.brussels) { iB = labels.length; labels.push('Brussels sections'); }
-        if (lufopApi || opts.extraUrl) { iX = labels.length; labels.push(lufopApi ? 'Lufop cameras (BE), about 11 min' : 'Lufop camera list (BE)'); }
+        if (opts.extraUrl || (byHand && opts.lufop && opts.lufop.key)) { iX = labels.length; labels.push('Lufop camera list (BE)'); }
         P.begin(labels);
         try {
             const lj = await fetchOne(LIGHTS_Q, 'traffic lights', 0);
@@ -362,29 +394,6 @@ function createMapRefresh(opts) {
                     } catch (e) { st.brussels = 0; P.fail(iB, 'OpenStreetMap zones only'); log.warn('Brussels sections: ' + why(e) + ', OpenStreetMap zones only'); }
                 }
             }
-            // HUD Max 0.7.26: Lufop's Belgian cameras, from the list the GitHub job keeps up to date (the API key stays a GitHub
-            // secret); a failure here keeps the list the car has and does not stop the rest of the refresh
-            let X = null;
-            if (byHand && opts.lufop && opts.lufop.key) {                  // 0.7.27: by hand, straight from the Lufop API
-                try {
-                    const had = (st.info.extra || {}).count || 0;
-                    P.start(iX, 'api.lufop.net');
-                    const r = await fetchLufop(opts.lufop, st.lease || readLease(opts.dataDir), (t) => { st.state = t; const m = /(\d+) of about (\d+)/.exec(t); if (m && st.prog) { st.prog.frac = +m[1] / Math.max(1, +m[2]); st.prog.note = t; } }, P.bytes);
-                    if (r.count >= 500 && r.count >= 0.8 * had) { X = r; log.info('Lufop cameras: ' + r.count + ' from the API in ' + r.calls + ' requests'); }
-                    else log.warn('Lufop cameras: only ' + r.count + ' from the API, trying the list in the repository');
-                } catch (e) { log.warn('Lufop API: ' + why(e) + ', trying the list in the repository'); }
-            }
-            if (!X && opts.extraUrl) {
-                try {
-                    st.state = 'downloading Lufop cameras'; P.start(iX, 'github.com (Harrytech)');
-                    const txt = await getText(opts.extraUrl, st.lease || readLease(opts.dataDir), P.bytes);
-                    const m = /data:\s*'([^']*)'/.exec(txt), c = /count:\s*(\d+)/.exec(txt), f = /fetched:\s*'([^']*)'/.exec(txt);
-                    const n = c ? parseInt(c[1], 10) : 0, had = (st.info.extra || {}).count || 0;
-                    if (m && n >= 500 && n >= 0.8 * had) X = { data: m[1], count: n, fetched: f ? f[1] : '' };
-                    else log.warn('Lufop cameras: ' + n + ' in the list, kept the old one');
-                } catch (e) { log.warn('Lufop cameras: ' + why(e) + ', kept the old list'); }
-            }
-            if (iX >= 0) { if (X) P.done(iX, X.count + ''); else P.fail(iX, 'kept the old list'); }
             const old = st.info, small = (n, k) => n < 0.8 * ((old[k] || {}).count || 0);
             if (L.pts.length < 1000 || small(L.pts.length, 'lights')) throw new Error('too few traffic lights (' + L.pts.length + '): kept the old data');
             if (C.pts.length < 200 || small(C.pts.length, 'cameras')) throw new Error('too few speed cameras (' + C.pts.length + '): kept the old data');
@@ -396,17 +405,23 @@ function createMapRefresh(opts) {
             };
             if (Z) info.zones = { count: Z.length, brussels: st.brussels || 0, osm: osm(zj), refreshed: today(), where: 'car' };
             else if (old.zones) info.zones = old.zones;                    // 0.7.38: zones not downloaded this time: the old ones stay
-            if (opts.extraUrl) info.extra = X ? { count: X.count, fetched: X.fetched, refreshed: today(), where: 'car' } : (old.extra || null);
-            usageAdd();
-            const lt = encode(L.pts), ct = encode(C.pts);
-            const tmp = file + '.tmp';
-            let keepX = null;
-            if (!X) { try { keepX = JSON.parse(fs.readFileSync(file, 'utf8')).extra || null; } catch (e2) { keepX = null; } }
-            const extraData = X ? X.data : keepX;
-            fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || st.zones || undefined, usage: st.usage, extra: extraData || undefined, lastTry: st.lastTry }));
-            fs.renameSync(tmp, file);
-            if (Z) st.zones = Z;
-            opts.apply(lt, ct, info, Z, extraData || null);
+            if (opts.extraUrl) info.extra = old.extra || null;
+            const lt = encode(L.pts), ct = encode(C.pts), tmp = file + '.tmp';
+            let extraData = null; try { extraData = JSON.parse(fs.readFileSync(file, 'utf8')).extra || null; } catch (e2) { /* none yet */ }
+            const save = () => {
+                fs.writeFileSync(tmp, JSON.stringify({ info, lights: lt, cameras: ct, zones: Z || st.zones || undefined, usage: st.usage, extra: extraData || undefined, lastTry: st.lastTry }));
+                fs.renameSync(tmp, file);
+            };
+            // 1.5.2: saved and used at once, so nothing is lost when the car is switched off during the last step
+            save(); if (Z) st.zones = Z;
+            opts.apply(lt, ct, info, Z, extraData || null); st.info = info; st.source = 'refreshed in the car';
+            let X = null, same = false;
+            if (iX >= 0) {
+                const r = await lufopList(iX, byHand, info.extra); X = r.list; same = r.same;
+                if (X) { info.extra = { count: X.count, fetched: X.fetched, refreshed: today(), where: 'car' }; extraData = X.data; P.done(iX, X.count + ''); opts.apply(lt, ct, info, null, extraData); }
+                else if (same) P.done(iX, (info.extra || {}).count + ', up to date'); else P.fail(iX, 'kept the old list');
+            }
+            usageAdd(); save();
             st.info = info; st.source = 'refreshed in the car'; st.lastErr = '';
             st.result = 'ok'; st.resultAt = Date.now();
             st.state = 'SUCCESS: refreshed ' + hhmm(Date.now()) + (byHand ? ' (by hand)' : '') + ', ' + L.pts.length + ' traffic lights, ' + C.pts.length + ' speed cameras' + (X ? ' + ' + X.count + ' Lufop (BE)' : '') + (st.usage.last ? ', ' + fmtB(st.usage.last) + ' downloaded' : '') + (Z ? ', ' + Z.length + ' average-speed zones' + (st.brussels ? ' (' + st.brussels + ' Brussels)' : '') : opts.zones ? ', zones NOT updated (servers busy), old zones kept' : '');
