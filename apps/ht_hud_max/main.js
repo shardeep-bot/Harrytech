@@ -18,6 +18,7 @@ const { Canvas, ScaledCanvas, withAlpha } = require('./kit/canvas');
 const { HudClaim } = require('./kit/hud_claim');
 const Draw = require('./hud-draw');
 const { Battery12 } = require('./battery12');
+const { RouteLine } = require('./route_line');
 const { Gearbox } = require('./gearbox_oil');
 const { Misfire } = require('./misfire');
 const { createFuel } = require('./fuel');
@@ -236,6 +237,7 @@ function startHud(ctx) {
                 statusRangeTankStatus: (v) => {
                     const f = v && v.fluidLevelFuelTank, r = v && v.range;
                     trip.tank = typeof f === 'number' && f >= 0 && f < 255 ? f : null;
+                    const km = v && v.mileageKilometre; if (typeof km === 'number' && km > 0 && km < 16777215) trip.odo = km;      // 1.5.1: the odometer, for the route line
                     trip.range = typeof r === 'number' && r >= 0 && r < 4095 ? r : null;
                 },
                 statusBordcomputerAverage: (v) => {
@@ -457,7 +459,16 @@ function startHud(ctx) {
         // the car's own trip figures (Apple Maps / Waze on CarPlay, or BMW navigation): read-only, started 30 s after the gauges are up, and guarded
         let carEta = null;
         { const tE = setTimeout(() => { try { carEta = require('./route_eta').start(ctx, log); } catch (e) { carEta = null; log.info('car trip figures off: ' + (e && e.message || e)); } }, 30000); if (tE.unref) tE.unref(); }
-        const route = { covered: 0, left: NaN, at: 0 };
+        const route = new RouteLine({
+            load: () => {
+                const fs = require('fs'), okR = (q) => q && isFinite(q.covered) && isFinite(q.left) && isFinite(q.at);
+                for (const f of [ROUTE_FILE, ROUTE_FILE + '.tmp']) { try { const q = JSON.parse(fs.readFileSync(f, 'utf8')); if (okR(q)) return q; } catch (e) { /* the next place */ } }
+                try { const q = JSON.parse(settings.get('routeState') || '{}'); if (okR(q)) return Object.assign(q, { src: 'setting' }); } catch (e) { /* none */ }
+                return null;
+            },
+            save: (q) => { const fs = require('fs'); fs.writeFileSync(ROUTE_FILE + '.tmp', JSON.stringify(q)); fs.renameSync(ROUTE_FILE + '.tmp', ROUTE_FILE); },
+            reset: (why) => log.info('route line: new route, ' + why),
+        });
         const ROUTE_FILE = require('path').join((ctx && ctx.dataDir) || '.', 'route.json');   // 0.7.29: the journey so far, kept over updates
         const frameData = () => {
             const d = car.data(), now = Date.now();
@@ -559,69 +570,12 @@ function startHud(ctx) {
                     out.eta = e;
                 }
             } catch (e) { /* keep the estimate */ }
-            // the route so far (the ETA card's progress line), 0.6.8 / 0.10.7: the km driven since the route started (from the speed) against
-            // the km driven plus the km still to go, so a detour only moves the bar a little and nothing restarts it. Kept in a hidden setting,
-            // so a stop with the car off, an app restart or a gap in the guidance carries on. A new route: the km left jumps up by more than
-            // 20 km and half again, or no guidance for 3 hours (0.7.1 / 0.11.1: stricter, see below).
+            // the route so far (the ETA card's progress line): shared/route_line.js. 1.5.1: a snapshot every 5 seconds with the odometer, so
+            // after a restart or an update the line goes on where it was, with the km driven meanwhile added
             {
-                const kmNow = out.eta && out.eta.km !== undefined ? Number(out.eta.km) : NaN;
-                if (!route.loaded) {
-                    route.loaded = true;
-                    // 0.7.29: kept in route.json in the app's data folder (it survives an update, like the saved layouts); the hidden
-                    // setting was put back to its default by every update, so the bar restarted at zero. The setting stays the fallback.
-                    const ok = (r) => r && isFinite(r.covered) && isFinite(r.left) && isFinite(r.at);
-                    let r = null;
-                    try { r = JSON.parse(require('fs').readFileSync(ROUTE_FILE, 'utf8')); } catch (e) { r = null; }
-                    const fromFile = ok(r);
-                    if (!ok(r)) { try { r = JSON.parse(settings.get('routeState') || '{}'); } catch (e) { r = null; } }
-                    if (ok(r)) Object.assign(route, r);
-                    route.src = ok(r) ? (fromFile ? 'file' : 'setting') : 'nothing kept';
-                    route.bootAt = now; route.why = 'not reset since the app started';
-                }
-                const dt = route.tick ? Math.min(2, (now - route.tick) / 1000) : 0;
-                route.tick = now;
-                if (isFinite(kmNow) && kmNow >= 0) {
-                    // 0.7.1 / 0.11.1: a new trip started at 30 % (it carried the last trip's km): it now carries on only when the km left still match
-                    // where it stopped. After a pause in the guidance of over a minute (car off, app restarted, trip ended): within 2 km or 10 %, else
-                    // a new trip; while guided: the km left jumping up by over 5 km or 30 % is a new destination. Over 3 hours: always new.
-                    const gap = !route.at || now - route.at > 60000;
-                    const stale = !route.at || now - route.at > 3 * 3600000 || !isFinite(route.left);
-                    // 0.7.3 / 0.11.3: short trips started in the middle: the margins were 2 km at least. Under 10 km left (where the car gives tenths)
-                    // they are now 300 m to carry on and 600 m for a jump; and a trip that arrived (under 300 m left) is closed: the next route is new
-                    const near = isFinite(route.left) && route.left < 10;
-                    const same = isFinite(route.left) && Math.abs(kmNow - route.left) <= (near ? Math.max(0.3, route.left * 0.1) : Math.max(2, route.left * 0.1));
-                    // 0.7.2 / 0.11.2: while guided, a jump of the km left up OR down by over 2 km or 20 % (driving only takes it down a little at a time)
-                    // is another destination: the car names no destination, so a switch to a nearer or equally far one is seen this way
-                    const jump = Math.abs(kmNow - route.left) > (near ? Math.max(0.6, route.left * 0.2) : Math.max(2, route.left * 0.2));
-                    const newDest = isFinite(route.left) && (gap ? !same : jump) || (route.arrived && kmNow >= 0.3);
-                    // 0.7.31: just after the app starts (an update, a restart) the km left can come first from another source (the guidance
-                    // list) before the car's own trip figures (30 s later): for 45 s a mismatch only holds the bar where it was kept
-                    if (newDest && !stale && gap && route.bootAt && now - route.bootAt < 45000 && route.covered > 0) {
-                        const tot = route.covered + route.left;
-                        if (tot > 0.2) out.eta.done = Math.max(0, Math.min(1, route.covered / tot));
-                        route.held = (route.held || 0) + 1;
-                        route.tick = now;
-                    } else {
-                    if (stale || newDest) {
-                        route.why = (stale ? 'over 3 hours or nothing kept' : route.arrived && kmNow >= 0.3 ? 'arrived, a new route' : 'km left ' + route.left + ' -> ' + kmNow + (gap ? ' after a pause' : ' while guided'))
-                            + ' at ' + Clock.hhmm(now) + ', ' + (Math.round(route.covered * 10) / 10) + ' km had been driven';
-                        route.covered = 0; route.started = now; route.arrived = false;
-                    }
-                    if (kmNow < 0.3) route.arrived = true;
-                    if (isN(d.speed) && d.speed > 1 && dt > 0) route.covered += d.speed * dt / 3600;
-                    route.left = kmNow; route.at = now;
-                    const total = route.covered + kmNow;
-                    if (total > 0.2) out.eta.done = Math.max(0, Math.min(1, route.covered / total));
-                    if (!route.savedAt || now - route.savedAt > 30000 || stale || newDest) {
-                        route.savedAt = now;
-                        const keep = JSON.stringify({ covered: Math.round(route.covered * 100) / 100, left: route.left, at: route.at, started: route.started || now, arrived: !!route.arrived });
-                        try { const fs = require('fs'); fs.writeFileSync(ROUTE_FILE + '.tmp', keep); fs.renameSync(ROUTE_FILE + '.tmp', ROUTE_FILE); } catch (e) { /* the setting below still has it */ }
-                        settings.set('routeState', keep);
-                    }
-                    }
-                } else if (!route.arrived && isN(d.speed) && d.speed > 1 && dt > 0 && route.at && now - route.at < 3 * 3600000) {
-                    route.covered += d.speed * dt / 3600;                 // driving on through a gap in the guidance still counts
-                }
+                const km = out.eta && out.eta.km !== undefined ? Number(out.eta.km) : NaN;
+                const done = route.update({ now: now, mono: process.uptime() * 1000, km: km, speed: d.demo ? null : d.speed, odo: trip.odo });
+                if (done !== null && out.eta) out.eta.done = done;
             }
             // every alert kind the car's guidance list carried since the app started (the Configurator shows them: is a speed camera ever in it?)
             try { if (directions) { route.kinds = route.kinds || new Set(); directions.kinds().forEach((k) => route.kinds.add(k)); } } catch (e) { /* none */ }
@@ -991,8 +945,8 @@ function startHud(ctx) {
             add('MAP DATA', () => (mapRefresh ? mapRefresh.line() : 'traffic lights ' + lights.count() + '  ·  speed cameras ' + cams.count() + '  ·  built into the app'));
             add('MAP REFRESH', () => (mapRefresh ? mapRefresh.status() + '   ·   over the hotspot, weekly (tap REFRESH MAP DATA to do it now)' : 'off'), () => (mapRefresh ? ({ ok: '#3DFF93', failed: '#FF5A4E', busy: '#FFD12E' })[mapRefresh.result()] : null));
             add('DOWNLOAD', () => { const pg = mapRefresh && mapRefresh.progress && mapRefresh.progress(); return pg ? pg.steps.map((x) => ({ done: '\u2713 ', failed: 'x ', active: '> ', wait: '- ' })[x.state] + x.label + (x.note ? ' ' + x.note : '') + (x.size ? ' (' + x.size + ')' : '')).join('   ·   ') : '__skip__'; });
-            add('ROUTE KEPT', () => 'kept from: ' + (route.src || 'not loaded yet') + '  ·  driven ' + (Math.round((route.covered || 0) * 10) / 10) + ' km, left ' + (isFinite(route.left) ? route.left : '-') + ' km'
-                + (route.held ? '  ·  held ' + route.held + 'x after the start' : '') + '  ·  last reset: ' + (route.why || '-'));   // 0.7.31
+            add('ROUTE KEPT', () => 'kept from: ' + route.src + '  ·  driven ' + (Math.round((route.covered + route.roll) * 10) / 10) + ' km, left ' + (isFinite(route.left) ? route.left : '-') + ' km'
+                + (route.resumed ? '  ·  ' + route.resumed : '') + (route.held ? '  ·  held ' + route.held + 'x' : '') + '  ·  last reset: ' + route.why);   // 0.7.31
             // 0.7.37: the camera line keeps the camera's and the speed cameras' counts; the gong only appears here when it failed (it works)
             add('SPEED CAMERAS', () => 'shown ' + tcaN + 'x, last ' + tcaLast);   // 0.7.67: the traffic light camera rows are gone from this page
             add('GONG', () => (gong && /fail|not available/i.test(gong.info()) ? gong.info() : '__skip__'), () => '#FF5A4E');   // 0.7.55: only shown when it failed, to make room
