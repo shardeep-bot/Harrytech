@@ -156,6 +156,7 @@ function Relay(o) {
         });
     };
     this.close = function (id) { if (cur && (!id || cur.id === id)) stop(); };
+    this.active = function () { return !!cur; };
     this.stats = function (ahead) {
         var s = cur, now = Date.now(), b = 0, i;
         if (!s) return { on: false, asks: asks };

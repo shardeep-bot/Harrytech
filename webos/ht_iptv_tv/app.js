@@ -1,6 +1,7 @@
 /* HT IPTV for LG webOS - an Xtream IPTV client for the TV's remote control.
  * Plain HTML / JS: the TV's own player decodes the video (H.264, HEVC, 4K, HDR, E-AC3). Written for webOS 5 and newer (2020 TVs and later).
- * The login is kept only in this app's storage on the TV; nothing is sent anywhere but your IPTV server. */
+ * The login is kept only in this app's storage on the TV; nothing is sent anywhere but your IPTV server.
+ * (LG: favourites get schedules from a public TV guide; the whole guide of a country is fetched, never which channels you have.) */
 (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
@@ -54,7 +55,7 @@
     function saveFavs() {
         const all = Object.assign({}, favs);
         ['ch', 'movie', 'series'].forEach((k) => { all[k] = favs[k].slice(); aside[k].forEach((a) => all[k].splice(Math.min(a.i, all[k].length), 0, a.x)); });
-        S.set(own('favs'), all);
+        S.set(own('favs'), all); guideSoon(5000);
     }
     function loadProfile() {
         favs = S.get(own('favs'), { ch: [], movie: [], series: [] }); aside = { ch: [], movie: [], series: [] }; setAside();
@@ -405,7 +406,8 @@
             row.appendChild(lg);
             row.appendChild(h('div', 'nm', o.name(x)));
             if (o.hearts) { const hh = h('span', 'heart' + (heartOn('ch', x.id) ? ' on' : ''), heartOn('ch', x.id) ? '♥' : '♡'); hh.addEventListener('click', (e) => { e.stopPropagation(); o.hold(row); }); row.appendChild(hh); }   // Magic Remote pointer
-            row._onfocus = () => { g._need(g._els.indexOf(row)); show(x); guideFor(x.id, () => { if (cur === row) show(x); }); if (!moving) previewSoon(box, msg, x.id); };
+            row._onfocus = () => { g._need(g._els.indexOf(row)); show(x); guideFor(x.id, x.name, () => { if (cur === row) show(x); }); if (!moving) previewSoon(box, msg, x.id); };
+            row._show = () => { if (cur === row) show(x); };
             row._fav = () => { if (!moving) o.hold(row); };
             row._hold = true;
             row.style.gridRow = String(i % g._rows + 1); row.style.gridColumn = String(Math.floor(i / g._rows) + 1);
@@ -431,15 +433,66 @@
     }
     /* what is on now and next, asked for the highlighted channel and kept for ten minutes */
     const guide = {};
-    const guideOf = (id) => ((guide[id] && guide[id].l) || []).filter((x) => x.e * 1000 > Date.now());
+    const guideOf = (id) => bestOf((guide[id] && guide[id].l) || [], publicOf(id));
+    const letters = (t) => plain(t).replace(/[^a-z0-9]/g, '');
+    /* The provider sometimes ties a channel to another channel's schedule (BBC World News to '4seven.uk'). A tie whose name
+       has nothing in common with the channel's is not shown. Ties that are only a number ('ts72') say nothing either way. */
+    function strayTie(tie, name) {
+        const m = /^([^.]+)\.[a-z]{2,4}$/i.exec(String(tie || '').trim()); if (!m) return false;
+        const a = letters(m[1]).replace(/(hd|channel|tv)+$/, ''), b = letters(String(name || '').replace(/^[^:|]{0,8}[:|]+/, '').replace(/\b(u?hd|fhd|4k)\b/gi, '').replace(/\bsorts\b/i, 'sports').replace(/&/g, 'and').replace(/\+/g, 'plus')); if (a.length < 3 || b.length < 3 || b.indexOf(a) >= 0 || a.indexOf(b) >= 0) return false;
+        for (let i = 0; i + 3 <= a.length; i++) if (b.indexOf(a.slice(i, i + 3)) >= 0) return false;
+        return true;
+    }
+    const listings = (j, name) => arr(j && j.epg_listings).filter((e) => !strayTie(e.channel_id, name)).map((e) => ({ s: Number(e.start_timestamp) || 0, e: Number(e.stop_timestamp) || 0, t: clean(b64(e.title)) })).sort((a, b) => a.s - b.s);
+    /* the provider's own schedule first; the public guide where that has nothing, or says more about the same programme */
+    const VAGUE = /^(sports? programme|no (information|data|programme).*|to be announced|tba|tbc|programme|live)?$/i;
+    function bestOf(prov, pub) {
+        const t = Date.now() / 1000, rest = (l) => l.filter((x) => x.e > t), a = rest(prov).filter((x) => !VAGUE.test(x.t.trim())), b = rest(pub);
+        if (!b.length) return rest(prov);
+        if (!a.length || a[0].s > t) return b;
+        const out = a.map((x) => b.filter((y) => Math.abs(y.s - x.s) <= 600 && Math.abs(y.e - x.e) <= 600 && y.t.length > x.t.length && letters(y.t).indexOf(letters(x.t)) >= 0)[0] || x);
+        return out.length > 1 ? out : out.concat(b.filter((y) => y.s >= out[0].e - 300).slice(0, 1));
+    }
+    /* The public guide, for favourites only. The TV's helper reads it (guide.js) about twice a day and for a new favourite;
+       what it found is kept on the TV. Not in the Google Play version. */
+    const canGuide = () => !!window.PalmServiceBridge && !window.HTAndroid;
+    const guideKept = () => { const k = S.get(own('guide'), null); return k && k.g ? k : { at: 0, asked: {}, g: {} }; };
+    let pub = null, pubOwn = '', pubBusy = false, pubNext = null;
+    const pubNow = () => { if (!pub || pubOwn !== own('guide')) { pubOwn = own('guide'); pub = guideKept(); } return pub; };
+    const publicOf = (id) => (canGuide() && opts.guide !== false && heartOn('ch', id) && (pubNow().g[id] || {}).l) || [];
+    function guideSoon(ms) { if (!canGuide()) return; clearTimeout(pubNext); pubNext = setTimeout(guideFetch, ms); }
+    function guideFetch() {
+        guideSoon(1800000);
+        if (pubBusy || opts.guide === false || !acc || !favs.ch.length) return;
+        const k = pubNow(), key = pubOwn, old = Date.now() - k.at > 12 * 3600000, all = favs.ch.map((x) => ({ id: x.id, name: x.name })), list = old ? all : all.filter((x) => k.asked[x.id] !== x.name);
+        if (!list.length) return;
+        pubBusy = true; const began = Date.now(), stop = () => { pubBusy = false; };
+        relayCall('guide', { list }, (r) => {
+            if (!r || !r.returnValue) { stop(); return; }
+            (function ask() {
+                if (Date.now() - began > 900000) { stop(); return; }
+                setTimeout(() => relayCall('guideGet', { id: r.id }, (d) => {
+                    if (d && d.returnValue && !d.done) { ask(); return; }
+                    stop(); if (!d || !d.returnValue) return;
+                    const n = { at: old ? Date.now() : k.at, asked: {}, g: {} }, here = {}, missed = (d.bad || []).length > 0; all.forEach((x) => { here[x.id] = 1; });
+                    Object.keys(k.g).forEach((id) => { if (here[id]) n.g[id] = k.g[id]; }); Object.keys(d.g || {}).forEach((id) => { n.g[id] = d.g[id]; });
+                    if (!old) Object.keys(k.asked).forEach((id) => { if (here[id]) n.asked[id] = k.asked[id]; });
+                    if (missed && old) n.at = Date.now() - 11 * 3600000;                      // a country did not answer: again in an hour
+                    list.forEach((x) => { if (!missed || n.g[x.id]) n.asked[x.id] = x.name; }); if (missed && old) list.forEach((x) => { n.asked[x.id] = x.name; });
+                    S.set(key, n); if (key === own('guide')) { pub = n; pubOwn = key; if (cur && cur._onfocus && cur._item) cur._show && cur._show(); }
+                }), 3000);
+            }());
+        });
+    }
+    const guideName = () => { if (opts.guide === false) return 'provider only'; const k = pubNow(), n = favs.ch.filter((x) => k.g[x.id]).length; return 'on' + (k.at ? ' (public guide has ' + n + ' of ' + favs.ch.length + ')' : ''); };
     let guideTimer = null;
-    function guideFor(id, changed) {
+    function guideFor(id, name, changed) {
         clearTimeout(guideTimer);
         if (guide[id] && Date.now() - guide[id].at < 600000) return;
         guideTimer = setTimeout(async () => {
             try {
                 const j = await api({ action: 'get_short_epg', stream_id: String(id), limit: '2' });
-                guide[id] = { at: Date.now(), l: arr(j && j.epg_listings).map((e) => ({ s: Number(e.start_timestamp) || 0, e: Number(e.stop_timestamp) || 0, t: clean(b64(e.title)) })).sort((a, b) => a.s - b.s) };
+                guide[id] = { at: Date.now(), l: listings(j, name) };
             } catch (e) { guide[id] = { at: Date.now(), l: [] }; }
             changed();
         }, 300);
@@ -726,8 +779,8 @@
         t.fmt = null; tileTags(i);
         if (!x) return;
         apiFor(l, { action: 'get_short_epg', stream_id: String(x.id), limit: '1' }).then((j) => {
-            const e = arr(j && j.epg_listings)[0];
-            if (e && multi && multi.slots[i] === x) t.name.textContent = who + '  \u00b7  ' + favName(x) + '  \u00b7  ' + clean(b64(e.title));
+            const e = (inUse(l) ? bestOf(listings(j, x.name), publicOf(x.id)) : listings(j, x.name))[0];
+            if (e && multi && multi.slots[i] === x) t.name.textContent = who + '  \u00b7  ' + favName(x) + '  \u00b7  ' + e.t;
         }).catch(() => { /* no guide: fine */ });
     }
     function tileSet(i, x) {
@@ -1791,7 +1844,7 @@
             [['Disclaimer', 'HT IPTV is only a player. It provides no channels, films or series. You are responsible for making sure the streams you add are legal for you to use. We have no link with any provider.'],
                 ['Kept on this TV', 'Playlist addresses, user names, passwords, favourites, watch progress, hidden categories and settings.'],
                 ['Collected by us', 'Nothing. No account, no analytics, no tracking, no advertising.'],
-                ['Connections', 'The app connects to the servers in your playlists and to the logo, poster and stream addresses they list. Those providers see your IP address and what you request.'],
+                ['Connections', 'The app connects to the servers in your playlists and to the logo, poster and stream addresses they list. Those providers see your IP address and what you request.' + (canGuide() ? ' Schedules for favourites can come from a public TV guide (epgshare01.online), which sees your IP address and which countries\' guides are fetched, not your channels. It can be switched off in Settings.' : '')],
                 ['Delete', 'Remove a playlist on the Playlists screen, or delete the app to remove everything.'],
                 ['No guarantee', 'Playback depends on your provider, network and TV. The app is provided as it is. Your legal rights as a consumer are not affected.'],
                 ['Credits', window.HTAndroid ? 'Includes AndroidX Media3 (Apache License 2.0).' : 'Includes mpegts.js (Apache License 2.0).']].forEach((x) => { box.appendChild(h('h2', '', x[0])); box.appendChild(h('p', '', x[1])); });
@@ -1818,6 +1871,7 @@
             row('Preview in Favourites', () => (opts.preview === false ? 'off' : 'on'), () => { opts.preview = opts.preview === false; });
             if (window.HTAndroid) row('Smart buffer', () => (opts.smart ? 'on (waits for 20 s first)' : 'off'), () => { opts.smart = !opts.smart; });
             row('Live quality', () => (opts.live === 'hls' ? 'HLS (m3u8, often lower quality)' : 'Original stream (ts)'), () => { opts.live = opts.live === 'hls' ? 'ts' : 'hls'; });
+            if (canGuide()) row('TV guide for favourites', guideName, () => { opts.guide = opts.guide === false; if (opts.guide) guideSoon(1000); });
             row('Hindi categories first', () => (opts.hindi ? 'on' : 'off'), () => { opts.hindi = !opts.hindi; });
             row('Hide 4K / UHD categories', () => (opts.hide4k ? 'yes' : 'no'), () => { opts.hide4k = !opts.hide4k; });
             row('Hide 3D categories', () => (opts.hide3d ? 'yes' : 'no'), () => { opts.hide3d = !opts.hide3d; });
@@ -1845,7 +1899,7 @@
         stopPlayer(true);
         acc = l; S.set('acc', l); loadProfile(); favTab = 'ch'; favPicked = false;
         for (const k in cache) delete cache[k];
-        m3u = data || null; stack = []; here = null; learnFormats(); railKey = 'live'; open('live'); checkSaved();
+        m3u = data || null; stack = []; here = null; learnFormats(); railKey = 'live'; open('live'); checkSaved(); guideSoon(10000);
     }
     function remove(l) {
         lists.splice(lists.indexOf(l), 1); S.set('lists', lists); forgetPictures();
@@ -1923,9 +1977,10 @@
     function applyEdge() { document.body.style.transform = edge() < 1 ? 'scale(' + edge() + ')' : ''; }
     applyEdge();
     function cycleFit() { const i = FITS.findIndex((f) => f[0] === opts.fit); opts.fit = FITS[(i + 1) % FITS.length][0]; S.set('opts', opts); applyFit(); toast('Picture: ' + fitName()); }
-    const APP_VERSION = '1.13.8';
+    const APP_VERSION = '1.13.9';
     /* versions' notes, newest first: add the new one on top. Updates shows as many as fit on one screen. */
     const RELEASES = [
+        { v: '1.13.9', date: '2 Jan 2027', notes: ['A schedule your provider tied to the wrong channel is no longer shown.'].concat(window.HTAndroid ? [] : ['Favourites: channels without a schedule now get one from a public TV guide, when it has the channel.', 'Favourites: sport often says which match is on. Settings has a switch: TV guide for favourites.']) },
         { v: '1.13.8', date: '30 Dec 2026', notes: window.HTAndroid ? ['Small repairs for the LG version; nothing changes on this device.'] : [
             'Live buffer: a channel that arrives in bursts keeps its buffer full. The app fetches the missed part while there is still plenty to play.'] },
         { v: '1.13.7', date: '30 Dec 2026', notes: window.HTAndroid ? ['Small repairs for the LG version; nothing changes on this device.'] : [
@@ -2451,8 +2506,8 @@
             startVideo(urlLive(it.id, opts.live === 'hls' ? 'm3u8' : 'ts'));
         }
         try {
-            const j = await api({ action: 'get_short_epg', stream_id: String(it.id), limit: '2' });
-            const l = arr(j && j.epg_listings).map((x) => ({ s: Number(x.start_timestamp) || 0, e: Number(x.stop_timestamp) || 0, t: clean(b64(x.title)) })).filter((x) => x.e * 1000 > Date.now()).sort((a, b) => a.s - b.s);
+            let got = []; try { got = listings(await api({ action: 'get_short_epg', stream_id: String(it.id), limit: '2' }), it.name); } catch (e) { /* the public guide may have it */ }
+            const l = bestOf(got, publicOf(it.id));
             if (P && P.id === it.id && l.length) { P.epg = l.slice(0, 2).map((x, i) => (i ? 'Next ' : 'Now ') + hm(x.s) + '  ' + x.t).join('      '); drawBar(); }
         } catch (e) { /* no guide: fine */ }
     }
@@ -2752,4 +2807,5 @@
     learnFormats();
     open(home());                     // a new install starts on Playlists
     setTimeout(checkSaved, 3000);
+    guideSoon(20000);
 })();
